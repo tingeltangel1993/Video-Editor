@@ -107,7 +107,7 @@ class EditingUiTest {
                 val header = compose.onNodeWithTag("track_header_$trackId", useUnmergedTree = true).fetchSemanticsNode()
                 val visible = header.boundsInRoot
                 // Sichtbaren Teil der Spur treffen (auch wenn sie nur halb im Bild ist).
-                val y = if (visible.height >= minOf(header.size.height.toFloat(), 20 * density)) {
+                val y = if (visible.height > 4f) {
                     visible.center.y
                 } else {
                     header.positionInRoot.y + header.size.height / 2f
