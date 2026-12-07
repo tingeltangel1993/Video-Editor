@@ -91,8 +91,9 @@ class AndroidMediaProbe(
         size: Long?,
     ): MediaAsset? {
         val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
-            ?: throw IOException("Datei kann nicht geöffnet werden")
+        // Mit inJustDecodeBounds liefert decodeStream immer null – nur die Maße landen in options.
+        val stream = resolver.openInputStream(uri) ?: throw IOException("Datei kann nicht geöffnet werden")
+        stream.use { BitmapFactory.decodeStream(it, null, options) }
         if (options.outWidth <= 0 || options.outHeight <= 0) return null
 
         val rotation = if (format == MediaFileFormat.JPEG) exifRotation(context, uri) else 0
