@@ -116,7 +116,10 @@ import com.tingeltangel.videoeditor.core.model.TimelineOps
 import com.tingeltangel.videoeditor.core.model.Track
 import com.tingeltangel.videoeditor.core.model.TrackType
 import com.tingeltangel.videoeditor.engine.api.PlaybackState
+import com.tingeltangel.videoeditor.core.model.ClipEdits
+import com.tingeltangel.videoeditor.core.model.TrimEdge
 import com.tingeltangel.videoeditor.feature.editor.timeline.ClipDrag
+import com.tingeltangel.videoeditor.feature.editor.timeline.ClipTrim
 import com.tingeltangel.videoeditor.feature.editor.timeline.TimelineMedia
 import com.tingeltangel.videoeditor.feature.editor.timeline.TimelineViewport
 import com.tingeltangel.videoeditor.feature.editor.timeline.TrackLayout
@@ -154,6 +157,7 @@ private val AudioHeader = Color(0xFF141A16)
 private val SnapColor = Color(0xFFFFC53D)
 private val SoloColor = Color(0xFFFFC53D)
 private val LockColor = Color(0xFFFF9F43)
+private val TrimHandleColor = Color(0xFFF2F2F2)
 
 /**
  * Multitrack-Timeline: Zeitlineal, Spurköpfe und Spurfläche.
@@ -161,16 +165,18 @@ private val LockColor = Color(0xFFFF9F43)
  * Touch:
  * - Wischen (eine Hand) scrollt horizontal **und** vertikal, mit Schwung.
  * - Zwei Finger zoomen um den Mittelpunkt der Finger.
- * - Tippen wählt einen Clip, Tippen ins Leere hebt die Auswahl auf.
- * - Langes Drücken auf einen Clip und Ziehen verschiebt ihn zeitlich und auf andere Spuren
- *   (mit Einrasten an Clipkanten und Playhead).
+ * - Tippen wählt einen Clip, Tippen ins Leere hebt die Auswahl auf. Im Mehrfachauswahl-Modus
+ *   schaltet Tippen Clips in der Auswahl um.
+ * - Langes Drücken auf einen Clip und Ziehen verschiebt ihn (bzw. die ganze Auswahl) zeitlich und
+ *   auf andere Spuren – framegenau, mit magnetischem Einrasten an Clipkanten und Playhead.
+ * - Ausgewählte Clips haben Trim-Griffe an beiden Kanten; Ziehen am Griff trimmt sofort.
  * - Tippen oder Ziehen im Lineal setzt den Playhead.
  */
 @Composable
 fun TimelinePane(
     project: Project,
     playback: PlaybackState,
-    selectedClipId: String?,
+    state: EditorUiState,
     media: TimelineMedia,
     metrics: TimelineMetrics,
     actions: EditorActions,
@@ -203,6 +209,8 @@ fun TimelinePane(
     }
 
     Column(modifier.background(VeColors.TimelineBackground)) {
+        TimelineEditBar(state, actions)
+        HorizontalDivider(color = VeColors.Outline)
         Row(Modifier.height(RulerHeight)) {
             Row(
                 Modifier
@@ -253,7 +261,7 @@ fun TimelinePane(
                 layout = layout,
                 viewport = viewport,
                 playheadUs = playback.positionUs,
-                selectedClipId = selectedClipId,
+                state = state,
                 media = media,
                 actions = actions,
                 modifier = Modifier
@@ -604,13 +612,16 @@ private enum class Decision { Tap, Pan, Zoom, Cancel, LongPress }
 
 private const val LOG_TAG = "Timeline"
 
+/** Getroffener Trim-Griff: Clip, Kante und Spur. */
+private data class HandleHit(val track: Track, val clip: Clip, val edge: TrimEdge)
+
 @Composable
 private fun TrackArea(
     project: Project,
     layout: TrackLayout,
     viewport: TimelineViewport,
     playheadUs: Long,
-    selectedClipId: String?,
+    state: EditorUiState,
     media: TimelineMedia,
     actions: EditorActions,
     modifier: Modifier,
@@ -620,72 +631,130 @@ private fun TrackArea(
     val scope = rememberCoroutineScope()
     val textMeasurer = rememberTextMeasurer()
     val drag: MutableState<ClipDrag?> = remember { mutableStateOf(null) }
+    val trim: MutableState<ClipTrim?> = remember { mutableStateOf(null) }
     val clipLabel = MaterialTheme.typography.labelSmall.copy(color = Color.White, fontWeight = FontWeight.Medium)
     val hintStyle = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, color = Color.White.copy(alpha = 0.6f))
+    val infoStyle = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, color = Color.Black, fontWeight = FontWeight.Bold)
 
     val currentProject by rememberUpdatedState(project)
     val currentLayout by rememberUpdatedState(layout)
     val currentActions by rememberUpdatedState(actions)
     val currentPlayhead by rememberUpdatedState(playheadUs)
+    val currentState by rememberUpdatedState(state)
     val snapPx = with(density) { 12.dp.toPx() }
     val edgePx = with(density) { 28.dp.toPx() }
+    val handleHitPx = with(density) { 20.dp.toPx() }
 
     fun hitClip(position: Offset): Pair<Track, Clip>? {
         val index = currentLayout.indexAt(position.y + viewport.scrollY)
-        val track = currentLayout.tracks.getOrNull(index) ?: return null
+        val track = currentProject.timeline.tracks.getOrNull(index) ?: return null
         val time = viewport.timeAt(position.x)
         val clip = track.clips.firstOrNull { time >= it.startUs && time < it.endUs } ?: return null
         return track to clip
     }
 
+    /** Trim-Griffe gibt es an ausgewählten Clips auf nicht gesperrten Spuren. */
+    fun hitHandle(position: Offset): HandleHit? {
+        val index = currentLayout.indexAt(position.y + viewport.scrollY)
+        val track = currentProject.timeline.tracks.getOrNull(index) ?: return null
+        if (track.isLocked) return null
+        var best: HandleHit? = null
+        var bestDistance = handleHitPx
+        track.clips.filter { it.id in currentState.selectedClipIds }.forEach { clip ->
+            val left = viewport.xOf(clip.startUs)
+            val right = viewport.xOf(clip.endUs)
+            // Bei sehr kurzen Clips die Griffzonen nicht überlappen lassen.
+            val zone = min(handleHitPx, (right - left) / 2f)
+            val dLeft = abs(position.x - left)
+            val dRight = abs(position.x - right)
+            if (dLeft <= max(zone, 6f) && dLeft < bestDistance && position.x <= left + zone) {
+                best = HandleHit(track, clip, TrimEdge.START); bestDistance = dLeft
+            }
+            if (dRight <= max(zone, 6f) && dRight < bestDistance && position.x >= right - zone) {
+                best = HandleHit(track, clip, TrimEdge.END); bestDistance = dRight
+            }
+        }
+        return best
+    }
+
+    fun autoScroll(position: Offset) {
+        if (position.x < edgePx) viewport.scrollBy(-edgePx / 3, 0f)
+        if (position.x > viewport.viewportWidth - edgePx) viewport.scrollBy(edgePx / 3, 0f)
+    }
+
+    /** Kandidaten für das magnetische Einrasten: Nullpunkt, Abspielkopf, Kanten anderer Clips. */
+    fun snapTargets(exclude: Set<String>): List<Long> = buildList {
+        add(0L)
+        add(currentPlayhead)
+        currentProject.timeline.tracks.forEach { track ->
+            track.clips.forEach { if (it.id !in exclude) { add(it.startUs); add(it.endUs) } }
+        }
+    }
+
     fun updateDrag(position: Offset) {
         val current = drag.value ?: return
         val timeline = currentProject.timeline
-        // Am Rand automatisch weiterscrollen
-        if (position.x < edgePx) viewport.scrollBy(-edgePx / 3, 0f)
-        if (position.x > viewport.viewportWidth - edgePx) viewport.scrollBy(edgePx / 3, 0f)
+        val frameRate = currentProject.settings.frameRate
+        autoScroll(position)
 
         var start = (viewport.timeAt(position.x) - current.grabOffsetUs).coerceAtLeast(0L)
-        // Einrasten an Playhead, Nullpunkt und Clipkanten anderer Clips
-        val moving = TimelineOps.linkedClipIds(timeline, current.clipId)
-        val thresholdUs = (snapPx / viewport.pxPerSecond * 1_000_000f).toLong()
-        val candidates = buildList {
-            add(0L)
-            add(currentPlayhead)
-            timeline.tracks.forEach { track ->
-                track.clips.forEach { if (it.id !in moving) { add(it.startUs); add(it.endUs) } }
-            }
-        }
-        var snapStart: Long? = null
         var snapLine: Long? = null
-        var best = thresholdUs + 1
-        for (candidate in candidates) {
-            val dStart = abs(candidate - start)
-            val dEnd = abs(candidate - (start + current.durationUs))
-            if (dStart < best) {
-                best = dStart
-                snapStart = candidate
-                snapLine = candidate
+        if (currentState.snapping) {
+            val thresholdUs = (snapPx / viewport.pxPerSecond * 1_000_000f).toLong()
+            var best = thresholdUs + 1
+            for (candidate in snapTargets(current.movingIds)) {
+                val dStart = abs(candidate - start)
+                val dEnd = abs(candidate - (start + current.durationUs))
+                if (dStart < best) {
+                    best = dStart; snapLine = candidate
+                }
+                if (dEnd < best && candidate - current.durationUs >= 0) {
+                    best = dEnd; snapLine = candidate
+                }
             }
-            if (dEnd < best && candidate - current.durationUs >= 0) {
-                best = dEnd
-                snapStart = candidate - current.durationUs
-                snapLine = candidate
+            snapLine?.let { line ->
+                start = if (abs(line - start) <= abs(line - (start + current.durationUs))) line else line - current.durationUs
             }
         }
-        snapStart?.let { start = it }
+        if (snapLine == null) start = Timecode.snapToFrame(start, frameRate)
 
         val index = currentLayout.indexAt(position.y + viewport.scrollY)
-        val hovered = currentLayout.tracks.getOrNull(index)
-        val sourceType = timeline.track(current.sourceTrackId)?.type
-        val target = if (hovered != null && hovered.type == sourceType) hovered.id else current.targetTrackId
-        val valid = TimelineOps.moveClip(timeline, current.clipId, target, start) != null
+        val hovered = timeline.tracks.getOrNull(index)
+        val anchorTrack = timeline.track(current.anchorTrackId) ?: return
+        val shift = if (hovered != null && hovered.type == current.anchorType) {
+            ClipEdits.trackDistance(timeline, anchorTrack, hovered) ?: current.trackShift
+        } else {
+            current.trackShift
+        }
+        val delta = start - current.originalStartUs
+        val target = ClipEdits.shiftedTrack(timeline, anchorTrack, shift)?.id ?: current.targetTrackId
+        if (snapLine != null && snapLine != current.snapUs) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         drag.value = current.copy(
+            deltaUs = delta,
+            trackShift = shift,
             targetTrackId = target,
-            startUs = start,
-            valid = valid,
+            preview = ClipEdits.moveClips(timeline, current.movingIds, delta, shift, current.anchorType),
             snapUs = snapLine,
         )
+    }
+
+    fun updateTrim(position: Offset) {
+        val current = trim.value ?: return
+        val project = currentProject
+        autoScroll(position)
+        var edge = viewport.timeAt(position.x) - current.grabOffsetUs
+        var snapLine: Long? = null
+        if (currentState.snapping) {
+            val thresholdUs = (snapPx / viewport.pxPerSecond * 1_000_000f).toLong()
+            snapLine = snapTargets(current.clipIds).minByOrNull { abs(it - edge) }?.takeIf { abs(it - edge) <= thresholdUs }
+            snapLine?.let { edge = it }
+        }
+        val result = ClipEdits.trim(
+            project.timeline, current.clipIds, current.edge, edge - current.originalEdgeUs,
+            project.settings.frameRate, ClipEdits.SourceLimits.of(project),
+        )
+        if (snapLine != null && snapLine != current.snapUs) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        trim.value = current.copy(appliedDeltaUs = result?.appliedDeltaUs ?: 0L, preview = result?.timeline, snapUs = snapLine)
     }
 
     Box(
@@ -706,41 +775,69 @@ private fun TrackArea(
                     val tracker = VelocityTracker()
                     tracker.addPosition(down.uptimeMillis, down.position)
                     try {
+                        val handle = hitHandle(down.position)
                         val longPressMs = viewConfiguration.longPressTimeoutMillis
                         val decision = withTimeoutOrNull(longPressMs) {
                             classify(down, viewConfiguration.touchSlop, longPressMs, tracker)
                         } ?: Decision.LongPress
-                        Log.d(LOG_TAG, "Geste: $decision bei ${down.position}")
-                        when (decision) {
-                            Decision.Tap -> currentActions.onSelectClip(hitClip(down.position)?.second?.id)
-                            Decision.Cancel -> Unit
-                            Decision.Zoom -> zoomLoop(viewport)
-                            Decision.Pan -> {
+                        Log.d(LOG_TAG, "Geste: $decision bei ${down.position}${handle?.let { " (Griff ${it.edge} von ${it.clip.name})" } ?: ""}")
+                        when {
+                            // Trim-Griff: ohne langes Drücken sofort ziehen
+                            handle != null && (decision == Decision.Pan || decision == Decision.LongPress) -> {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                val ids = currentActions.onTrimGroup(handle.clip.id)
+                                val edgeUs = if (handle.edge == TrimEdge.START) handle.clip.startUs else handle.clip.endUs
+                                trim.value = ClipTrim(
+                                    anchorId = handle.clip.id,
+                                    clipIds = ids,
+                                    edge = handle.edge,
+                                    originalEdgeUs = edgeUs,
+                                    grabOffsetUs = viewport.timeAt(down.position.x) - edgeUs,
+                                    appliedDeltaUs = 0L,
+                                    preview = null,
+                                    snapUs = null,
+                                )
+                                dragLoop(down) { updateTrim(it) }
+                                trim.value?.let { final ->
+                                    Log.d(LOG_TAG, "Trim beendet: ${final.edge} ${final.clipIds} um ${final.appliedDeltaUs} µs")
+                                    if (final.preview != null && final.appliedDeltaUs != 0L) {
+                                        currentActions.onTrimClips(final.clipIds, final.edge, final.appliedDeltaUs)
+                                    }
+                                }
+                            }
+                            decision == Decision.Tap -> currentActions.onTapClip(hitClip(down.position)?.second?.id)
+                            decision == Decision.Cancel -> Unit
+                            decision == Decision.Zoom -> zoomLoop(viewport)
+                            decision == Decision.Pan -> {
                                 if (panLoop(down, viewport, tracker)) zoomLoop(viewport)
                                 val velocity = tracker.calculateVelocity()
                                 viewport.fling(scope, -velocity.x, -velocity.y, decay)
                             }
-                            Decision.LongPress -> {
+                            else -> {
                                 val hit = hitClip(down.position)
                                 if (hit != null && !hit.first.isLocked) {
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    currentActions.onSelectClip(hit.second.id)
+                                    val moving = currentActions.onBeginDrag(hit.second.id)
                                     drag.value = ClipDrag(
-                                        clipId = hit.second.id,
-                                        sourceTrackId = hit.first.id,
+                                        anchorId = hit.second.id,
+                                        movingIds = moving,
+                                        anchorTrackId = hit.first.id,
+                                        anchorType = hit.first.type,
                                         originalStartUs = hit.second.startUs,
                                         durationUs = hit.second.durationUs,
                                         grabOffsetUs = viewport.timeAt(down.position.x) - hit.second.startUs,
+                                        deltaUs = 0L,
+                                        trackShift = 0,
                                         targetTrackId = hit.first.id,
-                                        startUs = hit.second.startUs,
-                                        valid = true,
+                                        preview = currentProject.timeline,
                                         snapUs = null,
                                     )
                                     dragLoop(down) { updateDrag(it) }
                                     drag.value?.let { final ->
-                                        Log.d(LOG_TAG, "Clip-Zug beendet: $final")
-                                        val changed = final.startUs != final.originalStartUs || final.targetTrackId != final.sourceTrackId
-                                        if (final.valid && changed) currentActions.onMoveClip(final.clipId, final.targetTrackId, final.startUs)
+                                        Log.d(LOG_TAG, "Clip-Zug beendet: ${final.movingIds} Δ=${final.deltaUs} µs, Spuren ${final.trackShift} → ${final.targetTrackId}, gültig=${final.valid}")
+                                        if (final.valid && final.changed) {
+                                            currentActions.onMoveClips(final.movingIds, final.deltaUs, final.trackShift, final.anchorType)
+                                        }
                                     }
                                 } else {
                                     // Langes Drücken ins Leere: wie normales Wischen behandeln
@@ -750,23 +847,28 @@ private fun TrackArea(
                         }
                     } finally {
                         drag.value = null
+                        trim.value = null
                         viewport.isInteracting = false
                     }
                 }
             },
     ) {
         Canvas(Modifier.fillMaxSize()) {
-            val timeline = project.timeline
-            drawLanes(layout, viewport, timeline)
+            val currentDrag = drag.value
+            val currentTrim = trim.value
+            val original = project.timeline
+            // Während Trim/Zug zeigt die Timeline das Ergebnis live; ungültige Züge als rote Geister.
+            val shown = currentTrim?.preview ?: currentDrag?.preview ?: original
+            val active = currentDrag?.movingIds ?: currentTrim?.clipIds ?: emptySet()
+            drawLanes(layout, viewport, shown)
             drawGrid(viewport, project.settings.frameRate)
-            val current = drag.value
-            val moving = current?.let { TimelineOps.linkedClipIds(timeline, it.clipId) } ?: emptySet()
-            layout.tracks.forEachIndexed { index, track ->
-                val top = layout.tops[index] - viewport.scrollY
+            shown.tracks.forEachIndexed { index, track ->
+                val top = layout.tops.getOrNull(index)?.minus(viewport.scrollY) ?: return@forEachIndexed
                 val height = layout.heights[index]
                 if (top + height < 0f || top > size.height) return@forEachIndexed
-                val dim = (track.type == TrackType.VIDEO && !track.isVisible) || (track.type == TrackType.AUDIO && !timeline.isAudible(track))
+                val dim = (track.type == TrackType.VIDEO && !track.isVisible) || (track.type == TrackType.AUDIO && !shown.isAudible(track))
                 track.clips.forEach { clip ->
+                    val isActive = clip.id in active
                     drawClip(
                         clip = clip,
                         project = project,
@@ -774,21 +876,30 @@ private fun TrackArea(
                         height = height,
                         viewport = viewport,
                         media = media,
-                        selected = clip.id == selectedClipId,
-                        dimmed = dim || clip.id in moving,
+                        selected = clip.id in state.selectedClipIds,
+                        dimmed = dim || (isActive && currentDrag != null && !currentDrag.valid),
                         locked = track.isLocked,
                         textMeasurer = textMeasurer,
                         labelStyle = clipLabel,
                         hintStyle = hintStyle,
+                        ghostValid = if (isActive && currentDrag != null && currentDrag.valid && currentDrag.changed) true else null,
                     )
+                    if (clip.id in state.selectedClipIds && !track.isLocked && currentDrag == null) {
+                        drawTrimHandles(clip, top, height, viewport, activeEdge = currentTrim?.takeIf { it.anchorId == clip.id }?.edge)
+                    }
                 }
             }
-            if (current != null) drawDragGhost(current, project, layout, viewport, media, textMeasurer, clipLabel, hintStyle)
+            if (currentDrag != null && !currentDrag.valid) drawInvalidGhosts(currentDrag, project, layout, viewport, media, textMeasurer, clipLabel, hintStyle)
+            (currentDrag?.snapUs ?: currentTrim?.snapUs)?.let {
+                val sx = viewport.xOf(it)
+                drawLine(SnapColor, Offset(sx, 0f), Offset(sx, size.height), 1.5.dp.toPx())
+            }
             // Playhead
             val x = viewport.xOf(playheadUs)
             if (x in -4f..size.width + 4f) {
                 drawLine(VeColors.Playhead, Offset(x, 0f), Offset(x, size.height), 2.dp.toPx())
             }
+            editInfo(currentDrag, currentTrim, shown, project)?.let { drawInfoPill(it, textMeasurer, infoStyle, if (currentDrag?.valid == false) VeColors.Danger else SnapColor) }
         }
         if (project.timeline.isEmpty) {
             Text(
@@ -801,6 +912,37 @@ private fun TrackArea(
             )
         }
     }
+}
+
+/** Text der Info-Anzeige während eines Zugs oder Trims (framegenauer Timecode). */
+private fun editInfo(drag: ClipDrag?, trim: ClipTrim?, shown: Timeline, project: Project): String? {
+    val frameRate = project.settings.frameRate
+    fun signed(us: Long) = (if (us < 0) "−" else "+") + Timecode.format(abs(us), frameRate)
+    return when {
+        trim != null -> {
+            val clip = shown.findClip(trim.anchorId) ?: return null
+            val label = if (trim.edge == TrimEdge.START) "Anfang" else "Ende"
+            "$label ${signed(trim.appliedDeltaUs)} · Dauer ${Timecode.format(clip.durationUs, frameRate)}"
+        }
+        drag != null && drag.changed -> {
+            val count = if (drag.movingIds.size > 1) "${drag.movingIds.size} Clips " else ""
+            val target = shown.track(drag.targetTrackId)?.name ?: drag.targetTrackId
+            if (drag.valid) "$count${signed(drag.deltaUs)} → $target" else "Kein Platz auf $target"
+        }
+        else -> null
+    }
+}
+
+private fun DrawScope.drawInfoPill(text: String, textMeasurer: TextMeasurer, style: TextStyle, color: Color) {
+    val layout = textMeasurer.measure(text, style = style, softWrap = false, maxLines = 1)
+    val padH = 8.dp.toPx()
+    val padV = 3.dp.toPx()
+    val width = layout.size.width + padH * 2
+    val height = layout.size.height + padV * 2
+    val left = ((size.width - width) / 2f).coerceAtLeast(4.dp.toPx())
+    val top = 4.dp.toPx()
+    drawRoundRect(color, Offset(left, top), Size(width, height), CornerRadius(height / 2))
+    drawText(layout, topLeft = Offset(left + padH, top + padV))
 }
 
 /** Unterscheidet Tippen, Wischen, Zoomen und langes Drücken. */
@@ -1072,7 +1214,8 @@ private fun DrawScope.drawHatch(rect: Rect, alpha: Float) {
     }
 }
 
-private fun DrawScope.drawDragGhost(
+/** Ungültiger Zug: rote Geister an der gewünschten Position (ohne Ausweichen). */
+private fun DrawScope.drawInvalidGhosts(
     drag: ClipDrag,
     project: Project,
     layout: TrackLayout,
@@ -1082,29 +1225,51 @@ private fun DrawScope.drawDragGhost(
     labelStyle: TextStyle,
     hintStyle: TextStyle,
 ) {
-    val clip = project.timeline.findClip(drag.clipId) ?: return
-    val index = layout.tracks.indexOfFirst { it.id == drag.targetTrackId }
-    if (index < 0) return
-    val top = layout.tops[index] - viewport.scrollY
-    drawClip(
-        clip = clip,
-        project = project,
-        top = top,
-        height = layout.heights[index],
-        viewport = viewport,
-        media = media,
-        selected = true,
-        dimmed = false,
-        locked = false,
-        textMeasurer = textMeasurer,
-        labelStyle = labelStyle,
-        hintStyle = hintStyle,
-        startUs = drag.startUs,
-        ghostValid = drag.valid,
-    )
-    drag.snapUs?.let {
-        val sx = viewport.xOf(it)
-        drawLine(SnapColor, Offset(sx, 0f), Offset(sx, size.height), 1.5.dp.toPx())
+    val timeline = project.timeline
+    drag.movingIds.forEach { id ->
+        val track = timeline.trackOf(id) ?: return@forEach
+        val clip = track.clips.first { it.id == id }
+        val target = if (track.type == drag.anchorType) ClipEdits.shiftedTrack(timeline, track, drag.trackShift) ?: track else track
+        val index = layout.tracks.indexOfFirst { it.id == target.id }
+        if (index < 0) return@forEach
+        drawClip(
+            clip = clip,
+            project = project,
+            top = layout.tops[index] - viewport.scrollY,
+            height = layout.heights[index],
+            viewport = viewport,
+            media = media,
+            selected = true,
+            dimmed = false,
+            locked = false,
+            textMeasurer = textMeasurer,
+            labelStyle = labelStyle,
+            hintStyle = hintStyle,
+            startUs = (clip.startUs + drag.deltaUs).coerceAtLeast(0L),
+            ghostValid = false,
+        )
+    }
+}
+
+/** Trim-Griffe an beiden Kanten eines ausgewählten Clips (die gezogene Kante leuchtet). */
+private fun DrawScope.drawTrimHandles(clip: Clip, top: Float, height: Float, viewport: TimelineViewport, activeEdge: TrimEdge?) {
+    val inset = 3.dp.toPx()
+    val left = viewport.xOf(clip.startUs) + 1f
+    val right = viewport.xOf(clip.endUs) - 1f
+    if (right < -20f || left > size.width + 20f) return
+    val width = min(9.dp.toPx(), (right - left) / 3f).coerceAtLeast(3.dp.toPx())
+    val rectTop = top + inset
+    val rectHeight = height - inset * 2
+    val corner = CornerRadius(4.dp.toPx())
+    for (edge in TrimEdge.entries) {
+        val x = if (edge == TrimEdge.START) left else right - width
+        val color = if (edge == activeEdge) SnapColor else TrimHandleColor
+        drawRoundRect(color, Offset(x, rectTop), Size(width, rectHeight), corner)
+        // Griffrillen
+        val cx = x + width / 2
+        val grip = rectHeight * 0.18f
+        val center = rectTop + rectHeight / 2
+        drawLine(Color.Black.copy(alpha = 0.55f), Offset(cx, center - grip), Offset(cx, center + grip), 1.5.dp.toPx(), cap = StrokeCap.Round)
     }
 }
 

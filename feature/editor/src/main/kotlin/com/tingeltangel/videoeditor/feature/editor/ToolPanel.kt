@@ -35,10 +35,21 @@ import com.tingeltangel.videoeditor.core.designsystem.VeTextStyles
 import com.tingeltangel.videoeditor.core.model.Project
 
 private fun isToolEnabled(tool: EditorTool, project: Project, state: EditorUiState): Boolean = when (tool) {
-    EditorTool.SPLIT -> !project.timeline.isEmpty
-    EditorTool.DELETE -> state.selectedClipId != null
+    EditorTool.SPLIT, EditorTool.TRIM_START, EditorTool.TRIM_END -> !project.timeline.isEmpty
+    EditorTool.DELETE, EditorTool.RIPPLE_DELETE, EditorTool.COPY, EditorTool.DUPLICATE,
+    EditorTool.NUDGE_BACK, EditorTool.NUDGE_FORWARD, EditorTool.LINK,
+    -> state.hasSelection
+    EditorTool.PASTE -> state.hasClipboard
+    EditorTool.DETACH_AUDIO -> state.selectionHasLink
     else -> true
 }
+
+/** „Verknüpfen“ zeigt „Lösen“, wenn die Auswahl bereits verknüpft ist. */
+private fun toolLabel(tool: EditorTool, state: EditorUiState): String =
+    if (tool == EditorTool.LINK && state.selectionHasLink) "Lösen" else tool.label
+
+private fun toolIcon(tool: EditorTool, state: EditorUiState) =
+    if (tool == EditorTool.LINK && state.selectionHasLink) EditorTool.DETACH_AUDIO.icon else tool.icon
 
 /** Hochformat: Werkzeuge als horizontale Leiste, Kategorien darunter. */
 @Composable
@@ -55,8 +66,8 @@ fun ToolPanelHorizontal(project: Project, state: EditorUiState, actions: EditorA
         ) {
             items(EditorTool.forCategory(state.activeCategory), key = { it.name }) { tool ->
                 ToolButton(
-                    icon = tool.icon,
-                    label = tool.label,
+                    icon = toolIcon(tool, state),
+                    label = toolLabel(tool, state),
                     onClick = { actions.onToolClick(tool) },
                     enabled = isToolEnabled(tool, project, state),
                     comingSoon = !tool.available,
@@ -119,8 +130,8 @@ fun ToolPanelVertical(project: Project, state: EditorUiState, actions: EditorAct
         ) {
             items(EditorTool.forCategory(state.activeCategory), key = { it.name }) { tool ->
                 ToolButton(
-                    icon = tool.icon,
-                    label = tool.label,
+                    icon = toolIcon(tool, state),
+                    label = toolLabel(tool, state),
                     onClick = { actions.onToolClick(tool) },
                     enabled = isToolEnabled(tool, project, state),
                     comingSoon = !tool.available,

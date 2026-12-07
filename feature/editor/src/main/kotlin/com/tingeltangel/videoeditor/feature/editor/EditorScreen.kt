@@ -58,6 +58,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import com.tingeltangel.videoeditor.core.model.MediaType
 import com.tingeltangel.videoeditor.core.model.Project
 import com.tingeltangel.videoeditor.core.model.TrackType
+import com.tingeltangel.videoeditor.core.model.TrimEdge
 import com.tingeltangel.videoeditor.feature.editor.timeline.FilmstripImage
 import com.tingeltangel.videoeditor.feature.editor.timeline.TimelineMedia
 import kotlinx.coroutines.Dispatchers
@@ -65,30 +66,44 @@ import kotlinx.coroutines.withContext
 import com.tingeltangel.videoeditor.engine.api.PlaybackState
 import kotlinx.coroutines.launch
 
-/** Bündelt alle Benutzeraktionen der Schnittoberfläche, damit Teilkomponenten schlank bleiben. */
+/**
+ * Bündelt alle Benutzeraktionen der Schnittoberfläche, damit Teilkomponenten schlank bleiben.
+ * Alle Aktionen haben leere Vorgaben (praktisch für Vorschauen und Screenshot-Tests).
+ */
 class EditorActions(
-    val onBack: () -> Unit,
-    val onOpenSettings: () -> Unit,
-    val onExport: () -> Unit,
-    val onUndo: () -> Unit,
-    val onRedo: () -> Unit,
-    val onTogglePlayback: () -> Unit,
-    val onSeek: (Long) -> Unit,
-    val onStepFrame: (Int) -> Unit,
-    val onJumpToStart: () -> Unit,
-    val onJumpToEnd: () -> Unit,
-    val onSelectClip: (String?) -> Unit,
-    val onMoveClip: (clipId: String, trackId: String, startUs: Long) -> Unit,
-    val onToolClick: (EditorTool) -> Unit,
-    val onCategoryClick: (ToolCategory) -> Unit,
-    val onToggleSafeAreas: () -> Unit,
-    val onToggleTrackMuted: (String) -> Unit,
-    val onToggleTrackLocked: (String) -> Unit,
-    val onToggleTrackVisible: (String) -> Unit,
-    val onToggleTrackSolo: (String) -> Unit,
-    val onSetTrackVolume: (trackId: String, volume: Float) -> Unit,
-    val onAddTrack: (TrackType) -> Unit,
-    val onRemoveTrack: (String) -> Unit,
+    val onBack: () -> Unit = {},
+    val onOpenSettings: () -> Unit = {},
+    val onExport: () -> Unit = {},
+    val onUndo: () -> Unit = {},
+    val onRedo: () -> Unit = {},
+    val onTogglePlayback: () -> Unit = {},
+    val onSeek: (Long) -> Unit = {},
+    val onStepFrame: (Int) -> Unit = {},
+    val onJumpToStart: () -> Unit = {},
+    val onJumpToEnd: () -> Unit = {},
+    /** Tippen auf einen Clip bzw. ins Leere (null). */
+    val onTapClip: (String?) -> Unit = {},
+    /** Langes Drücken auf einen Clip: wählt ihn aus und liefert die zu bewegenden Clips. */
+    val onBeginDrag: (String) -> Set<String> = { setOf(it) },
+    /** Clips, die eine Trim-Geste am Clip mitnimmt. */
+    val onTrimGroup: (String) -> Set<String> = { setOf(it) },
+    val onMoveClips: (clipIds: Set<String>, deltaUs: Long, trackShift: Int, shiftType: TrackType?) -> Unit = { _, _, _, _ -> },
+    val onTrimClips: (clipIds: Set<String>, edge: TrimEdge, deltaUs: Long) -> Unit = { _, _, _ -> },
+    val onToggleMultiSelect: () -> Unit = {},
+    val onToggleSnapping: () -> Unit = {},
+    val onToggleLinkedSelection: () -> Unit = {},
+    val onSelectAll: () -> Unit = {},
+    val onClearSelection: () -> Unit = {},
+    val onToolClick: (EditorTool) -> Unit = {},
+    val onCategoryClick: (ToolCategory) -> Unit = {},
+    val onToggleSafeAreas: () -> Unit = {},
+    val onToggleTrackMuted: (String) -> Unit = {},
+    val onToggleTrackLocked: (String) -> Unit = {},
+    val onToggleTrackVisible: (String) -> Unit = {},
+    val onToggleTrackSolo: (String) -> Unit = {},
+    val onSetTrackVolume: (trackId: String, volume: Float) -> Unit = { _, _ -> },
+    val onAddTrack: (TrackType) -> Unit = {},
+    val onRemoveTrack: (String) -> Unit = {},
 )
 
 @Composable
@@ -127,8 +142,16 @@ fun EditorScreen(
             onStepFrame = viewModel::stepFrame,
             onJumpToStart = viewModel::jumpToStart,
             onJumpToEnd = viewModel::jumpToEnd,
-            onSelectClip = viewModel::selectClip,
-            onMoveClip = { clipId, trackId, startUs -> viewModel.moveClip(clipId, trackId, startUs) },
+            onTapClip = viewModel::tapClip,
+            onBeginDrag = viewModel::beginDrag,
+            onTrimGroup = viewModel::trimGroup,
+            onMoveClips = { ids, delta, shift, type -> viewModel.moveClips(ids, delta, shift, type) },
+            onTrimClips = { ids, edge, delta -> viewModel.trimClips(ids, edge, delta) },
+            onToggleMultiSelect = viewModel::toggleMultiSelect,
+            onToggleSnapping = viewModel::toggleSnapping,
+            onToggleLinkedSelection = viewModel::toggleLinkedSelection,
+            onSelectAll = viewModel::selectAll,
+            onClearSelection = viewModel::clearSelection,
             onToolClick = { tool ->
                 if (tool == EditorTool.MEDIA) onOpenMediaPool() else viewModel.onToolSelected(tool)
             },
@@ -192,7 +215,6 @@ fun EditorContent(
     Scaffold(
         containerColor = VeColors.Background,
         contentWindowInsets = WindowInsets.safeDrawing,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
         Box(
             Modifier
@@ -218,6 +240,13 @@ fun EditorContent(
                     }
                 }
             }
+            // Meldungen oben unter der Kopfzeile: Werkzeuge und Timeline (Daumenbereich) bleiben frei.
+            SnackbarHost(
+                snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 48.dp),
+            )
         }
     }
 }
@@ -243,7 +272,7 @@ private fun PortraitEditor(project: Project, state: EditorUiState, playback: Pla
         TimelinePane(
             project = project,
             playback = playback,
-            selectedClipId = state.selectedClipId,
+            state = state,
             media = media,
             metrics = TimelineMetrics.Portrait,
             actions = actions,
@@ -298,7 +327,7 @@ private fun LandscapeEditor(project: Project, state: EditorUiState, playback: Pl
         TimelinePane(
             project = project,
             playback = playback,
-            selectedClipId = state.selectedClipId,
+            state = state,
             media = media,
             metrics = TimelineMetrics.Landscape,
             actions = actions,

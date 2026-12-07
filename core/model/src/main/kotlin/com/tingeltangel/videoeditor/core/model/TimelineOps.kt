@@ -4,8 +4,8 @@ package com.tingeltangel.videoeditor.core.model
  * Reine, seiteneffektfreie Timeline-Operationen. Jede Funktion liefert eine neue Timeline
  * zurück; ist nichts zu tun, wird dieselbe Instanz zurückgegeben.
  *
- * Bewusst minimal gehalten: Import anhängen, Teilen, Entfernen, Spurzustände.
- * Trimmen, Verschieben, Ripple usw. folgen in späteren Ausbaustufen.
+ * Grundoperationen: Import anhängen, Teilen, Entfernen, Spuren. Die eigentlichen
+ * Schnittfunktionen (Gruppen verschieben, Trimmen, Ripple, Kopieren …) liegen in [ClipEdits].
  */
 object TimelineOps {
     const val DEFAULT_STILL_DURATION_US = 5_000_000L
@@ -183,44 +183,9 @@ object TimelineOps {
         val sourceTrack = timeline.trackOf(clipId) ?: return null
         val clip = sourceTrack.clips.first { it.id == clipId }
         val target = timeline.track(targetTrackId) ?: return null
-        if (target.type != sourceTrack.type || target.isLocked || sourceTrack.isLocked) return null
+        val shift = ClipEdits.trackDistance(timeline, sourceTrack, target) ?: return null
         if (newStartUs < 0) return null
-
-        val delta = newStartUs - clip.startUs
-        val moving = linkedClipIds(timeline, clipId)
-        if (!isFree(target, newStartUs, clip.durationUs, ignore = moving)) return null
-
-        // Ziel jedes Partner-Clips bestimmen: eigene Spur bevorzugt, sonst erste freie gleichen Typs.
-        val placements = mutableMapOf<String, Pair<String, Clip>>() // trackId -> (bereits belegt durch)
-        val partnerMoves = mutableListOf<Triple<Clip, String, String>>() // Clip, von Spur, nach Spur
-        placements[target.id] = target.id to clip.copy(startUs = newStartUs)
-        for (partnerId in moving - clipId) {
-            val partnerTrack = timeline.trackOf(partnerId) ?: continue
-            val partner = partnerTrack.clips.first { it.id == partnerId }
-            val start = partner.startUs + delta
-            if (partnerTrack.isLocked || start < 0) return null
-            val candidates = listOf(partnerTrack) + timeline.tracks.filter { it.type == partnerTrack.type && it.id != partnerTrack.id }
-            val chosen = candidates.firstOrNull { track ->
-                !track.isLocked && track.id !in placements && isFree(track, start, partner.durationUs, ignore = moving)
-            } ?: return null
-            placements[chosen.id] = chosen.id to partner
-            partnerMoves += Triple(partner.copy(startUs = start), partnerTrack.id, chosen.id)
-        }
-        if (delta == 0L && target.id == sourceTrack.id && partnerMoves.all { it.second == it.third }) return timeline
-
-        val moved = clip.copy(startUs = newStartUs)
-        return timeline.copy(
-            tracks = timeline.tracks.map { track ->
-                var clips = track.clips.filterNot { it.id in moving }
-                if (track.id == target.id) clips = clips + moved
-                partnerMoves.filter { it.third == track.id }.forEach { clips = clips + it.first }
-                if (clips.size == track.clips.size && clips.none { it.id in moving } && track.clips.none { it.id in moving }) {
-                    track
-                } else {
-                    track.copy(clips = clips.sortedBy { it.startUs })
-                }
-            },
-        )
+        return ClipEdits.moveClips(timeline, linkedClipIds(timeline, clipId), newStartUs - clip.startUs, shift, sourceTrack.type)
     }
 
     // endregion

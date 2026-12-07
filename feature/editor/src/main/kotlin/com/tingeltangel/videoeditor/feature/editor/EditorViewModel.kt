@@ -3,7 +3,11 @@ package com.tingeltangel.videoeditor.feature.editor
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.tingeltangel.videoeditor.core.data.ProjectRepository
+import com.tingeltangel.videoeditor.core.model.ClipEdits
+import com.tingeltangel.videoeditor.core.model.ClipboardContent
 import com.tingeltangel.videoeditor.core.model.MediaAsset
+import com.tingeltangel.videoeditor.core.model.Timecode
+import com.tingeltangel.videoeditor.core.model.TrimEdge
 import com.tingeltangel.videoeditor.core.model.Project
 import com.tingeltangel.videoeditor.core.model.Timeline
 import com.tingeltangel.videoeditor.core.model.TimelineOps
@@ -29,14 +33,27 @@ import java.util.UUID
 data class EditorUiState(
     val isLoading: Boolean = true,
     val project: Project? = null,
-    val selectedClipId: String? = null,
+    /** Ausgewählte Clips (bei verknüpfter Auswahl inklusive der Partner). */
+    val selectedClipIds: Set<String> = emptySet(),
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
     val activeCategory: ToolCategory = ToolCategory.EDIT,
     val showSafeAreas: Boolean = false,
     val engineName: String = "",
+    /** Tippen fügt Clips zur Auswahl hinzu bzw. entfernt sie, statt die Auswahl zu ersetzen. */
+    val multiSelect: Boolean = false,
+    /** Bild und Originalton werden gemeinsam ausgewählt und bearbeitet (wie „Linked Selection“ in Resolve). */
+    val linkedSelection: Boolean = true,
+    /** Magnetisches Einrasten an Clipkanten, Abspielkopf und Nullpunkt. */
+    val snapping: Boolean = true,
+    val hasClipboard: Boolean = false,
 ) {
     val notFound: Boolean get() = !isLoading && project == null
+    val hasSelection: Boolean get() = selectedClipIds.isNotEmpty()
+
+    /** true, wenn mindestens ein ausgewählter Clip mit einem anderen verknüpft ist. */
+    val selectionHasLink: Boolean
+        get() = project?.timeline?.let { timeline -> selectedClipIds.any { timeline.findClip(it)?.linkId != null } } == true
 }
 
 sealed interface EditorEvent {
@@ -61,6 +78,8 @@ class EditorViewModel(
 
     private val _events = Channel<EditorEvent>(Channel.BUFFERED)
     val events: Flow<EditorEvent> = _events.receiveAsFlow()
+
+    private var clipboard: ClipboardContent? = null
 
     private val undoStack = ArrayDeque<Timeline>()
     private val redoStack = ArrayDeque<Timeline>()
@@ -87,7 +106,7 @@ class EditorViewModel(
                                 project = stored,
                                 canUndo = undoStack.isNotEmpty(),
                                 canRedo = redoStack.isNotEmpty(),
-                                selectedClipId = state.selectedClipId?.takeIf { stored.timeline.findClip(it) != null },
+                                selectedClipIds = state.selectedClipIds.filterTo(mutableSetOf()) { stored.timeline.findClip(it) != null },
                             )
                         }
                         syncEngine(stored)
@@ -105,19 +124,94 @@ class EditorViewModel(
 
     fun pause() = engine.playback.pause()
 
-    fun seekTo(positionUs: Long) = engine.playback.seekTo(positionUs)
+    /** Springt framegenau: Die Position wird auf den Anfang des getroffenen Bildes gesetzt. */
+    fun seekTo(positionUs: Long) {
+        val frameRate = _uiState.value.project?.settings?.frameRate
+        engine.playback.seekTo(if (frameRate != null) Timecode.snapToFrame(positionUs.coerceAtLeast(0L), frameRate) else positionUs)
+    }
 
     fun stepFrame(direction: Int) = engine.playback.stepFrames(direction)
 
     fun jumpToStart() = seekTo(0L)
 
-    fun jumpToEnd() = seekTo(playback.value.durationUs)
+    fun jumpToEnd() = engine.playback.seekTo(playback.value.durationUs)
 
     // endregion
 
     // region Ansicht
 
-    fun selectClip(clipId: String?) = _uiState.update { it.copy(selectedClipId = clipId) }
+    /**
+     * Tippen auf einen Clip (null = ins Leere). Normal ersetzt Tippen die Auswahl; im
+     * Mehrfachauswahl-Modus schaltet es den Clip (samt Partnern) in der Auswahl um.
+     */
+    fun tapClip(clipId: String?) {
+        val state = _uiState.value
+        val timeline = state.project?.timeline ?: return
+        if (clipId == null || timeline.findClip(clipId) == null) {
+            if (!state.multiSelect) clearSelection()
+            return
+        }
+        val group = group(timeline, clipId)
+        val selection = when {
+            !state.multiSelect -> group
+            clipId in state.selectedClipIds -> state.selectedClipIds - group
+            else -> state.selectedClipIds + group
+        }
+        _uiState.update { it.copy(selectedClipIds = selection) }
+    }
+
+    /**
+     * Beginn eines Zugs per langem Drücken. Liegt der Clip in der Auswahl, wird die ganze Auswahl
+     * bewegt; sonst wird er (samt Partnern) ausgewählt. @return die zu bewegenden Clips
+     */
+    fun beginDrag(clipId: String): Set<String> {
+        val state = _uiState.value
+        val timeline = state.project?.timeline ?: return emptySet()
+        if (timeline.findClip(clipId) == null) return emptySet()
+        if (clipId !in state.selectedClipIds) {
+            val group = group(timeline, clipId)
+            _uiState.update { it.copy(selectedClipIds = if (state.multiSelect) state.selectedClipIds + group else group) }
+        }
+        return effectiveSelection()
+    }
+
+    /** Clips, die eine Trim-Geste an [clipId] mitnimmt (bei verknüpfter Auswahl die Partner). */
+    fun trimGroup(clipId: String): Set<String> {
+        val timeline = _uiState.value.project?.timeline ?: return emptySet()
+        return group(timeline, clipId)
+    }
+
+    fun selectAll() {
+        val timeline = _uiState.value.project?.timeline ?: return
+        _uiState.update { it.copy(selectedClipIds = ClipEdits.allClipIds(timeline)) }
+    }
+
+    fun clearSelection() = _uiState.update { it.copy(selectedClipIds = emptySet()) }
+
+    fun toggleMultiSelect() = _uiState.update { it.copy(multiSelect = !it.multiSelect) }
+
+    fun toggleSnapping() = _uiState.update { it.copy(snapping = !it.snapping) }
+
+    fun toggleLinkedSelection() {
+        val state = _uiState.value
+        val timeline = state.project?.timeline
+        val linked = !state.linkedSelection
+        // Beim Einschalten die Auswahl sofort um Partner ergänzen.
+        val selection = if (linked && timeline != null) ClipEdits.expandLinks(timeline, state.selectedClipIds) else state.selectedClipIds
+        _uiState.update { it.copy(linkedSelection = linked, selectedClipIds = selection) }
+        message(if (linked) "Verknüpfte Auswahl an: Bild und Ton gemeinsam" else "Verknüpfte Auswahl aus: Bild und Ton einzeln bearbeiten")
+    }
+
+    private fun group(timeline: Timeline, clipId: String): Set<String> =
+        if (_uiState.value.linkedSelection) TimelineOps.linkedClipIds(timeline, clipId) else setOf(clipId)
+
+    /** Aktuelle Auswahl, bei verknüpfter Auswahl um Partner ergänzt. */
+    private fun effectiveSelection(): Set<String> {
+        val state = _uiState.value
+        val timeline = state.project?.timeline ?: return emptySet()
+        val existing = state.selectedClipIds.filterTo(mutableSetOf()) { timeline.findClip(it) != null }
+        return if (state.linkedSelection) ClipEdits.expandLinks(timeline, existing) else existing
+    }
 
     fun selectCategory(category: ToolCategory) = _uiState.update { it.copy(activeCategory = category) }
 
@@ -131,15 +225,43 @@ class EditorViewModel(
         when (tool) {
             EditorTool.SPLIT -> splitAtPlayhead()
             EditorTool.DELETE -> deleteSelection()
+            EditorTool.RIPPLE_DELETE -> rippleDeleteSelection()
+            EditorTool.COPY -> copySelection()
+            EditorTool.PASTE -> pasteAtPlayhead()
+            EditorTool.DUPLICATE -> duplicateSelection()
+            EditorTool.TRIM_START -> trimToPlayhead(TrimEdge.START)
+            EditorTool.TRIM_END -> trimToPlayhead(TrimEdge.END)
+            EditorTool.NUDGE_BACK -> nudgeSelection(-1)
+            EditorTool.NUDGE_FORWARD -> nudgeSelection(1)
+            EditorTool.LINK -> toggleLink()
+            EditorTool.DETACH_AUDIO -> unlinkSelection()
             EditorTool.MEDIA -> Unit // Navigation zum Medienpool übernimmt die UI.
             else -> message("„${tool.label}“ folgt in einer späteren Version")
         }
     }
 
+    private val frameRate get() = _uiState.value.project?.settings?.frameRate ?: com.tingeltangel.videoeditor.core.model.FrameRate.FPS_30
+
+    /** Abspielposition auf Bildgrenze gerundet. */
+    private fun playheadFrame(): Long = Timecode.snapToFrame(playback.value.positionUs, frameRate)
+
+    private fun requireSelection(): Set<String>? {
+        val selection = effectiveSelection()
+        if (selection.isEmpty()) {
+            message("Tippe zuerst auf einen Clip, um ihn auszuwählen")
+            return null
+        }
+        return selection
+    }
+
+    /**
+     * Teilt an der Abspielposition (auf Bildgrenze gerundet): die ausgewählten Clips oder – ohne
+     * Auswahl – alle Clips unter dem Abspielkopf auf nicht gesperrten Spuren.
+     */
     fun splitAtPlayhead() {
         val project = _uiState.value.project ?: return
-        val position = playback.value.positionUs
-        val targets = _uiState.value.selectedClipId?.let { TimelineOps.linkedClipIds(project.timeline, it) }
+        val position = playheadFrame()
+        val targets = effectiveSelection().takeIf { it.isNotEmpty() }
         val result = TimelineOps.splitAt(project.timeline, position, targets, ::newId)
         if (result === project.timeline) {
             message(if (targets == null) "Kein Clip an der Abspielposition" else "Abspielposition liegt nicht im ausgewählten Clip")
@@ -150,17 +272,111 @@ class EditorViewModel(
 
     fun deleteSelection() {
         val project = _uiState.value.project ?: return
-        val selected = _uiState.value.selectedClipId
-        if (selected == null) {
-            message("Tippe zuerst auf einen Clip, um ihn auszuwählen")
-            return
+        val selection = requireSelection() ?: return
+        val result = ClipEdits.delete(project.timeline, selection) ?: return message("Clip liegt auf einer gesperrten Spur")
+        applyTimeline(result)
+        clearSelection()
+    }
+
+    /** Löschen und Lücke schließen: Nachfolgende Clips der betroffenen Spuren rücken auf. */
+    fun rippleDeleteSelection() {
+        val project = _uiState.value.project ?: return
+        val selection = requireSelection() ?: return
+        val result = ClipEdits.rippleDelete(project.timeline, selection) ?: return message("Clip liegt auf einer gesperrten Spur")
+        applyTimeline(result)
+        clearSelection()
+    }
+
+    fun copySelection() {
+        val project = _uiState.value.project ?: return
+        val selection = requireSelection() ?: return
+        clipboard = ClipEdits.copy(project.timeline, selection)
+        _uiState.update { it.copy(hasClipboard = clipboard != null) }
+        message(if (selection.size == 1) "1 Clip kopiert" else "${selection.size} Clips kopiert")
+    }
+
+    /** Fügt die Zwischenablage am Abspielkopf ein und wählt die eingefügten Clips aus. */
+    fun pasteAtPlayhead() {
+        val project = _uiState.value.project ?: return
+        val content = clipboard ?: return message("Zwischenablage ist leer – zuerst Clips kopieren")
+        // Aufrunden: Steht der Abspielkopf am Ende eines Clips (oft zwischen zwei Bildern), landet
+        // die Kopie dahinter statt eine Spur höher.
+        val at = ClipEdits.ceilToFrame(playback.value.positionUs, frameRate)
+        val result = ClipEdits.paste(project.timeline, content, at, ::newId)
+            ?: return message("Kein Platz zum Einfügen – füge eine Spur hinzu")
+        applyTimeline(result.timeline)
+        _uiState.update { it.copy(selectedClipIds = result.newClipIds) }
+    }
+
+    fun duplicateSelection() {
+        val project = _uiState.value.project ?: return
+        val selection = requireSelection() ?: return
+        val result = ClipEdits.duplicate(project.timeline, selection, frameRate, ::newId)
+            ?: return message("Kein Platz zum Duplizieren – füge eine Spur hinzu")
+        applyTimeline(result.timeline)
+        _uiState.update { it.copy(selectedClipIds = result.newClipIds) }
+    }
+
+    /** Anfang bzw. Ende der ausgewählten Clips (ohne Auswahl: aller Clips) bis zum Abspielkopf trimmen. */
+    fun trimToPlayhead(edge: TrimEdge) {
+        val project = _uiState.value.project ?: return
+        val position = playheadFrame()
+        val candidates = effectiveSelection().ifEmpty {
+            project.timeline.tracks.filter { !it.isLocked }.mapNotNullTo(mutableSetOf()) { it.clipAt(position)?.id }
         }
-        val result = TimelineOps.removeClips(project.timeline, TimelineOps.linkedClipIds(project.timeline, selected))
-        if (result === project.timeline) {
-            message("Clip liegt auf einer gesperrten Spur")
-            return
+        val result = ClipEdits.trimToPosition(project.timeline, candidates, edge, position, frameRate, ClipEdits.SourceLimits.of(project))
+            ?: return message("Der Abspielkopf liegt in keinem passenden Clip")
+        applyTimeline(result)
+    }
+
+    /** Verschiebt die Auswahl um ganze Bilder. */
+    fun nudgeSelection(frames: Int) {
+        val project = _uiState.value.project ?: return
+        val selection = requireSelection() ?: return
+        val result = ClipEdits.nudge(project.timeline, selection, frames, frameRate)
+            ?: return message("Dort ist kein Platz")
+        applyTimeline(result)
+    }
+
+    /** Verknüpfte Auswahl lösen, sonst mehrere ausgewählte Clips verknüpfen. */
+    fun toggleLink() {
+        if (_uiState.value.selectionHasLink) unlinkSelection() else linkSelection()
+    }
+
+    fun unlinkSelection() {
+        val project = _uiState.value.project ?: return
+        val selection = requireSelection() ?: return
+        val result = ClipEdits.unlink(project.timeline, selection) ?: return message("Die Auswahl ist nicht verknüpft")
+        applyTimeline(result)
+        message("Verknüpfung gelöst – Bild und Ton sind jetzt unabhängig")
+    }
+
+    fun linkSelection() {
+        val project = _uiState.value.project ?: return
+        val selection = requireSelection() ?: return
+        val result = ClipEdits.link(project.timeline, selection, ::newId) ?: return message("Wähle mindestens zwei Clips zum Verknüpfen")
+        applyTimeline(result)
+        message("${selection.size} Clips verknüpft")
+    }
+
+    /** Verschiebt eine Clipgruppe zeitlich und um [trackShift] Spuren des Typs [shiftType]. */
+    fun moveClips(clipIds: Set<String>, deltaUs: Long, trackShift: Int, shiftType: TrackType?): Boolean {
+        val project = _uiState.value.project ?: return false
+        val result = ClipEdits.moveClips(project.timeline, clipIds, deltaUs, trackShift, shiftType) ?: run {
+            message("Dort ist kein Platz – Clips auf derselben Spur dürfen sich nicht überlappen")
+            return false
         }
         applyTimeline(result)
+        return true
+    }
+
+    /** Trimmt [edge] der Clips um [deltaUs] (begrenzt durch Nachbarn und Quelldatei, framegenau). */
+    fun trimClips(clipIds: Set<String>, edge: TrimEdge, deltaUs: Long): Boolean {
+        val project = _uiState.value.project ?: return false
+        val result = ClipEdits.trim(project.timeline, clipIds, edge, deltaUs, frameRate, ClipEdits.SourceLimits.of(project))
+            ?: return false
+        applyTimeline(result.timeline)
+        return true
     }
 
     fun toggleTrackMuted(trackId: String) = updateTrack(trackId) { it.copy(isMuted = !it.isMuted) }
@@ -190,7 +406,7 @@ class EditorViewModel(
         applyTimeline(TimelineOps.removeTrack(project.timeline, trackId))
     }
 
-    /** Verschiebt einen Clip (Zeit und Spur); ungültige Ziele werden abgelehnt. */
+    /** Verschiebt einen Clip samt Partnern (Zeit und Spur); ungültige Ziele werden abgelehnt. */
     fun moveClip(clipId: String, targetTrackId: String, newStartUs: Long): Boolean {
         val project = _uiState.value.project ?: return false
         val result = TimelineOps.moveClip(project.timeline, clipId, targetTrackId, newStartUs) ?: run {
@@ -198,7 +414,6 @@ class EditorViewModel(
             return false
         }
         applyTimeline(result)
-        _uiState.update { it.copy(selectedClipId = clipId) }
         return true
     }
 
@@ -262,7 +477,7 @@ class EditorViewModel(
                 project = updated,
                 canUndo = undoStack.isNotEmpty(),
                 canRedo = redoStack.isNotEmpty(),
-                selectedClipId = state.selectedClipId?.takeIf { updated.timeline.findClip(it) != null },
+                selectedClipIds = state.selectedClipIds.filterTo(mutableSetOf()) { updated.timeline.findClip(it) != null },
             )
         }
         syncEngine(updated)

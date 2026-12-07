@@ -127,6 +127,11 @@ class ScreenshotTest {
     }
 
     @Test
+    fun editor_multiselect() = snap(PORTRAIT, "editor_multiselect") {
+        EditorContent(SampleData.editorState(multiSelect = true), SampleData.playback, noopActions, SnackbarHostState(), MediaSamples.timelineMedia(SampleData.multitrack))
+    }
+
+    @Test
     fun editor_landscape_color() = snap(LANDSCAPE, "editor_landscape_color") {
         EditorContent(
             SampleData.editorState(category = ToolCategory.COLOR, safeAreas = true),
@@ -239,14 +244,7 @@ class ScreenshotTest {
 
         val poolCallbacks = MediaPoolCallbacks({}, {}, {}, {}, {}, {}, {}, {})
 
-        val noopActions = EditorActions(
-            onBack = {}, onOpenSettings = {}, onExport = {}, onUndo = {}, onRedo = {},
-            onTogglePlayback = {}, onSeek = {}, onStepFrame = {},
-            onJumpToStart = {}, onJumpToEnd = {}, onSelectClip = {}, onMoveClip = { _, _, _ -> },
-            onToolClick = {}, onCategoryClick = {}, onToggleSafeAreas = {},
-            onToggleTrackMuted = {}, onToggleTrackLocked = {}, onToggleTrackVisible = {},
-            onToggleTrackSolo = {}, onSetTrackVolume = { _, _ -> }, onAddTrack = {}, onRemoveTrack = {},
-        )
+        val noopActions = EditorActions()
     }
 }
 
@@ -329,13 +327,24 @@ private object SampleData {
         base.copy(timeline = timeline, mediaPool = base.mediaPool + voice + wind)
     }
 
-    fun editorState(category: ToolCategory = ToolCategory.EDIT, safeAreas: Boolean = false): EditorUiState {
+    fun editorState(
+        category: ToolCategory = ToolCategory.EDIT,
+        safeAreas: Boolean = false,
+        multiSelect: Boolean = false,
+    ): EditorUiState {
         val project = multitrack
-        val selected = project.timeline.track("V1")!!.clips[1].id
+        val v1 = project.timeline.track("V1")!!.clips
+        val selected = if (multiSelect) {
+            listOfNotNull(v1.getOrNull(0), v1.getOrNull(1)).map { it.id }.toSet() + project.timeline.track("A3")!!.clips.map { it.id }
+        } else {
+            TimelineOps.linkedClipIds(project.timeline, v1[1].id)
+        }
         return EditorUiState(
             isLoading = false,
             project = project,
-            selectedClipId = selected,
+            selectedClipIds = selected,
+            multiSelect = multiSelect,
+            hasClipboard = multiSelect,
             canUndo = true,
             activeCategory = category,
             showSafeAreas = safeAreas,

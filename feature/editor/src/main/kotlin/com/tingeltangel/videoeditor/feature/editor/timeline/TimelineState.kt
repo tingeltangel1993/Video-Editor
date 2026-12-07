@@ -10,7 +10,9 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
+import com.tingeltangel.videoeditor.core.model.Timeline
 import com.tingeltangel.videoeditor.core.model.Track
+import com.tingeltangel.videoeditor.core.model.TrimEdge
 import com.tingeltangel.videoeditor.core.model.TrackType
 import com.tingeltangel.videoeditor.engine.api.Waveform
 import kotlinx.coroutines.CoroutineScope
@@ -168,15 +170,36 @@ class TrackLayout(val tracks: List<Track>, videoHeightPx: Float, audioHeightPx: 
     }
 }
 
-/** Laufender Clip-Zug (langes Drücken + Ziehen). */
+/**
+ * Laufender Zug einer Clipgruppe (langes Drücken + Ziehen). [preview] ist die Timeline nach dem
+ * Verschieben oder null, wenn die Zielposition ungültig ist (Überlappung, gesperrte Spur …).
+ */
 data class ClipDrag(
-    val clipId: String,
-    val sourceTrackId: String,
+    val anchorId: String,
+    val movingIds: Set<String>,
+    val anchorTrackId: String,
+    val anchorType: TrackType,
     val originalStartUs: Long,
     val durationUs: Long,
     val grabOffsetUs: Long,
+    val deltaUs: Long,
+    val trackShift: Int,
     val targetTrackId: String,
-    val startUs: Long,
-    val valid: Boolean,
+    val preview: Timeline?,
+    val snapUs: Long?,
+) {
+    val valid: Boolean get() = preview != null
+    val changed: Boolean get() = deltaUs != 0L || trackShift != 0
+}
+
+/** Laufender Trim an einer Clipkante. [preview] ist die getrimmte Timeline (null = unverändert). */
+data class ClipTrim(
+    val anchorId: String,
+    val clipIds: Set<String>,
+    val edge: TrimEdge,
+    val originalEdgeUs: Long,
+    val grabOffsetUs: Long,
+    val appliedDeltaUs: Long,
+    val preview: Timeline?,
     val snapUs: Long?,
 )
