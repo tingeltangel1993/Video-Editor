@@ -55,10 +55,13 @@ jobs:
           SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           AVDM="$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"
           IMAGE="system-images;android-29;default;x86_64"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
           yes | "$SDKM" --licenses > /dev/null || true
           "$SDKM" --install "$IMAGE" "emulator" "platform-tools" > /dev/null
           echo no | "$AVDM" create avd -n ci -k "$IMAGE" -d pixel_6 --force
-          printf 'hw.ramSize=4096\ndisk.dataPartition.size=6G\nhw.keyboard=yes\n' >> "$HOME/.android/avd/ci.avd/config.ini"
+          printf 'hw.ramSize=4096\ndisk.dataPartition.size=6G\nhw.keyboard=yes\n' >> "$ANDROID_AVD_HOME/ci.avd/config.ini"
           nohup "$ANDROID_HOME/emulator/emulator" -avd ci -no-window -gpu swiftshader_indirect -no-boot-anim -no-snapshot \
             -camera-back none -camera-front none > emulator.log 2>&1 &
           ADB="$ANDROID_HOME/platform-tools/adb"
