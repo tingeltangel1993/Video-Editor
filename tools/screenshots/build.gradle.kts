@@ -23,13 +23,13 @@ kotlin {
 }
 
 dependencies {
-    testImplementation(project(":core:model"))
-    testImplementation(project(":core:designsystem"))
-    testImplementation(project(":engine:api"))
-    testImplementation(project(":feature:projects"))
-    testImplementation(project(":feature:newproject"))
-    testImplementation(project(":feature:editor"))
-    testImplementation(project(":feature:settings"))
+    implementation(project(":core:model"))
+    implementation(project(":core:designsystem"))
+    implementation(project(":engine:api"))
+    implementation(project(":feature:projects"))
+    implementation(project(":feature:newproject"))
+    implementation(project(":feature:editor"))
+    implementation(project(":feature:settings"))
     testImplementation(libs.junit)
 }
 
