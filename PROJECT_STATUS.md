@@ -225,6 +225,22 @@ UI (Compose) ──Aktion──▶ ViewModel ──ClipEdits/TimelineOps──�
 
 **Gerätetests im Detail**
 
+- `EditingViewModelDeviceTest` (8 Tests, echtes ViewModel mit echter Engine, echtem Speicher und
+  echten Dateien, 30 fps): Auswahl einzeln/mehrfach/verknüpft/alle; Gruppe verschieben und auf V3
+  (Ton bleibt auf A1), Kollision abgelehnt, Audio allein auf A3; Trim an Bildgrenzen, Bild und Ton
+  gleich lang, Quell-In wandert mit, Verlängern genau bis zum Quellende, nicht in den Nachbarn,
+  Ton allein trimmen; Teilen auf Bildgrenze mit Quellkontinuität, ohne Auswahl alles unter dem
+  Abspielkopf; Löschen mit Lücke, Ripple-Löschen synchron; Kopieren/Einfügen mit neuer Verknüpfung,
+  Ausweichen auf V2/A3, Duplizieren hinter die Auswahl; ±1 Bild, Anfang/Ende bis zum Abspielkopf,
+  Lösen und Verknüpfen; 5 Bearbeitungen rückgängig und wiederholen. Jeder Stand wird mit dem
+  gespeicherten Projekt verglichen.
+- `EditingUiTest`: dieselben Funktionen per **Touch** in der echten App. Musik per langem Drücken
+  ziehen → rastet mit Magnet **exakt** am Strand-Ende (3,023 s) ein; ohne Magnet landet sie auf
+  einer Bildgrenze (3,3 s). Tippen wählt Bild+Ton („2 Clips“), Ziehen am Trim-Griff kürzt beide um
+  29 Bilder, Teilen am Lineal-Abspielkopf, Ripple-Löschen, Rückgängig/Wiederholen über die
+  Kopfzeile, Mehrfachauswahl („3 Clips“), Duplizieren, Kopieren, Einfügen, Löschen, verknüpfte
+  Auswahl aus → nur das Bild wird um ein Bild verschoben. Bildschirmfotos 12–16.
+
 - `MultitrackEngineDeviceTest.fourAudioTracksPlaySimultaneouslyAndIndependently`: WAV, MP3, AAC und
   der Ton eines MP4 auf A1–A4 spielen **gleichzeitig**, jede Spur weniger als 250 ms von der
   Timeline-Uhr entfernt. Stummschalten von A2 lässt die anderen Spuren unverändert. Solo auf A3
@@ -239,7 +255,7 @@ UI (Compose) ──Aktion──▶ ViewModel ──ClipEdits/TimelineOps──�
   hinzufügen, Wiedergabe (Timecode läuft von 2 s bis zum Ende, 7 s) und Querformat. Dabei
   entstehen Bildschirmfotos.
 
-Stand Build 18 (Version 0.3.0): **10 von 10 Gerätetests bestanden** auf dem Emulator (Android 10).
+Stand Build 26 (Version 0.4.0): **19 von 19 Gerätetests bestanden** auf dem Emulator (Android 10).
 
 - `MediaEngineDeviceTest.probeReadsAllSupportedFormats`: Format, Typ, Dauer (±150 ms),
   Auflösung, Bildrate, Abtastrate, Kanäle und Codecs aller 7 Formate
@@ -295,6 +311,8 @@ Store-Veröffentlichung ist er durch einen geheimen Schlüssel zu ersetzen.
 - Ripple wirkt beim Löschen; Ripple-Trimmen, Rollen, Slip und Slide fehlen noch. Einfügen
   überschreibt nie, sondern weicht auf freie Spuren aus.
 - Der Viewer folgt Trims und Zügen erst nach dem Loslassen.
+- Im Hochformat ist die Timeline-Fläche knapp: Bei 8 Spuren sind die unteren Audiospuren erst nach
+  vertikalem Scrollen sichtbar.
 - Persistente URI-Berechtigungen sind von Android begrenzt (128 bzw. 512 je App). Beim Entfernen
   eines Mediums wird die Berechtigung noch nicht zurückgegeben.
 - Kein Export. Texte stehen noch direkt im Code, nicht in `strings.xml`.
