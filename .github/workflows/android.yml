@@ -40,7 +40,7 @@ jobs:
       - name: Screenshots rendern
         continue-on-error: true
         run: |
-          ./gradlew --no-daemon --stacktrace :tools:screenshots:recordPaparazziDebug
+          ./gradlew --no-daemon :tools:screenshots:recordPaparazziDebug || echo "::warning::Nicht alle Screenshots konnten gerendert werden"
           cd tools/screenshots/src/test/snapshots/images
           zip -q "$GITHUB_WORKSPACE/dist/Screenshots-${{ github.run_number }}.zip" *.png
           ls -la "$GITHUB_WORKSPACE/dist"
