@@ -1,5 +1,6 @@
 package com.tingeltangel.videoeditor.feature.editor
 
+import android.util.Log
 import androidx.compose.animation.splineBasedDecay
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -212,7 +213,7 @@ fun TimelinePane(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    "Zoom ${viewport.zoomPercent} %",
+                    "${viewport.zoomPercent} %",
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                     color = VeColors.TextTertiary,
                     maxLines = 1,
@@ -601,6 +602,8 @@ private fun SmallIconToggle(
 
 private enum class Decision { Tap, Pan, Zoom, Cancel }
 
+private const val LOG_TAG = "Timeline"
+
 @Composable
 private fun TrackArea(
     project: Project,
@@ -706,6 +709,7 @@ private fun TrackArea(
                         val decision = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
                             classify(down, viewConfiguration.touchSlop, tracker)
                         }
+                        Log.d(LOG_TAG, "Geste: ${decision ?: "LongPress"} bei ${down.position}")
                         when (decision) {
                             Decision.Tap -> currentActions.onSelectClip(hitClip(down.position)?.second?.id)
                             Decision.Cancel -> Unit
@@ -733,6 +737,7 @@ private fun TrackArea(
                                     )
                                     dragLoop(down) { updateDrag(it) }
                                     drag.value?.let { final ->
+                                        Log.d(LOG_TAG, "Clip-Zug beendet: $final")
                                         val changed = final.startUs != final.originalStartUs || final.targetTrackId != final.sourceTrackId
                                         if (final.valid && changed) currentActions.onMoveClip(final.clipId, final.targetTrackId, final.startUs)
                                     }
@@ -1024,7 +1029,8 @@ private fun DrawScope.drawWaveform(
     val usPerPx = 1_000_000f / viewport.pxPerSecond
     while (x < end) {
         val from = clip.sourceInUs + ((x - rect.left) * usPerPx).toLong()
-        val amplitude = waveform?.maxIn(from, from + (step * usPerPx).toLong()) ?: placeholderAmplitude(seed, from)
+        val amplitude = waveform?.let { levelToDisplay(it.maxIn(from, from + (step * usPerPx).toLong())) }
+            ?: placeholderAmplitude(seed, from)
         val half = max(amplitude * maxHalf, 0.6f)
         drawLine(color, Offset(x, centerY - half), Offset(x, centerY + half), barWidth, cap = StrokeCap.Round)
         x += step
@@ -1036,6 +1042,13 @@ private fun DrawScope.drawWaveform(
             drawText(hint, topLeft = Offset(hx, rect.bottom - hint.size.height - 1.dp.toPx()))
         }
     }
+}
+
+/** Logarithmische Darstellung (-48 dB … 0 dB), damit auch leise Passagen sichtbar sind. */
+private fun levelToDisplay(peak: Float): Float {
+    if (peak <= 0f) return 0f
+    val db = 20f * kotlin.math.log10(peak)
+    return ((db + 48f) / 48f).coerceIn(0f, 1f)
 }
 
 /** Gleichmäßig wirkende, aber feste Pseudo-Wellenform (nur Platzhalter). */

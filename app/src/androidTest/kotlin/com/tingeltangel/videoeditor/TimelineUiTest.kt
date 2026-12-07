@@ -100,7 +100,8 @@ class TimelineUiTest {
                 moveTo(Offset(clipX, (fromY + toY) / 2))
                 moveTo(Offset(clipX, toY))
             }
-            Thread.sleep(200)
+            Thread.sleep(300)
+            TestMedia.screenshot("08b_timeline_clip_ziehen")
             node.performTouchInput { up() }
             compose.waitUntil(5_000) {
                 runBlocking { container.projectRepository.getProject(projectId) }!!
