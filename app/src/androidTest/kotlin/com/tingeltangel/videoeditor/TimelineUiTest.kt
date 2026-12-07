@@ -94,10 +94,14 @@ class TimelineUiTest {
             val fromY = compose.bounds("track_header_V2").center.y - tracks.top
             val toY = compose.bounds("track_header_V4").center.y - tracks.top
             val node = compose.onNodeWithTag("timeline_tracks")
-            node.performTouchInput { down(Offset(clipX, fromY)) }
-            Thread.sleep(900)
+            // Gesten-Zeitgeber laufen im Test über die Ereigniszeit: langes Drücken = Ereigniszeit vorstellen.
             node.performTouchInput {
+                down(Offset(clipX, fromY))
+                advanceEventTime(900)
+                moveTo(Offset(clipX, fromY + 2f))
+                advanceEventTime(100)
                 moveTo(Offset(clipX, (fromY + toY) / 2))
+                advanceEventTime(100)
                 moveTo(Offset(clipX, toY))
             }
             Thread.sleep(300)
