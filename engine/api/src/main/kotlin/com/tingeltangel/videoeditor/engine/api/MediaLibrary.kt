@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.StateFlow
 interface MediaServices {
     val probe: MediaProbe
     val thumbnails: ThumbnailProvider
+    val waveforms: WaveformProvider
 
     /** Neuer Player; der Aufrufer muss [PreviewPlayer.release] aufrufen. Nur auf dem Main-Thread. */
     fun createPlayer(): PreviewPlayer
@@ -25,8 +26,55 @@ interface ThumbnailProvider {
     /** @param maxSizePx längste Kante des Ergebnisses; null, wenn kein Bild erzeugt werden kann (z. B. Audio ohne Cover). */
     suspend fun thumbnail(asset: MediaAsset, maxSizePx: Int): String?
 
+    /**
+     * Filmstreifen: [frameCount] gleichmäßig über das Medium verteilte Einzelbilder,
+     * nebeneinander in einer Bilddatei (Sprite). Bilder liefern ein Einzelbild, Audio null.
+     */
+    suspend fun filmstrip(asset: MediaAsset, frameCount: Int, frameHeightPx: Int): Filmstrip?
+
     /** Entfernt zwischengespeicherte Bilder eines Mediums. */
     suspend fun evict(asset: MediaAsset)
+}
+
+data class Filmstrip(
+    val path: String,
+    val frameCount: Int,
+    val frameWidth: Int,
+    val frameHeight: Int,
+) {
+    /** Index des Einzelbilds für eine Zeit innerhalb der Quelldatei. */
+    fun frameIndexAt(sourceTimeUs: Long, sourceDurationUs: Long): Int {
+        if (frameCount <= 1 || sourceDurationUs <= 0) return 0
+        val fraction = sourceTimeUs.toDouble() / sourceDurationUs
+        return (fraction * frameCount).toInt().coerceIn(0, frameCount - 1)
+    }
+}
+
+/** Berechnet Pegelspitzen (Wellenform) der Tonspur eines Mediums. */
+interface WaveformProvider {
+    /** null, wenn das Medium keinen Ton hat oder nicht dekodiert werden kann. */
+    suspend fun waveform(asset: MediaAsset): Waveform?
+}
+
+/**
+ * Wellenform als Folge von Spitzenwerten (0 … 255) mit fester Rate [peaksPerSecond].
+ * Klein genug für den Speicher: 3 Minuten bei 50/s ≈ 9 KB.
+ */
+class Waveform(val peaksPerSecond: Int, val peaks: ByteArray) {
+    val durationUs: Long get() = peaks.size * 1_000_000L / peaksPerSecond
+
+    /** Höchster Pegel (0 … 1) im Zeitfenster [fromUs, toUs) der Quelldatei. */
+    fun maxIn(fromUs: Long, toUs: Long): Float {
+        if (peaks.isEmpty()) return 0f
+        val from = (fromUs * peaksPerSecond / 1_000_000L).toInt().coerceIn(0, peaks.size - 1)
+        val to = (toUs * peaksPerSecond / 1_000_000L).toInt().coerceIn(from + 1, peaks.size)
+        var max = 0
+        for (i in from until to) {
+            val value = peaks[i].toInt() and 0xFF
+            if (value > max) max = value
+        }
+        return max / 255f
+    }
 }
 
 /** Player für ein einzelnes Medium mit Bild- und Tonausgabe. */

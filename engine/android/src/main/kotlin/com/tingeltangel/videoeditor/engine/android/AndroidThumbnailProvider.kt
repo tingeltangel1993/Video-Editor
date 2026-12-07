@@ -5,12 +5,15 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Rect
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import com.tingeltangel.videoeditor.core.model.MediaAsset
 import com.tingeltangel.videoeditor.core.model.MediaFileFormat
 import com.tingeltangel.videoeditor.core.model.MediaType
+import com.tingeltangel.videoeditor.engine.api.Filmstrip
 import com.tingeltangel.videoeditor.engine.api.ThumbnailProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -24,6 +27,7 @@ import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 /**
  * Vorschaubilder mit Festplatten-Cache.
@@ -81,6 +85,105 @@ class AndroidThumbnailProvider(
             if (writes.incrementAndGet() % TRIM_EVERY_WRITES == 0) trimCache()
             file.path
         }
+    }
+
+    override suspend fun filmstrip(asset: MediaAsset, frameCount: Int, frameHeightPx: Int): Filmstrip? = withContext(dispatcher) {
+        if (asset.type == MediaType.AUDIO) return@withContext null
+        val count = if (asset.type == MediaType.IMAGE) 1 else frameCount.coerceIn(1, MAX_FILMSTRIP_FRAMES)
+        val aspect = asset.aspectRatio ?: (16f / 9f)
+        val frameWidth = (frameHeightPx * aspect).roundToInt().coerceIn(8, frameHeightPx * 4)
+        val key = "${baseKey(asset)}_strip${count}_$frameHeightPx"
+        if (key in noThumbnail) return@withContext null
+        val file = File(cacheDir, "$key.jpg")
+        val result = Filmstrip(file.path, count, frameWidth, frameHeightPx)
+        if (file.length() > 0) {
+            file.setLastModified(System.currentTimeMillis())
+            return@withContext result
+        }
+
+        locks.getOrPut(key) { Mutex() }.withLock {
+            if (file.length() > 0) return@withLock result
+            val sprite = try {
+                renderFilmstrip(asset, count, frameWidth, frameHeightPx)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            } catch (e: OutOfMemoryError) {
+                null
+            }
+            if (sprite == null) {
+                noThumbnail += key
+                return@withLock null
+            }
+            try {
+                write(sprite, file)
+            } finally {
+                sprite.recycle()
+            }
+            if (writes.incrementAndGet() % TRIM_EVERY_WRITES == 0) trimCache()
+            result
+        }
+    }
+
+    /** Zeichnet alle Einzelbilder nebeneinander in ein Bitmap (Center-Crop je Feld). */
+    private fun renderFilmstrip(asset: MediaAsset, count: Int, frameWidth: Int, frameHeight: Int): Bitmap? {
+        val uri = Uri.parse(asset.uri)
+        val sprite = Bitmap.createBitmap(frameWidth * count, frameHeight, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(sprite).apply { drawColor(0xFF101214.toInt()) }
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+        var drawn = 0
+
+        fun place(frame: Bitmap, index: Int) {
+            val dst = Rect(index * frameWidth, 0, (index + 1) * frameWidth, frameHeight)
+            val dstAspect = frameWidth.toFloat() / frameHeight
+            val srcAspect = frame.width.toFloat() / frame.height
+            val src = if (srcAspect > dstAspect) {
+                val w = (frame.height * dstAspect).roundToInt()
+                Rect((frame.width - w) / 2, 0, (frame.width + w) / 2, frame.height)
+            } else {
+                val h = (frame.width / dstAspect).roundToInt()
+                Rect(0, (frame.height - h) / 2, frame.width, (frame.height + h) / 2)
+            }
+            canvas.drawBitmap(frame, src, dst, paint)
+            drawn++
+        }
+
+        if (asset.type == MediaType.IMAGE) {
+            decodeImage(uri, max(frameWidth, frameHeight) * 2, rotate = asset.format == MediaFileFormat.JPEG)?.let {
+                place(it, 0)
+                it.recycle()
+            }
+        } else {
+            val retriever = MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(context, uri)
+                val duration = asset.durationUs.coerceAtLeast(1L)
+                // Kurze Clips exakt (sonst wären bei langen GOPs alle Bilder gleich), lange am Keyframe (schnell).
+                val option = if (duration <= EXACT_FRAMES_UP_TO_US) {
+                    MediaMetadataRetriever.OPTION_CLOSEST
+                } else {
+                    MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                }
+                for (index in 0 until count) {
+                    val timeUs = ((index + 0.5) / count * duration).toLong()
+                    val frame = if (Build.VERSION.SDK_INT >= 27) {
+                        retriever.getScaledFrameAtTime(timeUs, option, frameWidth * 2, frameHeight * 2)
+                    } else {
+                        retriever.getFrameAtTime(timeUs, option)
+                    } ?: continue
+                    place(frame, index)
+                    frame.recycle()
+                }
+            } finally {
+                runCatching { retriever.release() }
+            }
+        }
+        if (drawn == 0) {
+            sprite.recycle()
+            return null
+        }
+        return sprite
     }
 
     override suspend fun evict(asset: MediaAsset) = withContext(Dispatchers.IO) {
@@ -222,5 +325,7 @@ class AndroidThumbnailProvider(
     private companion object {
         const val JPEG_QUALITY = 85
         const val TRIM_EVERY_WRITES = 20
+        const val MAX_FILMSTRIP_FRAMES = 32
+        const val EXACT_FRAMES_UP_TO_US = 60_000_000L
     }
 }

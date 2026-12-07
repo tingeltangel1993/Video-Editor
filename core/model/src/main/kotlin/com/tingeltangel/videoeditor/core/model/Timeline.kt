@@ -4,8 +4,9 @@ import kotlinx.serialization.Serializable
 
 /**
  * Die Timeline. Spuren sind von oben nach unten sortiert, so wie sie angezeigt werden:
- * Videospuren oben (höchste Spur zuerst), Audiospuren darunter.
- * Alle Zeiten sind Mikrosekunden.
+ * Videospuren oben (höchste Spur zuerst, sie liegt im Bild vorne), Audiospuren darunter.
+ * Jede Spur ist eine eigenständige Einheit mit eigenen Clips und eigenen Zuständen
+ * (stumm, solo, gesperrt, sichtbar, Lautstärke). Alle Zeiten sind Mikrosekunden.
  */
 @Serializable
 data class Timeline(val tracks: List<Track> = emptyList()) {
@@ -33,21 +34,35 @@ data class Timeline(val tracks: List<Track> = emptyList()) {
 
     fun replaceTrack(track: Track): Timeline = copy(tracks = tracks.map { if (it.id == track.id) track else it })
 
+    val videoTracks: List<Track> get() = tracks.filter { it.type == TrackType.VIDEO }
+    val audioTracks: List<Track> get() = tracks.filter { it.type == TrackType.AUDIO }
+
+    fun trackOf(clipId: String): Track? = tracks.firstOrNull { track -> track.clips.any { it.id == clipId } }
+
     /** Der Clip, den der Zuschauer an dieser Stelle sieht: oberste sichtbare Videospur gewinnt. */
-    fun topVisibleVideoClipAt(positionUs: Long): Clip? =
-        tracks.asSequence()
-            .filter { it.type == TrackType.VIDEO && it.isVisible }
-            .mapNotNull { it.clipAt(positionUs) }
-            .firstOrNull()
+    fun topVisibleVideoClipAt(positionUs: Long): Clip? = videoLayersAt(positionUs).firstOrNull()
+
+    /** Alle sichtbaren Videoebenen an einer Position, oberste zuerst (Überlagerung). */
+    fun videoLayersAt(positionUs: Long): List<Clip> =
+        tracks.filter { it.type == TrackType.VIDEO && it.isVisible }.mapNotNull { it.clipAt(positionUs) }
+
+    /** Solo hat Vorrang: Ist irgendeine Audiospur solo, sind nur Solo-Spuren hörbar. */
+    fun isAudible(track: Track): Boolean {
+        if (track.type != TrackType.AUDIO || track.isMuted) return false
+        val anySolo = tracks.any { it.type == TrackType.AUDIO && it.isSolo }
+        return !anySolo || track.isSolo
+    }
+
+    val audibleAudioTracks: List<Track> get() = audioTracks.filter(::isAudible)
 
     companion object {
+        const val DEFAULT_VIDEO_TRACKS = 4
+        const val DEFAULT_AUDIO_TRACKS = 4
+
+        /** V4 … V1 oben, A1 … A4 unten. */
         fun default(): Timeline = Timeline(
-            listOf(
-                Track(id = "V2", type = TrackType.VIDEO, name = "V2"),
-                Track(id = "V1", type = TrackType.VIDEO, name = "V1"),
-                Track(id = "A1", type = TrackType.AUDIO, name = "A1"),
-                Track(id = "A2", type = TrackType.AUDIO, name = "A2"),
-            ),
+            (DEFAULT_VIDEO_TRACKS downTo 1).map { Track(id = "V$it", type = TrackType.VIDEO, name = "V$it") } +
+                (1..DEFAULT_AUDIO_TRACKS).map { Track(id = "A$it", type = TrackType.AUDIO, name = "A$it") },
         )
     }
 }
@@ -64,6 +79,9 @@ data class Track(
     val isMuted: Boolean = false,
     val isLocked: Boolean = false,
     val isVisible: Boolean = true,
+    val isSolo: Boolean = false,
+    /** Lineare Lautstärke 0 … 1 (nur Audiospuren). */
+    val volume: Float = 1f,
 ) {
     val endUs: Long get() = clips.maxOfOrNull { it.endUs } ?: 0L
 

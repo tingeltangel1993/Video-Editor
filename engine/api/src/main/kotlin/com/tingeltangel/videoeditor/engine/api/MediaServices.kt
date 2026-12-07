@@ -6,14 +6,29 @@ import com.tingeltangel.videoeditor.core.model.Project
 import com.tingeltangel.videoeditor.core.model.Resolution
 import kotlinx.coroutines.flow.StateFlow
 
-/** Audio-Mischung, Pegelanzeige und später Effekte pro Spur. */
+/**
+ * Audio-Mischung: jede Audiospur wird unabhängig wiedergegeben (eigene Clips, Lautstärke,
+ * stumm/solo) und vom Android-Mixer zusammengeführt.
+ */
 interface AudioEngine {
     val meter: StateFlow<AudioMeter>
+
+    /** Zustand je Audiospur (für Anzeige und Tests). */
+    val tracks: StateFlow<Map<String, AudioTrackState>>
 
     fun load(project: Project)
     fun setMasterGainDb(gainDb: Float)
     fun release()
 }
+
+data class AudioTrackState(
+    val trackId: String,
+    val clipCount: Int,
+    val audible: Boolean,
+    val volume: Float,
+    val isPlaying: Boolean,
+    val positionUs: Long,
+)
 
 data class AudioMeter(
     val peakLeftDb: Float = SILENCE_DB,

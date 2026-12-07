@@ -3,13 +3,18 @@ package com.tingeltangel.videoeditor.feature.editor
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.tingeltangel.videoeditor.core.data.ProjectRepository
+import com.tingeltangel.videoeditor.core.model.MediaAsset
 import com.tingeltangel.videoeditor.core.model.Project
 import com.tingeltangel.videoeditor.core.model.Timeline
 import com.tingeltangel.videoeditor.core.model.TimelineOps
 import com.tingeltangel.videoeditor.core.model.Track
+import com.tingeltangel.videoeditor.core.model.TrackType
 import com.tingeltangel.videoeditor.engine.api.EditorEngine
 import com.tingeltangel.videoeditor.engine.api.ExportRequest
 import com.tingeltangel.videoeditor.engine.api.ExportResult
+import com.tingeltangel.videoeditor.engine.api.Filmstrip
+import com.tingeltangel.videoeditor.engine.api.MediaServices
+import com.tingeltangel.videoeditor.engine.api.Waveform
 import com.tingeltangel.videoeditor.engine.api.PlaybackState
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -28,7 +33,6 @@ data class EditorUiState(
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
     val activeCategory: ToolCategory = ToolCategory.EDIT,
-    val zoomDpPerSecond: Float = EditorViewModel.DEFAULT_ZOOM,
     val showSafeAreas: Boolean = false,
     val engineName: String = "",
 ) {
@@ -47,6 +51,7 @@ class EditorViewModel(
     private val projectId: String,
     private val repository: ProjectRepository,
     private val engine: EditorEngine,
+    private val media: MediaServices,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(EditorUiState(engineName = engine.capabilities.name))
@@ -102,12 +107,6 @@ class EditorViewModel(
 
     fun seekTo(positionUs: Long) = engine.playback.seekTo(positionUs)
 
-    fun scrubBy(deltaUs: Long) {
-        val playbackEngine = engine.playback
-        if (playbackEngine.state.value.isPlaying) playbackEngine.pause()
-        playbackEngine.seekTo(playbackEngine.state.value.positionUs + deltaUs)
-    }
-
     fun stepFrame(direction: Int) = engine.playback.stepFrames(direction)
 
     fun jumpToStart() = seekTo(0L)
@@ -117,10 +116,6 @@ class EditorViewModel(
     // endregion
 
     // region Ansicht
-
-    fun zoomBy(factor: Float) = _uiState.update {
-        it.copy(zoomDpPerSecond = (it.zoomDpPerSecond * factor).coerceIn(MIN_ZOOM, MAX_ZOOM))
-    }
 
     fun selectClip(clipId: String?) = _uiState.update { it.copy(selectedClipId = clipId) }
 
@@ -173,6 +168,44 @@ class EditorViewModel(
     fun toggleTrackLocked(trackId: String) = updateTrack(trackId) { it.copy(isLocked = !it.isLocked) }
 
     fun toggleTrackVisible(trackId: String) = updateTrack(trackId) { it.copy(isVisible = !it.isVisible) }
+
+    fun toggleTrackSolo(trackId: String) = updateTrack(trackId) { it.copy(isSolo = !it.isSolo) }
+
+    fun setTrackVolume(trackId: String, volume: Float) = updateTrack(trackId) { it.copy(volume = volume.coerceIn(0f, 1f)) }
+
+    fun addTrack(type: TrackType) {
+        val project = _uiState.value.project ?: return
+        val result = TimelineOps.addTrack(project.timeline, type)
+        applyTimeline(result)
+        val added = result.tracks.first { track -> project.timeline.track(track.id) == null }
+        message("Spur ${added.name} hinzugefügt")
+    }
+
+    fun removeTrack(trackId: String) {
+        val project = _uiState.value.project ?: return
+        if (!TimelineOps.canRemoveTrack(project.timeline, trackId)) {
+            message("Die letzte Spur eines Typs und gesperrte Spuren können nicht gelöscht werden")
+            return
+        }
+        applyTimeline(TimelineOps.removeTrack(project.timeline, trackId))
+    }
+
+    /** Verschiebt einen Clip (Zeit und Spur); ungültige Ziele werden abgelehnt. */
+    fun moveClip(clipId: String, targetTrackId: String, newStartUs: Long): Boolean {
+        val project = _uiState.value.project ?: return false
+        val result = TimelineOps.moveClip(project.timeline, clipId, targetTrackId, newStartUs) ?: run {
+            message("Dort ist kein Platz – Clips auf derselben Spur dürfen sich nicht überlappen")
+            return false
+        }
+        applyTimeline(result)
+        _uiState.update { it.copy(selectedClipId = clipId) }
+        return true
+    }
+
+    suspend fun filmstrip(asset: MediaAsset, frames: Int, heightPx: Int): Filmstrip? =
+        media.thumbnails.filmstrip(asset, frames, heightPx)
+
+    suspend fun waveform(asset: MediaAsset): Waveform? = media.waveforms.waveform(asset)
 
     fun undo() {
         val project = _uiState.value.project ?: return
@@ -252,9 +285,6 @@ class EditorViewModel(
     }
 
     companion object {
-        const val DEFAULT_ZOOM = 60f
-        const val MIN_ZOOM = 2f
-        const val MAX_ZOOM = 1_200f
         private const val MAX_HISTORY = 100
     }
 }

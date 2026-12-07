@@ -1,0 +1,182 @@
+package com.tingeltangel.videoeditor.feature.editor.timeline
+
+import androidx.compose.animation.core.AnimationState
+import androidx.compose.animation.core.DecayAnimationSpec
+import androidx.compose.animation.core.animateDecay
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
+import com.tingeltangel.videoeditor.core.model.Track
+import com.tingeltangel.videoeditor.core.model.TrackType
+import com.tingeltangel.videoeditor.engine.api.Waveform
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlin.math.max
+
+/** Asynchron geladene Medien für die Timeline-Darstellung (Filmstreifen, Wellenformen). */
+@Stable
+class TimelineMedia {
+    val filmstrips = mutableStateMapOf<String, FilmstripImage>()
+    val waveforms = mutableStateMapOf<String, Waveform>()
+}
+
+class FilmstripImage(
+    val image: ImageBitmap,
+    val frameCount: Int,
+    val frameWidth: Int,
+    val frameHeight: Int,
+) {
+    fun frameIndexAt(sourceTimeUs: Long, sourceDurationUs: Long): Int {
+        if (frameCount <= 1 || sourceDurationUs <= 0) return 0
+        return (sourceTimeUs.toDouble() / sourceDurationUs * frameCount).toInt().coerceIn(0, frameCount - 1)
+    }
+}
+
+/**
+ * Sichtbarer Ausschnitt der Timeline: horizontaler/vertikaler Bildlauf und Zoom (Pixel pro Sekunde).
+ * Alle Werte sind Compose-State; Änderungen zeichnen nur die betroffenen Canvas neu.
+ */
+@Stable
+class TimelineViewport(
+    initialPxPerSecond: Float,
+    private val minPxPerSecond: Float,
+    private val maxPxPerSecond: Float,
+    private val startInsetPx: Float,
+) {
+    var scrollX by mutableFloatStateOf(-startInsetPx)
+        private set
+    var scrollY by mutableFloatStateOf(0f)
+        private set
+    var pxPerSecond by mutableFloatStateOf(initialPxPerSecond)
+        private set
+
+    /** true, solange der Nutzer die Timeline berührt (Playhead-Nachführung pausiert). */
+    var isInteracting by mutableStateOf(false)
+
+    var viewportWidth = 0f
+    var viewportHeight = 0f
+    var contentDurationUs = 0L
+    var contentHeight = 0f
+
+    private var flingJob: Job? = null
+
+    val zoomPercent: Int get() = (pxPerSecond / initialPxPerSecondRef * 100).toInt()
+    private val initialPxPerSecondRef = initialPxPerSecond
+
+    private val minScrollX: Float get() = -startInsetPx
+    private val maxScrollX: Float
+        get() = max(minScrollX, contentDurationUs / 1_000_000f * pxPerSecond + viewportWidth * 0.4f - viewportWidth)
+    private val maxScrollY: Float get() = max(0f, contentHeight - viewportHeight)
+
+    fun xOf(timeUs: Long): Float = timeUs / 1_000_000f * pxPerSecond - scrollX
+
+    fun timeAt(x: Float): Long = ((scrollX + x) / pxPerSecond * 1_000_000f).toLong()
+
+    /** @return true, wenn sich etwas bewegt hat (für Fling-Abbruch am Rand). */
+    fun scrollBy(dx: Float, dy: Float): Boolean {
+        val newX = (scrollX + dx).coerceIn(minScrollX, maxScrollX)
+        val newY = (scrollY + dy).coerceIn(0f, maxScrollY)
+        val moved = newX != scrollX || newY != scrollY
+        scrollX = newX
+        scrollY = newY
+        return moved
+    }
+
+    /** Zoomt horizontal um [factor]; die Zeit unter [anchorX] bleibt an Ort und Stelle. */
+    fun zoomBy(factor: Float, anchorX: Float) {
+        val anchorTime = (scrollX + anchorX) / pxPerSecond
+        pxPerSecond = (pxPerSecond * factor).coerceIn(minPxPerSecond, maxPxPerSecond)
+        scrollX = (anchorTime * pxPerSecond - anchorX).coerceIn(minScrollX, maxScrollX)
+    }
+
+    /** Ganze Timeline in den sichtbaren Bereich einpassen. */
+    fun fitToContent() {
+        if (viewportWidth <= 0f) return
+        val seconds = max(contentDurationUs / 1_000_000f, 1f)
+        pxPerSecond = ((viewportWidth - startInsetPx * 2) / seconds).coerceIn(minPxPerSecond, maxPxPerSecond)
+        scrollX = minScrollX
+    }
+
+    /** Hält den Playhead sichtbar (folgt während der Wiedergabe und bei Sprüngen). */
+    fun follow(timeUs: Long) {
+        if (viewportWidth <= 0f) return
+        val x = xOf(timeUs)
+        if (x < 0f || x > viewportWidth * 0.85f) {
+            scrollX = (timeUs / 1_000_000f * pxPerSecond - viewportWidth * 0.15f).coerceIn(minScrollX, maxScrollX)
+        }
+    }
+
+    fun clamp() {
+        scrollX = scrollX.coerceIn(minScrollX, maxScrollX)
+        scrollY = scrollY.coerceIn(0f, maxScrollY)
+    }
+
+    fun stopFling() {
+        flingJob?.cancel()
+        flingJob = null
+    }
+
+    /** Ausrollen nach dem Loslassen (Spline-Decay wie bei Android-Listen). */
+    fun fling(scope: CoroutineScope, velocityX: Float, velocityY: Float, decay: DecayAnimationSpec<Float>) {
+        stopFling()
+        flingJob = scope.launch {
+            coroutineScope {
+                launch { decayAxis(velocityX, decay) { scrollBy(it, 0f) } }
+                launch { decayAxis(velocityY, decay) { scrollBy(0f, it) } }
+            }
+        }
+    }
+
+    private suspend fun decayAxis(velocity: Float, decay: DecayAnimationSpec<Float>, apply: (Float) -> Boolean) {
+        if (kotlin.math.abs(velocity) < 50f) return
+        var last = 0f
+        AnimationState(initialValue = 0f, initialVelocity = velocity).animateDecay(decay) {
+            val delta = value - last
+            last = value
+            if (!apply(delta)) cancelAnimation()
+        }
+    }
+}
+
+/** Vertikale Anordnung der Spuren in Pixeln. */
+class TrackLayout(val tracks: List<Track>, videoHeightPx: Float, audioHeightPx: Float, footerPx: Float) {
+    val tops = FloatArray(tracks.size)
+    val heights = FloatArray(tracks.size)
+    val contentHeight: Float
+    val firstAudioIndex: Int = tracks.indexOfFirst { it.type == TrackType.AUDIO }
+
+    init {
+        var y = 0f
+        tracks.forEachIndexed { index, track ->
+            tops[index] = y
+            heights[index] = if (track.type == TrackType.VIDEO) videoHeightPx else audioHeightPx
+            y += heights[index]
+        }
+        contentHeight = y + footerPx
+    }
+
+    /** Spurindex an einer Inhalts-Y-Koordinate (inkl. Bildlauf) oder -1. */
+    fun indexAt(contentY: Float): Int {
+        for (i in tops.indices) if (contentY >= tops[i] && contentY < tops[i] + heights[i]) return i
+        return -1
+    }
+}
+
+/** Laufender Clip-Zug (langes Drücken + Ziehen). */
+data class ClipDrag(
+    val clipId: String,
+    val sourceTrackId: String,
+    val originalStartUs: Long,
+    val durationUs: Long,
+    val grabOffsetUs: Long,
+    val targetTrackId: String,
+    val startUs: Long,
+    val valid: Boolean,
+    val snapUs: Long?,
+)

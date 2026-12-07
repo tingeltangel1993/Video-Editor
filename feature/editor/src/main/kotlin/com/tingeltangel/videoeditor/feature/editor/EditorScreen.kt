@@ -53,7 +53,15 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tingeltangel.videoeditor.core.designsystem.EmptyState
 import com.tingeltangel.videoeditor.core.designsystem.VeColors
+import android.graphics.BitmapFactory
+import androidx.compose.ui.graphics.asImageBitmap
+import com.tingeltangel.videoeditor.core.model.MediaType
 import com.tingeltangel.videoeditor.core.model.Project
+import com.tingeltangel.videoeditor.core.model.TrackType
+import com.tingeltangel.videoeditor.feature.editor.timeline.FilmstripImage
+import com.tingeltangel.videoeditor.feature.editor.timeline.TimelineMedia
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.tingeltangel.videoeditor.engine.api.PlaybackState
 import kotlinx.coroutines.launch
 
@@ -66,18 +74,21 @@ class EditorActions(
     val onRedo: () -> Unit,
     val onTogglePlayback: () -> Unit,
     val onSeek: (Long) -> Unit,
-    val onScrub: (Long) -> Unit,
     val onStepFrame: (Int) -> Unit,
     val onJumpToStart: () -> Unit,
     val onJumpToEnd: () -> Unit,
-    val onZoom: (Float) -> Unit,
     val onSelectClip: (String?) -> Unit,
+    val onMoveClip: (clipId: String, trackId: String, startUs: Long) -> Unit,
     val onToolClick: (EditorTool) -> Unit,
     val onCategoryClick: (ToolCategory) -> Unit,
     val onToggleSafeAreas: () -> Unit,
     val onToggleTrackMuted: (String) -> Unit,
     val onToggleTrackLocked: (String) -> Unit,
     val onToggleTrackVisible: (String) -> Unit,
+    val onToggleTrackSolo: (String) -> Unit,
+    val onSetTrackVolume: (trackId: String, volume: Float) -> Unit,
+    val onAddTrack: (TrackType) -> Unit,
+    val onRemoveTrack: (String) -> Unit,
 )
 
 @Composable
@@ -113,12 +124,11 @@ fun EditorScreen(
             onRedo = viewModel::redo,
             onTogglePlayback = viewModel::togglePlayback,
             onSeek = viewModel::seekTo,
-            onScrub = viewModel::scrubBy,
             onStepFrame = viewModel::stepFrame,
             onJumpToStart = viewModel::jumpToStart,
             onJumpToEnd = viewModel::jumpToEnd,
-            onZoom = viewModel::zoomBy,
             onSelectClip = viewModel::selectClip,
+            onMoveClip = { clipId, trackId, startUs -> viewModel.moveClip(clipId, trackId, startUs) },
             onToolClick = { tool ->
                 if (tool == EditorTool.MEDIA) onOpenMediaPool() else viewModel.onToolSelected(tool)
             },
@@ -127,7 +137,35 @@ fun EditorScreen(
             onToggleTrackMuted = viewModel::toggleTrackMuted,
             onToggleTrackLocked = viewModel::toggleTrackLocked,
             onToggleTrackVisible = viewModel::toggleTrackVisible,
+            onToggleTrackSolo = viewModel::toggleTrackSolo,
+            onSetTrackVolume = viewModel::setTrackVolume,
+            onAddTrack = viewModel::addTrack,
+            onRemoveTrack = viewModel::removeTrack,
         )
+    }
+
+    // Filmstreifen und Wellenformen der verwendeten Medien im Hintergrund laden.
+    val media = remember { TimelineMedia() }
+    val project = state.project
+    val usedAssets = remember(project?.timeline, project?.mediaPool) {
+        val ids = project?.timeline?.tracks?.flatMap { track -> track.clips.map { it.assetId } }?.toSet().orEmpty()
+        project?.mediaPool?.filter { it.id in ids }.orEmpty()
+    }
+    LaunchedEffect(usedAssets) {
+        usedAssets.forEach { asset ->
+            if (asset.type != MediaType.AUDIO && asset.id !in media.filmstrips) {
+                launch {
+                    val strip = viewModel.filmstrip(asset, FILMSTRIP_FRAMES, FILMSTRIP_HEIGHT_PX) ?: return@launch
+                    val image = withContext(Dispatchers.IO) {
+                        runCatching { BitmapFactory.decodeFile(strip.path)?.asImageBitmap() }.getOrNull()
+                    } ?: return@launch
+                    media.filmstrips[asset.id] = FilmstripImage(image, strip.frameCount, strip.frameWidth, strip.frameHeight)
+                }
+            }
+            if ((asset.type == MediaType.AUDIO || asset.hasAudio) && asset.id !in media.waveforms) {
+                launch { viewModel.waveform(asset)?.let { media.waveforms[asset.id] = it } }
+            }
+        }
     }
 
     EditorContent(
@@ -135,8 +173,12 @@ fun EditorScreen(
         playback = playback,
         actions = actions,
         snackbarHostState = snackbarHostState,
+        media = media,
     )
 }
+
+private const val FILMSTRIP_FRAMES = 12
+private const val FILMSTRIP_HEIGHT_PX = 120
 
 /** Zustandslose Schnittoberfläche – wählt anhand der verfügbaren Fläche Hoch- oder Querformat. */
 @Composable
@@ -145,6 +187,7 @@ fun EditorContent(
     playback: PlaybackState,
     actions: EditorActions,
     snackbarHostState: SnackbarHostState,
+    media: TimelineMedia,
 ) {
     Scaffold(
         containerColor = VeColors.Background,
@@ -169,9 +212,9 @@ fun EditorContent(
 
                 else -> BoxWithConstraints(Modifier.fillMaxSize()) {
                     if (maxWidth > maxHeight) {
-                        LandscapeEditor(project, state, playback, actions)
+                        LandscapeEditor(project, state, playback, actions, media)
                     } else {
-                        PortraitEditor(project, state, playback, actions)
+                        PortraitEditor(project, state, playback, actions, media)
                     }
                 }
             }
@@ -183,16 +226,17 @@ fun EditorContent(
  * Hochformat: Viewer oben, Transport, Timeline, Werkzeugleiste unten (Daumen-Reichweite).
  */
 @Composable
-private fun PortraitEditor(project: Project, state: EditorUiState, playback: PlaybackState, actions: EditorActions) {
+private fun PortraitEditor(project: Project, state: EditorUiState, playback: PlaybackState, actions: EditorActions, media: TimelineMedia) {
     Column(Modifier.fillMaxSize()) {
         EditorTopBar(project, state, actions, compact = false)
         PreviewPane(
             project = project,
             playback = playback,
             showSafeAreas = state.showSafeAreas,
+            media = media,
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(0.9f),
+                .weight(0.75f),
         )
         TransportBar(playback, project.settings.frameRate, state.showSafeAreas, actions, compact = false)
         HorizontalDivider(color = VeColors.Outline)
@@ -200,9 +244,8 @@ private fun PortraitEditor(project: Project, state: EditorUiState, playback: Pla
             project = project,
             playback = playback,
             selectedClipId = state.selectedClipId,
-            zoomDpPerSecond = state.zoomDpPerSecond,
-            trackHeight = 44.dp,
-            headerWidth = 84.dp,
+            media = media,
+            metrics = TimelineMetrics.Portrait,
             actions = actions,
             modifier = Modifier
                 .fillMaxWidth()
@@ -217,13 +260,13 @@ private fun PortraitEditor(project: Project, state: EditorUiState, playback: Pla
  * Querformat im Resolve-Stil: Viewer links oben, Inspector/Werkzeuge rechts, Timeline über die volle Breite.
  */
 @Composable
-private fun LandscapeEditor(project: Project, state: EditorUiState, playback: PlaybackState, actions: EditorActions) {
+private fun LandscapeEditor(project: Project, state: EditorUiState, playback: PlaybackState, actions: EditorActions, media: TimelineMedia) {
     Column(Modifier.fillMaxSize()) {
         EditorTopBar(project, state, actions, compact = true)
         Row(
             Modifier
                 .fillMaxWidth()
-                .weight(0.56f),
+                .weight(0.5f),
         ) {
             Column(
                 Modifier
@@ -234,6 +277,7 @@ private fun LandscapeEditor(project: Project, state: EditorUiState, playback: Pl
                     project = project,
                     playback = playback,
                     showSafeAreas = state.showSafeAreas,
+                    media = media,
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f),
@@ -255,13 +299,12 @@ private fun LandscapeEditor(project: Project, state: EditorUiState, playback: Pl
             project = project,
             playback = playback,
             selectedClipId = state.selectedClipId,
-            zoomDpPerSecond = state.zoomDpPerSecond,
-            trackHeight = 30.dp,
-            headerWidth = 84.dp,
+            media = media,
+            metrics = TimelineMetrics.Landscape,
             actions = actions,
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(0.44f),
+                .weight(0.5f),
         )
     }
 }

@@ -43,7 +43,13 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.tingeltangel.videoeditor.feature.editor.timeline.FilmstripImage
+import com.tingeltangel.videoeditor.feature.editor.timeline.TimelineMedia
+import kotlin.math.roundToInt
 import com.tingeltangel.videoeditor.core.designsystem.VeColors
 import com.tingeltangel.videoeditor.core.designsystem.VeTextStyles
 import com.tingeltangel.videoeditor.core.model.Clip
@@ -63,10 +69,12 @@ fun PreviewPane(
     project: Project,
     playback: PlaybackState,
     showSafeAreas: Boolean,
+    media: TimelineMedia,
     modifier: Modifier = Modifier,
 ) {
     val ratio = project.settings.resolution.aspectRatio
-    val clip = project.timeline.topVisibleVideoClipAt(playback.positionUs)
+    val layers = project.timeline.videoLayersAt(playback.positionUs)
+    val clip = layers.firstOrNull()
 
     BoxWithConstraints(
         modifier = modifier
@@ -86,11 +94,35 @@ fun PreviewPane(
                 .border(1.dp, VeColors.Outline),
         ) {
             when {
-                clip != null -> ClipPlaceholder(clip)
+                clip != null -> {
+                    val strip = media.filmstrips[clip.assetId]
+                    if (strip != null) {
+                        val sourceUs = clip.sourceInUs + (playback.positionUs - clip.startUs)
+                        val assetDuration = project.asset(clip.assetId)?.durationUs ?: clip.durationUs
+                        ViewerFrame(strip, strip.frameIndexAt(sourceUs, assetDuration))
+                    } else {
+                        ClipPlaceholder(clip)
+                    }
+                }
                 project.timeline.isEmpty -> ViewerMessage(Icons.Rounded.VideoLibrary, "Noch keine Medien", "Öffne „Medien“, um Videos, Audio oder Bilder hinzuzufügen")
                 else -> ViewerMessage(Icons.Rounded.Movie, "Kein Bild an dieser Position", null)
             }
             if (showSafeAreas) SafeAreaOverlay(Modifier.matchParentSize())
+            if (clip != null) {
+                Text(
+                    text = if (layers.size > 1) "${clip.name} · ${layers.size} Ebenen" else clip.name,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                        .clip(MaterialTheme.shapes.extraSmall)
+                        .background(Color.Black.copy(alpha = 0.6f))
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                        .testTag("viewer_layers"),
+                )
+            }
             Text(
                 text = "${project.settings.resolution.label} · ${project.settings.frameRate.label}",
                 style = VeTextStyles.TimecodeSmall,
@@ -103,6 +135,29 @@ fun PreviewPane(
                     .padding(horizontal = 5.dp, vertical = 2.dp),
             )
         }
+    }
+}
+
+/**
+ * Einzelbild aus dem Filmstreifen an der aktuellen Quellzeit – bewegt sich beim Scrubben und
+ * Abspielen mit, bis die Video-Engine echte Bilder liefert.
+ */
+@Composable
+private fun ViewerFrame(strip: FilmstripImage, frameIndex: Int) {
+    Canvas(Modifier.fillMaxSize()) {
+        val frameAspect = strip.frameWidth.toFloat() / strip.frameHeight
+        val (w, h) = if (size.width / size.height > frameAspect) {
+            size.height * frameAspect to size.height
+        } else {
+            size.width to size.width / frameAspect
+        }
+        drawImage(
+            image = strip.image,
+            srcOffset = IntOffset(frameIndex * strip.frameWidth, 0),
+            srcSize = IntSize(strip.frameWidth, strip.frameHeight),
+            dstOffset = IntOffset(((size.width - w) / 2).roundToInt(), ((size.height - h) / 2).roundToInt()),
+            dstSize = IntSize(w.roundToInt(), h.roundToInt()),
+        )
     }
 }
 

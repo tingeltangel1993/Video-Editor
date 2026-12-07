@@ -40,6 +40,10 @@ import com.tingeltangel.videoeditor.feature.media.MediaPoolUiState
 import com.tingeltangel.videoeditor.feature.media.ImportProgress
 import com.tingeltangel.videoeditor.feature.editor.EditorActions
 import com.tingeltangel.videoeditor.feature.editor.EditorContent
+import com.tingeltangel.videoeditor.feature.editor.timeline.FilmstripImage
+import com.tingeltangel.videoeditor.feature.editor.timeline.TimelineMedia
+import com.tingeltangel.videoeditor.core.model.Clip
+import com.tingeltangel.videoeditor.engine.api.Waveform
 import com.tingeltangel.videoeditor.feature.editor.EditorUiState
 import com.tingeltangel.videoeditor.feature.editor.ToolCategory
 import com.tingeltangel.videoeditor.feature.newproject.NewProjectCallbacks
@@ -109,12 +113,17 @@ class ScreenshotTest {
 
     @Test
     fun editor_portrait() = snap(PORTRAIT, "editor_portrait") {
-        EditorContent(SampleData.editorState(), SampleData.playback, noopActions, SnackbarHostState())
+        EditorContent(SampleData.editorState(), SampleData.playback, noopActions, SnackbarHostState(), MediaSamples.timelineMedia(SampleData.multitrack))
     }
 
     @Test
     fun editor_landscape() = snap(LANDSCAPE, "editor_landscape") {
-        EditorContent(SampleData.editorState(), SampleData.playback, noopActions, SnackbarHostState())
+        EditorContent(SampleData.editorState(), SampleData.playback, noopActions, SnackbarHostState(), MediaSamples.timelineMedia(SampleData.multitrack))
+    }
+
+    @Test
+    fun editor_multitrack_no_media_loaded() = snap(PORTRAIT, "editor_multitrack_placeholders") {
+        EditorContent(SampleData.editorState(), SampleData.playback, noopActions, SnackbarHostState(), TimelineMedia())
     }
 
     @Test
@@ -124,6 +133,7 @@ class ScreenshotTest {
             SampleData.playback,
             noopActions,
             SnackbarHostState(),
+            MediaSamples.timelineMedia(SampleData.multitrack),
         )
     }
 
@@ -135,6 +145,7 @@ class ScreenshotTest {
             PlaybackState(frameRate = project.settings.frameRate),
             noopActions,
             SnackbarHostState(),
+            TimelineMedia(),
         )
     }
 
@@ -230,10 +241,11 @@ class ScreenshotTest {
 
         val noopActions = EditorActions(
             onBack = {}, onOpenSettings = {}, onExport = {}, onUndo = {}, onRedo = {},
-            onTogglePlayback = {}, onSeek = {}, onScrub = {}, onStepFrame = {},
-            onJumpToStart = {}, onJumpToEnd = {}, onZoom = {}, onSelectClip = {},
+            onTogglePlayback = {}, onSeek = {}, onStepFrame = {},
+            onJumpToStart = {}, onJumpToEnd = {}, onSelectClip = {}, onMoveClip = { _, _, _ -> },
             onToolClick = {}, onCategoryClick = {}, onToggleSafeAreas = {},
             onToggleTrackMuted = {}, onToggleTrackLocked = {}, onToggleTrackVisible = {},
+            onToggleTrackSolo = {}, onSetTrackVolume = { _, _ -> }, onAddTrack = {}, onRemoveTrack = {},
         )
     }
 }
@@ -297,8 +309,28 @@ private object SampleData {
         frameRate = projects[0].settings.frameRate,
     )
 
+    /** Alpen-Projekt mit Überlagerungen auf mehreren Video- und Audiospuren. */
+    val multitrack: Project by lazy {
+        val base = projects[0]
+        var timeline = base.timeline
+        val panorama = timeline.track("V1")!!.clips.first { it.type == MediaType.IMAGE }
+        timeline = TimelineOps.moveClip(timeline, panorama.id, "V2", 7_000_000) ?: timeline
+        val hut = timeline.track("V1")!!.clips.first { it.name == "Hütte Abend" }
+        timeline = TimelineOps.moveClip(timeline, hut.id, "V3", 12_500_000) ?: timeline
+        val voice = asset("Sprecher Intro", MediaType.AUDIO, 12.0)
+        val wind = asset("Wind Atmo", MediaType.AUDIO, 30.0)
+        timeline = TimelineOps.updateTrack(timeline, "A3") {
+            it.copy(clips = listOf(Clip(newId(), voice.id, voice.name, MediaType.AUDIO, 1_500_000, 12_000_000)), isSolo = false, volume = 0.8f)
+        }
+        timeline = TimelineOps.updateTrack(timeline, "A4") {
+            it.copy(clips = listOf(Clip(newId(), wind.id, wind.name, MediaType.AUDIO, 0, 30_000_000)), isMuted = true)
+        }
+        timeline = TimelineOps.updateTrack(timeline, "V4") { it.copy(isLocked = true) }
+        base.copy(timeline = timeline, mediaPool = base.mediaPool + voice + wind)
+    }
+
     fun editorState(category: ToolCategory = ToolCategory.EDIT, safeAreas: Boolean = false): EditorUiState {
-        val project = projects[0]
+        val project = multitrack
         val selected = project.timeline.track("V1")!!.clips[1].id
         return EditorUiState(
             isLoading = false,
@@ -312,6 +344,36 @@ private object SampleData {
 }
 
 private object MediaSamples {
+    /** Filmstreifen (hier je ein Bild) und Wellenformen für die Timeline-Screenshots. */
+    fun timelineMedia(project: Project): TimelineMedia {
+        val media = TimelineMedia()
+        val byName = mapOf(
+            "Anfahrt Brenner" to "mp4", "Gipfel Drohne" to "mov", "Hütte Abend" to "mp4",
+            "Panorama" to "jpg", "Latte Art" to "mp4", "Ambiente" to "mov", "Packshot" to "png",
+        )
+        project.mediaPool.forEach { asset ->
+            byName[asset.name]?.let { key ->
+                val bitmap = images.getValue(key)
+                media.filmstrips[asset.id] = FilmstripImage(bitmap, 1, bitmap.width, bitmap.height)
+            }
+            if ((asset.type == MediaType.AUDIO || asset.hasAudio) && asset.name != "Wind Atmo") {
+                media.waveforms[asset.id] = syntheticWaveform(asset.durationUs, asset.name.hashCode())
+            }
+        }
+        return media
+    }
+
+    private fun syntheticWaveform(durationUs: Long, seed: Int): Waveform {
+        val pps = 50
+        val count = (durationUs * pps / 1_000_000L).toInt().coerceAtLeast(1)
+        val random = java.util.Random(seed.toLong())
+        val peaks = ByteArray(count) { i ->
+            val envelope = 0.45 + 0.4 * kotlin.math.sin(i / 37.0) * kotlin.math.sin(i / 11.0)
+            ((envelope * (0.55 + 0.45 * random.nextDouble())).coerceIn(0.03, 1.0) * 255).toInt().toByte()
+        }
+        return Waveform(pps, peaks)
+    }
+
     private fun image(name: String): ImageBitmap =
         ScreenshotTest::class.java.getResourceAsStream("/$name")!!.use { BitmapFactory.decodeStream(it) }.asImageBitmap()
 

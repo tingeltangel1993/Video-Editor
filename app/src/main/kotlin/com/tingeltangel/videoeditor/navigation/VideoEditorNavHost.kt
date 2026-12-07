@@ -90,7 +90,7 @@ fun VideoEditorNavHost(
             val route = entry.toRoute<Destination.Editor>()
             EditorScreen(
                 viewModel = viewModel {
-                    EditorViewModel(route.projectId, repository, container.engineFactory.create())
+                    EditorViewModel(route.projectId, repository, container.engineFactory.create(), container.mediaServices)
                 },
                 onBack = { navController.popBackStack() },
                 onOpenSettings = { navController.navigate(Destination.ProjectSettings(route.projectId)) },

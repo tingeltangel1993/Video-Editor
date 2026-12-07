@@ -18,17 +18,21 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * Taktgeber ohne Dekodierung: bewegt die Abspielposition in Echtzeit über die Timeline.
- * Damit lassen sich Transport, Playhead und Timeline-Scrolling vollständig nutzen,
- * bevor die echte Video-Engine existiert. Wird später durch eine Media3-basierte
- * Implementierung mit derselben Schnittstelle ersetzt.
+ * Timeline-Uhr: bewegt die Abspielposition in Echtzeit und steuert die Mehrspur-Audioausgabe
+ * ([MultiTrackAudioEngine]) – Start, Stopp, Sprünge und regelmäßige Synchronisation.
+ * Videobilder liefert noch keine Dekodierung (Viewer zeigt Filmstreifen-Einzelbilder).
+ * Alle Aufrufe auf dem Main-Thread.
  */
-class SimulatedPlaybackEngine : PlaybackEngine {
+class TimelinePlaybackEngine(private val audio: MultiTrackAudioEngine? = null) : PlaybackEngine {
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val _state = MutableStateFlow(PlaybackState())
     override val state: StateFlow<PlaybackState> = _state.asStateFlow()
     private var ticker: Job? = null
+
+    init {
+        audio?.clock = { _state.value.positionUs }
+    }
 
     override fun load(project: Project) {
         val duration = project.timeline.durationUs
@@ -47,10 +51,12 @@ class SimulatedPlaybackEngine : PlaybackEngine {
         if (current.durationUs <= 0L || current.isPlaying) return
         if (current.positionUs >= current.durationUs) _state.update { it.copy(positionUs = 0L) }
         _state.update { it.copy(isPlaying = true) }
+        audio?.start(_state.value.positionUs)
 
         ticker?.cancel()
         ticker = scope.launch {
             var last = System.nanoTime()
+            var lastSync = last
             while (isActive) {
                 delay(FRAME_INTERVAL_MS)
                 val now = System.nanoTime()
@@ -64,7 +70,14 @@ class SimulatedPlaybackEngine : PlaybackEngine {
                         it.copy(positionUs = it.positionUs + elapsedUs)
                     }
                 }
-                if (reachedEnd) break
+                if (reachedEnd) {
+                    audio?.stop()
+                    break
+                }
+                if (now - lastSync >= SYNC_INTERVAL_NS) {
+                    audio?.sync(_state.value.positionUs)
+                    lastSync = now
+                }
             }
         }
     }
@@ -72,7 +85,9 @@ class SimulatedPlaybackEngine : PlaybackEngine {
     override fun pause() {
         ticker?.cancel()
         ticker = null
+        val wasPlaying = _state.value.isPlaying
         _state.update { it.copy(isPlaying = false) }
+        if (wasPlaying) audio?.stop()
     }
 
     override fun togglePlayback() {
@@ -81,6 +96,7 @@ class SimulatedPlaybackEngine : PlaybackEngine {
 
     override fun seekTo(positionUs: Long) {
         _state.update { it.copy(positionUs = positionUs.coerceIn(0L, it.durationUs)) }
+        audio?.seek(_state.value.positionUs)
     }
 
     override fun stepFrames(frames: Int) {
@@ -97,5 +113,6 @@ class SimulatedPlaybackEngine : PlaybackEngine {
 
     private companion object {
         const val FRAME_INTERVAL_MS = 16L
+        const val SYNC_INTERVAL_NS = 250_000_000L
     }
 }
