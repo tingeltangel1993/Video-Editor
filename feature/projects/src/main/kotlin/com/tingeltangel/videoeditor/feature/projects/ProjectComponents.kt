@@ -159,7 +159,7 @@ fun ProjectThumbnail(project: Project, modifier: Modifier = Modifier, compact: B
         )
         if (!compact) {
             Text(
-                text = Timecode.formatDuration(project.durationUs),
+                text = if (project.durationUs > 0) Timecode.formatDuration(project.durationUs) else "Leer",
                 style = VeTextStyles.TimecodeSmall,
                 color = VeColors.TextPrimary,
                 modifier = Modifier

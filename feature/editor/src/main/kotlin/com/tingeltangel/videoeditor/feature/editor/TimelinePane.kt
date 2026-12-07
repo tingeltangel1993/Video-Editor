@@ -361,12 +361,13 @@ private fun DrawScope.drawTimeline(
             strokeWidth = 1f,
         )
         if (isMajor) {
-            drawText(
-                textMeasurer = textMeasurer,
+            val label = textMeasurer.measure(
                 text = Timecode.formatRuler((seconds * 1_000_000).toLong(), frameRate, showFrames),
-                topLeft = Offset(x + 4.dp.toPx(), 2.dp.toPx()),
                 style = rulerLabelStyle,
+                softWrap = false,
+                maxLines = 1,
             )
+            drawText(label, topLeft = Offset(x + 4.dp.toPx(), 2.dp.toPx()))
         }
     }
     drawLine(VeColors.Outline, Offset(0f, rulerPx - 0.5f), Offset(size.width, rulerPx - 0.5f), 1f)

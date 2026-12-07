@@ -49,7 +49,9 @@ app                     Einstieg: Application, MainActivity, Navigation, manuell
 ├── core/model          Reines Kotlin: Project, Timeline, Track, Clip, Formate, Timecode, TimelineOps
 │
 ├── engine/api          Reines Kotlin: Engine-Schnittstellen (Playback, Audio, Probe, Export)
-└── engine/android      Android-Implementierung der Engine (heute: Preview-Engine)
+├── engine/android      Android-Implementierung der Engine (heute: Preview-Engine)
+│
+└── tools/screenshots   Screenshot-Tests aller Bildschirme (Paparazzi, ohne Gerät)
 ```
 
 **Abhängigkeitsregeln**
@@ -60,6 +62,9 @@ app                     Einstieg: Application, MainActivity, Navigation, manuell
 - Nur `app` verdrahtet konkrete Klassen (`AppContainer`). Eine neue Engine wird an genau einer Stelle
   eingetauscht.
 - Feature-Module kennen sich gegenseitig nicht; die Navigation liegt in `app`.
+- Jeder Bildschirm besteht aus einem dünnen Wrapper (`HomeScreen`: ViewModel, Dialoge, Effekte)
+  und einem **zustandslosen** Inhalt (`HomeContent`: nur Zustand + Callbacks). Die Inhalte sind
+  dadurch ohne Gerät renderbar und testbar.
 
 ### 3.2 Datenfluss (UDF)
 
@@ -114,16 +119,17 @@ Diese wird beim Verlassen (`ViewModel.onCleared`) freigegeben.
 | Nebenläufigkeit | Kotlin Coroutines/Flow, `StateFlow` pro ViewModel |
 | Persistenz | kotlinx.serialization (JSON), atomares Schreiben, Schreiben nicht abbrechbar |
 | DI | Manuell (`AppContainer`); Umstieg auf Hilt jederzeit möglich |
-| Tests | JUnit 4: `TimelineOpsTest`, `FormatAndTimecodeTest`, `FileProjectRepositoryTest` |
+| Tests | JUnit 4: `TimelineOpsTest`, `FormatAndTimecodeTest`, `FileProjectRepositoryTest`; Paparazzi: 11 Screenshots (Start, Browser, Neues Projekt, Editor hoch/quer, Einstellungen) |
 | Release-Build | R8 + Ressourcen-Shrinking |
 
 ## 4. Build & Installation
 
 Jeder Push auf `main` startet den GitHub-Actions-Workflow `.github/workflows/android.yml`:
 
-1. Unit-Tests aller Module
+1. Unit-Tests (`core/model`, `core/data`)
 2. `assembleDebug` und `assembleRelease`
-3. Upload als Workflow-Artefakt **und** als Vorab-Release `build-<Nummer>` unter
+3. Screenshots aller Bildschirme mit Paparazzi (`Screenshots-<Nummer>.zip`)
+4. Upload als Workflow-Artefakt **und** als Vorab-Release `build-<Nummer>` unter
    *Releases* im Repository
 
 **Installieren:** Auf dem Handy die Datei `VideoEditor-<Nummer>.apk` aus dem neuesten Release laden
@@ -146,7 +152,8 @@ ersetzen.
 - Export ist noch nicht vorhanden (Hinweis beim Antippen).
 - Texte sind direkt im Code auf Deutsch, noch nicht in `strings.xml`.
 - Feste Spuranzahl (4). Kein vertikales Scrollen der Timeline.
-- Nur JVM-Unit-Tests, noch keine UI-/Instrumentierungstests.
+- Keine Instrumentierungstests auf Geräten. Die UI ist über Screenshots abgedeckt, Interaktionen
+  noch nicht.
 
 ## 6. Nächste Schritte (Vorschlag)
 
@@ -173,5 +180,6 @@ feature/projects/                   HomeScreen, ProjectBrowserScreen
 feature/newproject/                 NewProjectScreen
 feature/editor/                     EditorScreen, PreviewPane, TimelinePane, ToolPanel, EditorTools
 feature/settings/                   ProjectSettingsScreen
+tools/screenshots/                  Paparazzi-Screenshot-Tests mit Beispielprojekten
 keystore/preview.jks                Öffentlicher Vorschau-Signaturschlüssel
 ```

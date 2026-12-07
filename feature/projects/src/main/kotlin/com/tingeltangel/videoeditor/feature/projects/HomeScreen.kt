@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tingeltangel.videoeditor.core.designsystem.EmptyState
@@ -198,7 +199,7 @@ private fun QuickActions(projectCount: Int, onCreateProject: () -> Unit, onBrows
         ActionTile(
             icon = Icons.Rounded.Add,
             title = "Neues Projekt",
-            subtitle = "Format, Auflösung, Bildrate",
+            subtitle = "Format & Bildrate wählen",
             primary = true,
             onClick = onCreateProject,
             modifier = Modifier.weight(1f),
@@ -251,6 +252,7 @@ private fun ActionTile(
                 style = MaterialTheme.typography.bodySmall,
                 color = if (primary) Color.White.copy(alpha = 0.8f) else VeColors.TextSecondary,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
