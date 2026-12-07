@@ -4,8 +4,9 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
-import android.view.SurfaceHolder
-import android.view.SurfaceView
+import android.graphics.SurfaceTexture
+import android.view.Surface
+import android.view.TextureView
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -324,7 +325,7 @@ private fun FullscreenLayout(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = callbacks.onToggleFullscreen) {
-                    Icon(Icons.Rounded.FullscreenExit, contentDescription = "Vollbild beenden", tint = Color.White)
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Vollbild verlassen", tint = Color.White)
                 }
                 Text(
                     asset.name,
@@ -583,7 +584,11 @@ internal fun formatTime(us: Long): String {
     }
 }
 
-/** Bildausgabe über eine SurfaceView (effizienter als TextureView, Hardware-Overlay). */
+/**
+ * Bildausgabe über eine TextureView. Sie fügt sich wie jede andere View in die Compose-Ebenen
+ * ein (Überblendungen, Vollbildwechsel, darüberliegende Steuerelemente), anders als eine
+ * SurfaceView, die ein Loch in das Fenster stanzt.
+ */
 @Composable
 private fun VideoSurface(
     onAttach: (RenderTarget) -> Unit,
@@ -595,26 +600,33 @@ private fun VideoSurface(
     AndroidView(
         modifier = modifier.testTag("player_video"),
         factory = { context ->
-            SurfaceView(context).apply {
-                holder.addCallback(object : SurfaceHolder.Callback {
+            TextureView(context).apply {
+                surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                    private var surface: Surface? = null
                     private var target: RenderTarget? = null
 
-                    override fun surfaceCreated(holder: SurfaceHolder) {
-                        val surface = holder.surface
+                    override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) {
+                        val newSurface = Surface(texture)
                         val newTarget = object : RenderTarget {
-                            override val handle: Any = surface
+                            override val handle: Any = newSurface
                         }
+                        surface = newSurface
                         target = newTarget
                         attach(newTarget)
                     }
 
-                    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
+                    override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) = Unit
 
-                    override fun surfaceDestroyed(holder: SurfaceHolder) {
+                    override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {
                         target?.let(detach)
                         target = null
+                        surface?.release()
+                        surface = null
+                        return true
                     }
-                })
+
+                    override fun onSurfaceTextureUpdated(texture: SurfaceTexture) = Unit
+                }
             }
         },
     )
