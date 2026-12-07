@@ -191,7 +191,10 @@ UI (Compose) ──Aktion──▶ ViewModel ──TimelineOps──▶ neuer Pr
 - `TimelineUiTest`: bedient die echte App per Touch. Geprüft werden alle 8 Spurköpfe, Clip per
   langem Drücken von V2 nach V4 ziehen (Startzeit bleibt, Überlagerung entsteht), Playhead per
   Lineal und Viewer „2 Ebenen“, Zwei-Finger-Zoom, horizontales und vertikales Scrollen, Spur
-  hinzufügen, Wiedergabe und Querformat. Dabei entstehen Bildschirmfotos.
+  hinzufügen, Wiedergabe (Timecode läuft von 2 s bis zum Ende, 7 s) und Querformat. Dabei
+  entstehen Bildschirmfotos.
+
+Stand Build 18 (Version 0.3.0): **10 von 10 Gerätetests bestanden** auf dem Emulator (Android 10).
 
 - `MediaEngineDeviceTest.probeReadsAllSupportedFormats`: Format, Typ, Dauer (±150 ms),
   Auflösung, Bildrate, Abtastrate, Kanäle und Codecs aller 7 Formate
