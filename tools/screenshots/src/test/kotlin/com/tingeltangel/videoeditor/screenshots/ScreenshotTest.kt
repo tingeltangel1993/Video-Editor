@@ -1,10 +1,15 @@
 package com.tingeltangel.videoeditor.screenshots
 
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
 import com.android.resources.ScreenOrientation
@@ -13,6 +18,7 @@ import com.tingeltangel.videoeditor.core.designsystem.VideoEditorTheme
 import com.tingeltangel.videoeditor.core.model.AspectRatioPreset
 import com.tingeltangel.videoeditor.core.model.FrameRate
 import com.tingeltangel.videoeditor.core.model.MediaAsset
+import com.tingeltangel.videoeditor.core.model.MediaFileFormat
 import com.tingeltangel.videoeditor.core.model.MediaType
 import com.tingeltangel.videoeditor.core.model.Project
 import com.tingeltangel.videoeditor.core.model.ProjectSettings
@@ -21,6 +27,17 @@ import com.tingeltangel.videoeditor.core.model.Resolution
 import com.tingeltangel.videoeditor.core.model.Timeline
 import com.tingeltangel.videoeditor.core.model.TimelineOps
 import com.tingeltangel.videoeditor.engine.api.PlaybackState
+import com.tingeltangel.videoeditor.engine.api.PlayerStatus
+import com.tingeltangel.videoeditor.engine.api.PreviewPlayerState
+import com.tingeltangel.videoeditor.feature.media.MediaFilter
+import com.tingeltangel.videoeditor.feature.media.MediaPlaceholder
+import com.tingeltangel.videoeditor.feature.media.MediaPlayerCallbacks
+import com.tingeltangel.videoeditor.feature.media.MediaPlayerContent
+import com.tingeltangel.videoeditor.feature.media.MediaPlayerUiState
+import com.tingeltangel.videoeditor.feature.media.MediaPoolCallbacks
+import com.tingeltangel.videoeditor.feature.media.MediaPoolContent
+import com.tingeltangel.videoeditor.feature.media.MediaPoolUiState
+import com.tingeltangel.videoeditor.feature.media.ImportProgress
 import com.tingeltangel.videoeditor.feature.editor.EditorActions
 import com.tingeltangel.videoeditor.feature.editor.EditorContent
 import com.tingeltangel.videoeditor.feature.editor.EditorUiState
@@ -35,6 +52,7 @@ import com.tingeltangel.videoeditor.feature.projects.ProjectBrowserUiState
 import com.tingeltangel.videoeditor.feature.settings.ProjectSettingsCallbacks
 import com.tingeltangel.videoeditor.feature.settings.ProjectSettingsContent
 import com.tingeltangel.videoeditor.feature.settings.ProjectSettingsUiState
+import androidx.compose.ui.unit.dp
 import org.junit.Rule
 import org.junit.Test
 
@@ -131,6 +149,62 @@ class ScreenshotTest {
         )
     }
 
+    @Test
+    fun media_pool_portrait() = snap(PORTRAIT, "media_pool_portrait") {
+        MediaPoolContent(MediaPoolUiState(isLoading = false, project = MediaSamples.project, offline = setOf("aac")), poolCallbacks, SnackbarHostState(), MediaSamples.thumbnail)
+    }
+
+    @Test
+    fun media_pool_selection_landscape() = snap(LANDSCAPE, "media_pool_selection_landscape") {
+        MediaPoolContent(
+            MediaPoolUiState(isLoading = false, project = MediaSamples.project, selection = setOf("mov", "jpg")),
+            poolCallbacks, SnackbarHostState(), MediaSamples.thumbnail,
+        )
+    }
+
+    @Test
+    fun media_pool_empty_importing() = snap(PORTRAIT, "media_pool_empty_importing") {
+        MediaPoolContent(
+            MediaPoolUiState(isLoading = false, project = MediaSamples.project.copy(mediaPool = emptyList()), importProgress = ImportProgress(1, 4)),
+            poolCallbacks, SnackbarHostState(), MediaSamples.thumbnail,
+        )
+    }
+
+    @Test
+    fun media_pool_audio_filter() = snap(PORTRAIT, "media_pool_audio_filter") {
+        MediaPoolContent(MediaPoolUiState(isLoading = false, project = MediaSamples.project, filter = MediaFilter.AUDIO), poolCallbacks, SnackbarHostState(), MediaSamples.thumbnail)
+    }
+
+    @Test
+    fun player_video_portrait() = snap(PORTRAIT, "player_video_portrait") {
+        MediaSamples.player("mp4", MediaSamples.playing)
+    }
+
+    @Test
+    fun player_video_landscape() = snap(LANDSCAPE, "player_video_landscape") {
+        MediaSamples.player("mp4", MediaSamples.playing.copy(isPlaying = false))
+    }
+
+    @Test
+    fun player_video_fullscreen() = snap(LANDSCAPE, "player_video_fullscreen") {
+        MediaSamples.player("mp4", MediaSamples.playing.copy(isPlaying = false), fullscreen = true)
+    }
+
+    @Test
+    fun player_portrait_video_portrait() = snap(PORTRAIT, "player_portrait_video") {
+        MediaSamples.player("mov", MediaSamples.playing.copy(videoWidth = 360, videoHeight = 640))
+    }
+
+    @Test
+    fun player_audio_portrait() = snap(PORTRAIT, "player_audio_portrait") {
+        MediaSamples.player("mp3", MediaSamples.playing.copy(hasVideo = false, videoWidth = 0, videoHeight = 0, isMuted = true))
+    }
+
+    @Test
+    fun player_image_portrait() = snap(PORTRAIT, "player_image_portrait") {
+        MediaSamples.player("jpg", PreviewPlayerState())
+    }
+
     private fun snap(device: DeviceConfig, name: String, content: @Composable () -> Unit) {
         paparazzi.unsafeUpdateConfig(deviceConfig = device)
         paparazzi.snapshot(name) {
@@ -151,6 +225,8 @@ class ScreenshotTest {
         )
 
         val newProjectCallbacks = NewProjectCallbacks({}, {}, {}, {})
+
+        val poolCallbacks = MediaPoolCallbacks({}, {}, {}, {}, {}, {}, {}, {})
 
         val noopActions = EditorActions(
             onBack = {}, onOpenSettings = {}, onExport = {}, onUndo = {}, onRedo = {},
@@ -231,6 +307,99 @@ private object SampleData {
             canUndo = true,
             activeCategory = category,
             showSafeAreas = safeAreas,
+        )
+    }
+}
+
+private object MediaSamples {
+    private fun image(name: String): ImageBitmap =
+        ScreenshotTest::class.java.getResourceAsStream("/$name")!!.use { BitmapFactory.decodeStream(it) }.asImageBitmap()
+
+    private val images: Map<String, ImageBitmap> by lazy {
+        mapOf(
+            "mp4" to image("thumb_video.jpg"),
+            "mov" to image("thumb_portrait.jpg"),
+            "jpg" to image("thumb_photo.jpg"),
+            "png" to image("thumb_logo.jpg"),
+        )
+    }
+
+    private const val NOW = 1_765_130_000_000L
+
+    val assets = listOf(
+        MediaAsset(
+            "mp4", "content://m/clip.mp4", "Strandspaziergang", MediaType.VIDEO, 42_300_000, 1920, 1080, true, "video/mp4",
+            MediaFileFormat.MP4, 48_600_000, 25f, "video/avc", "audio/mp4a-latm", 48_000, 2, 9_200_000, NOW - 600_000,
+        ),
+        MediaAsset(
+            "mov", "content://m/clip.mov", "iPhone Hochkant", MediaType.VIDEO, 12_800_000, 1080, 1920, true, "video/quicktime",
+            MediaFileFormat.MOV, 31_400_000, 29.97f, "video/hevc", "audio/mp4a-latm", 44_100, 2, 19_600_000, NOW - 500_000,
+        ),
+        MediaAsset(
+            "wav", "content://m/tone.wav", "Atmo Wald", MediaType.AUDIO, 95_000_000, null, null, true, "audio/wav",
+            MediaFileFormat.WAV, 18_240_000, null, null, "audio/raw", 48_000, 2, 1_536_000, NOW - 400_000,
+        ),
+        MediaAsset(
+            "mp3", "content://m/song.mp3", "Summer Breeze", MediaType.AUDIO, 184_000_000, null, null, true, "audio/mpeg",
+            MediaFileFormat.MP3, 5_890_000, null, null, "audio/mpeg", 44_100, 2, 256_000, NOW - 300_000,
+        ),
+        MediaAsset(
+            "aac", "content://m/voice.aac", "Sprachnotiz Intro", MediaType.AUDIO, 21_500_000, null, null, true, "audio/aac",
+            MediaFileFormat.AAC, 690_000, null, null, "audio/mp4a-latm", 44_100, 1, 64_000, NOW - 200_000,
+        ),
+        MediaAsset(
+            "jpg", "content://m/photo.jpg", "Sonnenuntergang", MediaType.IMAGE, 5_000_000, 4032, 3024, false, "image/jpeg",
+            MediaFileFormat.JPEG, 3_200_000, importedAt = NOW - 100_000,
+        ),
+        MediaAsset(
+            "png", "content://m/logo.png", "Titelgrafik", MediaType.IMAGE, 5_000_000, 2048, 2048, false, "image/png",
+            MediaFileFormat.PNG, 1_150_000, importedAt = NOW,
+        ),
+    )
+
+    val project: Project = run {
+        var counter = 0
+        var timeline = Timeline.default()
+        listOf(assets[0], assets[0], assets[3]).forEach { timeline = TimelineOps.appendAsset(timeline, it) { "c${counter++}" } }
+        Project(
+            id = "p", name = "Sommer 2026", createdAt = NOW, modifiedAt = NOW,
+            settings = ProjectSettings(), timeline = timeline, mediaPool = assets,
+        )
+    }
+
+    val thumbnail: @Composable (MediaAsset, Modifier) -> Unit = { asset, modifier ->
+        val bitmap = images[asset.id]
+        if (bitmap != null) {
+            Image(bitmap, contentDescription = null, modifier = modifier, contentScale = ContentScale.Crop)
+        } else {
+            MediaPlaceholder(asset.type, modifier)
+        }
+    }
+
+    val playing = PreviewPlayerState(
+        status = PlayerStatus.READY, isPlaying = true, positionUs = 14_600_000, durationUs = 42_300_000,
+        bufferedUs = 30_000_000, videoWidth = 1920, videoHeight = 1080, hasVideo = true, hasAudio = true,
+    )
+
+    private val callbacks = MediaPlayerCallbacks({}, {}, { _, _ -> }, {}, {}, {}, {})
+
+    @Composable
+    fun player(assetId: String, state: PreviewPlayerState, fullscreen: Boolean = false) {
+        val asset = assets.first { it.id == assetId }
+        val durationState = if (asset.isPlayable) state.copy(durationUs = asset.durationUs) else state
+        MediaPlayerContent(
+            state = MediaPlayerUiState(isLoading = false, project = project, asset = asset, isFullscreen = fullscreen),
+            player = durationState,
+            callbacks = callbacks,
+            snackbarHostState = SnackbarHostState(),
+            videoSurface = { modifier ->
+                val bitmap = images[asset.id]
+                if (bitmap != null) Image(bitmap, null, modifier, contentScale = ContentScale.FillBounds) else MediaPlaceholder(asset.type, modifier)
+            },
+            imageContent = { modifier ->
+                val bitmap = images[asset.id]
+                if (bitmap != null) Image(bitmap, null, modifier, contentScale = ContentScale.Fit) else MediaPlaceholder(asset.type, modifier, iconSize = 48.dp)
+            },
         )
     }
 }

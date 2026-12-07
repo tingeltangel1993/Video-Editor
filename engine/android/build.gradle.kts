@@ -23,4 +23,5 @@ dependencies {
     api(project(":engine:api"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.androidx.media3.exoplayer)
 }

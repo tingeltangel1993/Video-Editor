@@ -33,8 +33,10 @@ data class PlaybackState(
     val frameRate: FrameRate = FrameRate.FPS_30,
 )
 
-/** Plattformneutraler Platzhalter für eine Bildausgabe (Surface, TextureView, …). */
+/**
+ * Plattformneutrale Bildausgabe. [handle] ist auf Android eine `android.view.Surface`;
+ * die Engine-Implementierung kennt den konkreten Typ, die Schnittstelle bleibt frei von Android.
+ */
 interface RenderTarget {
-    val width: Int
-    val height: Int
+    val handle: Any
 }

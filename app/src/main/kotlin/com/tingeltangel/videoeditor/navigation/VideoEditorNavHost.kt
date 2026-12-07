@@ -13,6 +13,10 @@ import androidx.navigation.toRoute
 import com.tingeltangel.videoeditor.AppContainer
 import com.tingeltangel.videoeditor.feature.editor.EditorScreen
 import com.tingeltangel.videoeditor.feature.editor.EditorViewModel
+import com.tingeltangel.videoeditor.feature.media.MediaPlayerScreen
+import com.tingeltangel.videoeditor.feature.media.MediaPlayerViewModel
+import com.tingeltangel.videoeditor.feature.media.MediaPoolScreen
+import com.tingeltangel.videoeditor.feature.media.MediaPoolViewModel
 import com.tingeltangel.videoeditor.feature.newproject.NewProjectScreen
 import com.tingeltangel.videoeditor.feature.newproject.NewProjectViewModel
 import com.tingeltangel.videoeditor.feature.projects.HomeScreen
@@ -31,6 +35,8 @@ sealed interface Destination {
     @Serializable data object NewProject : Destination
     @Serializable data class Editor(val projectId: String) : Destination
     @Serializable data class ProjectSettings(val projectId: String) : Destination
+    @Serializable data class MediaPool(val projectId: String) : Destination
+    @Serializable data class MediaPlayer(val projectId: String, val assetId: String) : Destination
 }
 
 @Composable
@@ -88,6 +94,26 @@ fun VideoEditorNavHost(
                 },
                 onBack = { navController.popBackStack() },
                 onOpenSettings = { navController.navigate(Destination.ProjectSettings(route.projectId)) },
+                onOpenMediaPool = { navController.navigate(Destination.MediaPool(route.projectId)) },
+            )
+        }
+
+        composable<Destination.MediaPool> { entry ->
+            val route = entry.toRoute<Destination.MediaPool>()
+            MediaPoolScreen(
+                viewModel = viewModel { MediaPoolViewModel(route.projectId, repository, container.mediaServices) },
+                onBack = { navController.popBackStack() },
+                onOpenAsset = { assetId -> navController.navigate(Destination.MediaPlayer(route.projectId, assetId)) },
+            )
+        }
+
+        composable<Destination.MediaPlayer> { entry ->
+            val route = entry.toRoute<Destination.MediaPlayer>()
+            MediaPlayerScreen(
+                viewModel = viewModel {
+                    MediaPlayerViewModel(route.projectId, route.assetId, repository, container.mediaServices)
+                },
+                onBack = { navController.popBackStack() },
             )
         }
 

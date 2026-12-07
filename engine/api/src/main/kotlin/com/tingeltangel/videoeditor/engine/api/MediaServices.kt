@@ -24,9 +24,25 @@ data class AudioMeter(
     }
 }
 
-/** Liest Metadaten einer Mediendatei (Dauer, Auflösung, Spuren) für den Import. */
+/** Liest Metadaten einer Mediendatei (Format, Dauer, Auflösung, Codecs) für den Import. */
 interface MediaProbe {
-    suspend fun probe(uri: String): MediaAsset?
+    suspend fun probe(uri: String): ProbeResult
+
+    /** Sichert den dauerhaften Lesezugriff auf eine vom Dateimanager gewählte Datei. */
+    fun retainAccess(uri: String): Boolean = true
+
+    /** Prüft, ob die Datei noch lesbar ist (gelöscht, verschoben, Berechtigung entzogen?). */
+    suspend fun isAvailable(uri: String): Boolean
+}
+
+sealed interface ProbeResult {
+    data class Success(val asset: MediaAsset) : ProbeResult
+
+    /** Format wird nicht unterstützt; [fileName] und [detail] für die Fehlermeldung. */
+    data class Unsupported(val fileName: String, val detail: String) : ProbeResult
+
+    /** Datei konnte nicht gelesen oder dekodiert werden. */
+    data class Unreadable(val fileName: String, val reason: String) : ProbeResult
 }
 
 /** Rendert die Timeline in eine Datei. */

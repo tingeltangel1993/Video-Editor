@@ -15,9 +15,16 @@ data class Project(
     val settings: ProjectSettings,
     val timeline: Timeline = Timeline.default(),
     val mediaPool: List<MediaAsset> = emptyList(),
+    /** Wird bei jeder gespeicherten Änderung erhöht; Bildschirme erkennen daran fremde Änderungen. */
+    val revision: Long = 0L,
 ) {
     val durationUs: Long get() = timeline.durationUs
     val clipCount: Int get() = timeline.tracks.sumOf { it.clips.size }
+
+    fun asset(id: String): MediaAsset? = mediaPool.firstOrNull { it.id == id }
+
+    /** Nächste Revision mit aktualisiertem Änderungszeitpunkt. */
+    fun revised(now: Long = System.currentTimeMillis()): Project = copy(revision = revision + 1, modifiedAt = now)
 
     companion object {
         const val FORMAT_VERSION = 1
@@ -27,7 +34,10 @@ data class Project(
 @Serializable
 enum class MediaType { VIDEO, AUDIO, IMAGE }
 
-/** Eine importierte Mediendatei im Medienpool. [uri] ist ein persistenter content://-URI. */
+/**
+ * Eine importierte Mediendatei im Medienpool. [uri] ist ein persistenter content://-URI;
+ * die Datei selbst wird nicht kopiert. Breite/Höhe sind bereits um die Rotation korrigiert.
+ */
 @Serializable
 data class MediaAsset(
     val id: String,
@@ -39,4 +49,22 @@ data class MediaAsset(
     val height: Int? = null,
     val hasAudio: Boolean = false,
     val mimeType: String? = null,
-)
+    val format: MediaFileFormat? = null,
+    val fileSizeBytes: Long? = null,
+    val frameRate: Float? = null,
+    val videoCodec: String? = null,
+    val audioCodec: String? = null,
+    val sampleRate: Int? = null,
+    val channelCount: Int? = null,
+    val bitrate: Int? = null,
+    val importedAt: Long = 0L,
+) {
+    val aspectRatio: Float?
+        get() {
+            val w = width ?: return null
+            val h = height ?: return null
+            return if (w > 0 && h > 0) w.toFloat() / h else null
+        }
+
+    val isPlayable: Boolean get() = type != MediaType.IMAGE
+}

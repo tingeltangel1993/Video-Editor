@@ -87,7 +87,7 @@ fun PreviewPane(
         ) {
             when {
                 clip != null -> ClipPlaceholder(clip)
-                project.timeline.isEmpty -> ViewerMessage(Icons.Rounded.VideoLibrary, "Noch keine Medien", "Füge über „Import“ Videos, Audio oder Bilder hinzu")
+                project.timeline.isEmpty -> ViewerMessage(Icons.Rounded.VideoLibrary, "Noch keine Medien", "Öffne „Medien“, um Videos, Audio oder Bilder hinzuzufügen")
                 else -> ViewerMessage(Icons.Rounded.Movie, "Kein Bild an dieser Position", null)
             }
             if (showSafeAreas) SafeAreaOverlay(Modifier.matchParentSize())

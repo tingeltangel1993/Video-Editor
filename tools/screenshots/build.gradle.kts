@@ -30,6 +30,7 @@ dependencies {
     implementation(project(":feature:newproject"))
     implementation(project(":feature:editor"))
     implementation(project(":feature:settings"))
+    implementation(project(":feature:media"))
     testImplementation(libs.junit)
 }
 

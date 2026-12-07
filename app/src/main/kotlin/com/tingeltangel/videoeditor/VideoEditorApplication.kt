@@ -5,7 +5,9 @@ import android.content.Context
 import com.tingeltangel.videoeditor.core.data.FileProjectRepository
 import com.tingeltangel.videoeditor.core.data.ProjectRepository
 import com.tingeltangel.videoeditor.engine.android.AndroidEditorEngineFactory
+import com.tingeltangel.videoeditor.engine.android.AndroidMediaServices
 import com.tingeltangel.videoeditor.engine.api.EditorEngineFactory
+import com.tingeltangel.videoeditor.engine.api.MediaServices
 import java.io.File
 
 class VideoEditorApplication : Application() {
@@ -28,4 +30,7 @@ class AppContainer(context: Context) {
 
     val engineFactory: EditorEngineFactory =
         AndroidEditorEngineFactory(context)
+
+    val mediaServices: MediaServices =
+        AndroidMediaServices(context)
 }

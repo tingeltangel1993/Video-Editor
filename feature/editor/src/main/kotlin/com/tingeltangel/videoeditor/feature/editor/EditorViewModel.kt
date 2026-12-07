@@ -30,7 +30,6 @@ data class EditorUiState(
     val activeCategory: ToolCategory = ToolCategory.EDIT,
     val zoomDpPerSecond: Float = EditorViewModel.DEFAULT_ZOOM,
     val showSafeAreas: Boolean = false,
-    val isImporting: Boolean = false,
     val engineName: String = "",
 ) {
     val notFound: Boolean get() = !isLoading && project == null
@@ -73,15 +72,23 @@ class EditorViewModel(
                         syncEngine(stored)
                     }
 
-                    else -> {
-                        // Die Timeline ist lokal maßgeblich; von außen (Projekteinstellungen)
-                        // kommen nur Name und Einstellungen.
-                        val merged = current.copy(name = stored.name, settings = stored.settings)
-                        if (merged != current) {
-                            _uiState.update { it.copy(project = merged) }
-                            syncEngine(merged)
+                    // Eigene Speicherungen kommen mit gleicher oder älterer Revision zurück und werden
+                    // ignoriert. Neuere Revisionen stammen aus anderen Bildschirmen (Medienpool,
+                    // Einstellungen) und werden übernommen – Timeline-Änderungen bleiben rückgängig machbar.
+                    stored.revision > current.revision -> {
+                        if (stored.timeline != current.timeline) pushHistory(current.timeline)
+                        _uiState.update { state ->
+                            state.copy(
+                                project = stored,
+                                canUndo = undoStack.isNotEmpty(),
+                                canRedo = redoStack.isNotEmpty(),
+                                selectedClipId = state.selectedClipId?.takeIf { stored.timeline.findClip(it) != null },
+                            )
                         }
+                        syncEngine(stored)
                     }
+
+                    else -> Unit
                 }
             }
         }
@@ -129,36 +136,8 @@ class EditorViewModel(
         when (tool) {
             EditorTool.SPLIT -> splitAtPlayhead()
             EditorTool.DELETE -> deleteSelection()
-            EditorTool.IMPORT -> Unit // Wird von der UI über den Dateiauswahldialog gestartet.
+            EditorTool.MEDIA -> Unit // Navigation zum Medienpool übernimmt die UI.
             else -> message("„${tool.label}“ folgt in einer späteren Version")
-        }
-    }
-
-    fun importMedia(uris: List<String>) {
-        if (uris.isEmpty()) return
-        viewModelScope.launch {
-            _uiState.update { it.copy(isImporting = true) }
-            val assets = uris.mapNotNull { engine.mediaProbe.probe(it) }
-            _uiState.update { it.copy(isImporting = false) }
-
-            val project = _uiState.value.project ?: return@launch
-            if (assets.isEmpty()) {
-                message("Die ausgewählten Dateien konnten nicht gelesen werden")
-                return@launch
-            }
-            var timeline = project.timeline
-            assets.forEach { timeline = TimelineOps.appendAsset(timeline, it, ::newId) }
-            pushHistory(project.timeline)
-            commit(project.copy(timeline = timeline, mediaPool = project.mediaPool + assets))
-
-            val skipped = uris.size - assets.size
-            message(
-                when {
-                    skipped > 0 -> "${assets.size} importiert, $skipped übersprungen"
-                    assets.size == 1 -> "1 Medium importiert"
-                    else -> "${assets.size} Medien importiert"
-                },
-            )
         }
     }
 
@@ -244,7 +223,7 @@ class EditorViewModel(
     }
 
     private fun commit(project: Project) {
-        val updated = project.copy(modifiedAt = System.currentTimeMillis())
+        val updated = project.revised()
         _uiState.update { state ->
             state.copy(
                 project = updated,

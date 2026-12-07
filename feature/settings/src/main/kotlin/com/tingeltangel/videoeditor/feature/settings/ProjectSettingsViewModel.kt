@@ -92,8 +92,7 @@ class ProjectSettingsViewModel(
         val updated = original.copy(
             name = state.name.trim().ifEmpty { original.name },
             settings = state.settings,
-            modifiedAt = System.currentTimeMillis(),
-        )
+        ).revised()
         _uiState.update { it.copy(isSaving = true) }
         viewModelScope.launch {
             repository.saveProject(updated)

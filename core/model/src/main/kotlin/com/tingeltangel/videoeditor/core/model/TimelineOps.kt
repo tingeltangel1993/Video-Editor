@@ -103,6 +103,16 @@ object TimelineOps {
         return if (changed) timeline.copy(tracks = tracks) else timeline
     }
 
+    /** Entfernt alle Clips eines Mediums – auch auf gesperrten Spuren, da das Medium selbst wegfällt. */
+    fun removeAsset(timeline: Timeline, assetId: String): Timeline {
+        if (usageCount(timeline, assetId) == 0) return timeline
+        return timeline.copy(tracks = timeline.tracks.map { track -> track.copy(clips = track.clips.filterNot { it.assetId == assetId }) })
+    }
+
+    /** Anzahl der Clips, die dieses Medium verwenden. */
+    fun usageCount(timeline: Timeline, assetId: String): Int =
+        timeline.tracks.sumOf { track -> track.clips.count { it.assetId == assetId } }
+
     fun updateTrack(timeline: Timeline, trackId: String, transform: (Track) -> Track): Timeline =
         timeline.copy(tracks = timeline.tracks.map { if (it.id == trackId) transform(it) else it })
 }

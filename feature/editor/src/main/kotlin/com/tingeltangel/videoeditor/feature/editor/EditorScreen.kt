@@ -85,21 +85,11 @@ fun EditorScreen(
     viewModel: EditorViewModel,
     onBack: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenMediaPool: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val playback by viewModel.playback.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
-    val context = LocalContext.current
-
-    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
-        uris.forEach { uri ->
-            // Dauerhafte Leseberechtigung, damit das Projekt nach einem Neustart weiter auf die Datei zugreifen kann.
-            runCatching {
-                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-        }
-        viewModel.importMedia(uris.map { it.toString() })
-    }
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
@@ -130,11 +120,7 @@ fun EditorScreen(
             onZoom = viewModel::zoomBy,
             onSelectClip = viewModel::selectClip,
             onToolClick = { tool ->
-                if (tool == EditorTool.IMPORT) {
-                    importLauncher.launch(arrayOf("video/*", "audio/*", "image/*"))
-                } else {
-                    viewModel.onToolSelected(tool)
-                }
+                if (tool == EditorTool.MEDIA) onOpenMediaPool() else viewModel.onToolSelected(tool)
             },
             onCategoryClick = viewModel::selectCategory,
             onToggleSafeAreas = viewModel::toggleSafeAreas,
@@ -188,15 +174,6 @@ fun EditorContent(
                         PortraitEditor(project, state, playback, actions)
                     }
                 }
-            }
-            if (state.isImporting) {
-                LinearProgressIndicator(
-                    color = VeColors.Accent,
-                    trackColor = VeColors.SurfaceHigh,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .align(Alignment.TopCenter),
-                )
             }
         }
     }

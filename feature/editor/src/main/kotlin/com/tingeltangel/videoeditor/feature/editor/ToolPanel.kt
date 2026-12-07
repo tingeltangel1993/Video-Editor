@@ -37,7 +37,6 @@ import com.tingeltangel.videoeditor.core.model.Project
 private fun isToolEnabled(tool: EditorTool, project: Project, state: EditorUiState): Boolean = when (tool) {
     EditorTool.SPLIT -> !project.timeline.isEmpty
     EditorTool.DELETE -> state.selectedClipId != null
-    EditorTool.IMPORT -> !state.isImporting
     else -> true
 }
 

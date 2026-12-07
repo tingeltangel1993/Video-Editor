@@ -266,7 +266,7 @@ private fun TimelineCanvas(
 
         if (timeline.isEmpty) {
             Text(
-                "Tippe auf „Import“, um Videos, Audio oder Bilder hinzuzufügen",
+                "Tippe auf „Medien“, um Videos, Audio oder Bilder zu importieren",
                 style = MaterialTheme.typography.bodySmall,
                 color = VeColors.TextTertiary,
                 textAlign = TextAlign.Center,

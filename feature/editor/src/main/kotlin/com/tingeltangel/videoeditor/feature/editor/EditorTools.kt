@@ -49,7 +49,7 @@ enum class EditorTool(
     val category: ToolCategory,
     val available: Boolean,
 ) {
-    IMPORT("Import", Icons.Rounded.VideoLibrary, ToolCategory.EDIT, true),
+    MEDIA("Medien", Icons.Rounded.VideoLibrary, ToolCategory.EDIT, true),
     SPLIT("Teilen", Icons.Rounded.ContentCut, ToolCategory.EDIT, true),
     DELETE("Löschen", Icons.Rounded.Delete, ToolCategory.EDIT, true),
     DUPLICATE("Duplizieren", Icons.Rounded.ContentCopy, ToolCategory.EDIT, false),
