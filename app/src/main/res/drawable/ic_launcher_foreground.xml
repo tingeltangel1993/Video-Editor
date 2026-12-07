@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Viewer-Rahmen mit Play-Symbol, darunter zwei Timeline-Clips und der Playhead. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <path
+        android:pathData="M35,33 H73 A4,4 0 0 1 77,37 V57 A4,4 0 0 1 73,61 H35 A4,4 0 0 1 31,57 V37 A4,4 0 0 1 35,33 Z"
+        android:strokeWidth="3.5"
+        android:strokeColor="#FFE8EAED"
+        android:fillColor="#00000000" />
+
+    <path
+        android:pathData="M50,40.5 L50,53.5 L60.5,47 Z"
+        android:fillColor="#FF4F8BFF" />
+
+    <path
+        android:pathData="M31,67 H58 V72 H31 Z"
+        android:fillColor="#FF4F8BFF" />
+
+    <path
+        android:pathData="M48,76 H77 V81 H48 Z"
+        android:fillColor="#FF3FBF7F" />
+
+    <path
+        android:pathData="M62,64 V84"
+        android:strokeWidth="2.5"
+        android:strokeColor="#FFFF453A"
+        android:strokeLineCap="round" />
+</vector>

@@ -1,0 +1,251 @@
+package com.tingeltangel.videoeditor.feature.editor
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.GridOn
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.tingeltangel.videoeditor.core.designsystem.VeColors
+import com.tingeltangel.videoeditor.core.designsystem.VeTextStyles
+import com.tingeltangel.videoeditor.core.model.Clip
+import com.tingeltangel.videoeditor.core.model.FrameRate
+import com.tingeltangel.videoeditor.core.model.MediaType
+import com.tingeltangel.videoeditor.core.model.Project
+import com.tingeltangel.videoeditor.core.model.Timecode
+import com.tingeltangel.videoeditor.engine.api.PlaybackState
+
+/**
+ * Vorschaufenster (Viewer). Das Bild hat immer das Seitenverhältnis des Projekts und wird
+ * in die verfügbare Fläche eingepasst. Die eigentliche Bildausgabe liefert später die
+ * Video-Engine über [com.tingeltangel.videoeditor.engine.api.RenderTarget].
+ */
+@Composable
+fun PreviewPane(
+    project: Project,
+    playback: PlaybackState,
+    showSafeAreas: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val ratio = project.settings.resolution.aspectRatio
+    val clip = project.timeline.topVisibleVideoClipAt(playback.positionUs)
+
+    BoxWithConstraints(
+        modifier = modifier
+            .background(VeColors.ViewerBackground)
+            .padding(10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (maxWidth.value <= 0f || maxHeight.value <= 0f) return@BoxWithConstraints
+        val containerRatio = maxWidth / maxHeight
+        val frameWidth = if (containerRatio > ratio) maxHeight * ratio else maxWidth
+        val frameHeight = if (containerRatio > ratio) maxHeight else maxWidth / ratio
+
+        Box(
+            modifier = Modifier
+                .size(frameWidth, frameHeight)
+                .background(Color.Black)
+                .border(1.dp, VeColors.Outline),
+        ) {
+            when {
+                clip != null -> ClipPlaceholder(clip)
+                project.timeline.isEmpty -> ViewerMessage(Icons.Rounded.VideoLibrary, "Noch keine Medien", "Füge über „Import“ Videos, Audio oder Bilder hinzu")
+                else -> ViewerMessage(Icons.Rounded.Movie, "Kein Bild an dieser Position", null)
+            }
+            if (showSafeAreas) SafeAreaOverlay(Modifier.matchParentSize())
+            Text(
+                text = "${project.settings.resolution.label} · ${project.settings.frameRate.label}",
+                style = VeTextStyles.TimecodeSmall,
+                color = VeColors.TextSecondary,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(6.dp)
+                    .clip(MaterialTheme.shapes.extraSmall)
+                    .background(Color.Black.copy(alpha = 0.6f))
+                    .padding(horizontal = 5.dp, vertical = 2.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ClipPlaceholder(clip: Clip) {
+    val tint = if (clip.type == MediaType.IMAGE) VeColors.ClipImage else VeColors.ClipVideo
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Brush.radialGradient(listOf(tint.copy(alpha = 0.45f), Color.Black))),
+        contentAlignment = Alignment.Center,
+    ) {
+        ViewerMessage(
+            icon = if (clip.type == MediaType.IMAGE) Icons.Rounded.Image else Icons.Rounded.Movie,
+            title = clip.name,
+            subtitle = "Bildausgabe folgt mit der Video-Engine",
+        )
+    }
+}
+
+@Composable
+private fun ViewerMessage(icon: ImageVector, title: String, subtitle: String?) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(icon, contentDescription = null, tint = VeColors.TextSecondary, modifier = Modifier.size(28.dp))
+        Text(
+            title,
+            style = MaterialTheme.typography.labelLarge,
+            color = VeColors.TextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+        if (subtitle != null) {
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = VeColors.TextTertiary,
+                maxLines = 2,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+/** Drittel-Raster sowie Action-Safe (90 %) und Title-Safe (80 %). */
+@Composable
+private fun SafeAreaOverlay(modifier: Modifier) {
+    Canvas(modifier) {
+        val line = Color.White.copy(alpha = 0.22f)
+        val stroke = 1.dp.toPx()
+        for (i in 1..2) {
+            val x = size.width * i / 3f
+            val y = size.height * i / 3f
+            drawLine(line, Offset(x, 0f), Offset(x, size.height), stroke)
+            drawLine(line, Offset(0f, y), Offset(size.width, y), stroke)
+        }
+        val dash = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()))
+        listOf(0.9f to 0.45f, 0.8f to 0.3f).forEach { (scale, alpha) ->
+            val w = size.width * scale
+            val h = size.height * scale
+            drawRect(
+                color = Color.White.copy(alpha = alpha),
+                topLeft = Offset((size.width - w) / 2f, (size.height - h) / 2f),
+                size = Size(w, h),
+                style = Stroke(width = stroke, pathEffect = dash),
+            )
+        }
+    }
+}
+
+/** Transportleiste: Timecode, Bildschritt, Wiedergabe, Sprungmarken. */
+@Composable
+fun TransportBar(
+    playback: PlaybackState,
+    frameRate: FrameRate,
+    showSafeAreas: Boolean,
+    actions: EditorActions,
+    compact: Boolean,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(if (compact) 44.dp else 56.dp)
+            .background(VeColors.Surface)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                Timecode.format(playback.positionUs, frameRate),
+                style = VeTextStyles.Timecode,
+                color = VeColors.TextPrimary,
+                maxLines = 1,
+            )
+            Text(
+                "/ " + Timecode.format(playback.durationUs, frameRate),
+                style = VeTextStyles.TimecodeSmall,
+                color = VeColors.TextTertiary,
+                maxLines = 1,
+            )
+        }
+        TransportButton(Icons.Rounded.SkipPrevious, "Zum Anfang", actions.onJumpToStart)
+        TransportButton(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Ein Bild zurück") { actions.onStepFrame(-1) }
+        FilledIconButton(
+            onClick = actions.onTogglePlayback,
+            modifier = Modifier
+                .padding(horizontal = 4.dp)
+                .size(if (compact) 36.dp else 42.dp),
+            colors = IconButtonDefaults.filledIconButtonColors(
+                containerColor = VeColors.TextPrimary,
+                contentColor = VeColors.Background,
+            ),
+        ) {
+            Icon(
+                if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                contentDescription = if (playback.isPlaying) "Pause" else "Wiedergabe",
+            )
+        }
+        TransportButton(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Ein Bild vor") { actions.onStepFrame(1) }
+        TransportButton(Icons.Rounded.SkipNext, "Zum Ende", actions.onJumpToEnd)
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+            IconButton(onClick = actions.onToggleSafeAreas, modifier = Modifier.size(36.dp)) {
+                Icon(
+                    Icons.Rounded.GridOn,
+                    contentDescription = "Hilfslinien",
+                    tint = if (showSafeAreas) VeColors.Accent else VeColors.TextSecondary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TransportButton(icon: ImageVector, description: String, onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.size(36.dp)) {
+        Icon(icon, contentDescription = description, tint = VeColors.TextPrimary, modifier = Modifier.size(22.dp))
+    }
+}
