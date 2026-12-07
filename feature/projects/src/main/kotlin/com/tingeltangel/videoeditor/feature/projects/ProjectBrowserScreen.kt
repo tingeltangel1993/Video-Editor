@@ -45,7 +45,6 @@ import com.tingeltangel.videoeditor.core.designsystem.EmptyState
 import com.tingeltangel.videoeditor.core.designsystem.VeColors
 import com.tingeltangel.videoeditor.core.model.Project
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProjectBrowserScreen(
     viewModel: ProjectBrowserViewModel,
@@ -58,6 +57,44 @@ fun ProjectBrowserScreen(
     val query by viewModel.query.collectAsStateWithLifecycle()
     var pendingDelete by remember { mutableStateOf<Project?>(null) }
 
+    ProjectBrowserContent(
+        state = state,
+        query = query,
+        onQueryChange = viewModel::onQueryChange,
+        onSortChange = viewModel::onSortChange,
+        onBack = onBack,
+        onCreateProject = onCreateProject,
+        onOpenProject = onOpenProject,
+        onOpenProjectSettings = onOpenProjectSettings,
+        onDeleteProject = { pendingDelete = it },
+    )
+
+    pendingDelete?.let { project ->
+        DeleteProjectDialog(
+            projectName = project.name,
+            onConfirm = {
+                viewModel.deleteProject(project.id)
+                pendingDelete = null
+            },
+            onDismiss = { pendingDelete = null },
+        )
+    }
+}
+
+/** Zustandsloser Projektbrowser. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ProjectBrowserContent(
+    state: ProjectBrowserUiState,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onSortChange: (ProjectSort) -> Unit,
+    onBack: () -> Unit,
+    onCreateProject: () -> Unit,
+    onOpenProject: (String) -> Unit,
+    onOpenProjectSettings: (String) -> Unit,
+    onDeleteProject: (Project) -> Unit,
+) {
     Scaffold(
         containerColor = VeColors.Background,
         topBar = {
@@ -84,7 +121,7 @@ fun ProjectBrowserScreen(
         ) {
             OutlinedTextField(
                 value = query,
-                onValueChange = viewModel::onQueryChange,
+                onValueChange = onQueryChange,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp),
@@ -92,7 +129,7 @@ fun ProjectBrowserScreen(
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                 trailingIcon = {
                     if (query.isNotEmpty()) {
-                        IconButton(onClick = { viewModel.onQueryChange("") }) {
+                        IconButton(onClick = { onQueryChange("") }) {
                             Icon(Icons.Rounded.Close, contentDescription = "Suche leeren")
                         }
                     }
@@ -114,7 +151,7 @@ fun ProjectBrowserScreen(
                 items(ProjectSort.entries) { sort ->
                     FilterChip(
                         selected = state.sort == sort,
-                        onClick = { viewModel.onSortChange(sort) },
+                        onClick = { onSortChange(sort) },
                         label = { Text(sort.label) },
                         colors = FilterChipDefaults.filterChipColors(
                             containerColor = VeColors.SurfaceRaised,
@@ -163,7 +200,7 @@ fun ProjectBrowserScreen(
                             project = project,
                             onOpen = { onOpenProject(project.id) },
                             onOpenSettings = { onOpenProjectSettings(project.id) },
-                            onDelete = { pendingDelete = project },
+                            onDelete = { onDeleteProject(project) },
                         )
                     }
                 }
@@ -171,14 +208,4 @@ fun ProjectBrowserScreen(
         }
     }
 
-    pendingDelete?.let { project ->
-        DeleteProjectDialog(
-            projectName = project.name,
-            onConfirm = {
-                viewModel.deleteProject(project.id)
-                pendingDelete = null
-            },
-            onDismiss = { pendingDelete = null },
-        )
-    }
 }

@@ -38,3 +38,6 @@ include(":feature:projects")
 include(":feature:newproject")
 include(":feature:editor")
 include(":feature:settings")
+
+// Werkzeuge: Screenshot-Tests aller Bildschirme (Paparazzi, ohne Gerät)
+include(":tools:screenshots")

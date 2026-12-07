@@ -83,55 +83,21 @@ fun ProjectSettingsScreen(
 
     BackHandler(enabled = state.hasChanges) { confirmDiscard = true }
 
-    Scaffold(
-        containerColor = VeColors.Background,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text("Projekteinstellungen", style = MaterialTheme.typography.titleMedium)
-                        state.original?.let {
-                            Text(it.name, style = MaterialTheme.typography.labelSmall, color = VeColors.TextSecondary, maxLines = 1)
-                        }
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = { if (state.hasChanges) confirmDiscard = true else onBack() }) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Zurück")
-                    }
-                },
-                actions = {
-                    TextButton(onClick = viewModel::save, enabled = state.hasChanges && !state.isSaving) {
-                        Text("Speichern")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = VeColors.Background),
-            )
-        },
-    ) { padding ->
-        Box(
-            Modifier
-                .fillMaxSize()
-                .padding(padding),
-            contentAlignment = Alignment.TopCenter,
-        ) {
-            when {
-                state.isLoading -> CircularProgressIndicator(color = VeColors.Accent, modifier = Modifier.padding(top = 48.dp))
-                state.notFound -> EmptyState(
-                    icon = Icons.Rounded.ErrorOutline,
-                    title = "Projekt nicht gefunden",
-                    message = "Das Projekt wurde gelöscht oder konnte nicht geladen werden.",
-                )
-
-                else -> SettingsContent(
-                    state = state,
-                    viewModel = viewModel,
-                    onDeleteClick = { confirmDelete = true },
-                )
-            }
-        }
-    }
+    ProjectSettingsContent(
+        state = state,
+        callbacks = ProjectSettingsCallbacks(
+            onNameChange = viewModel::onNameChange,
+            onAspectChange = viewModel::onAspectChange,
+            onQualityChange = viewModel::onQualityChange,
+            onFrameRateChange = viewModel::onFrameRateChange,
+            onSampleRateChange = viewModel::onSampleRateChange,
+            onChannelsChange = viewModel::onChannelsChange,
+        ),
+        snackbarHostState = snackbarHostState,
+        onBack = { if (state.hasChanges) confirmDiscard = true else onBack() },
+        onSave = viewModel::save,
+        onDeleteClick = { confirmDelete = true },
+    )
 
     if (confirmDelete) {
         AlertDialog(
@@ -172,10 +138,82 @@ fun ProjectSettingsScreen(
     }
 }
 
+class ProjectSettingsCallbacks(
+    val onNameChange: (String) -> Unit,
+    val onAspectChange: (AspectRatioPreset) -> Unit,
+    val onQualityChange: (QualityPreset) -> Unit,
+    val onFrameRateChange: (FrameRate) -> Unit,
+    val onSampleRateChange: (Int) -> Unit,
+    val onChannelsChange: (AudioChannels) -> Unit,
+)
+
+/** Zustandslose Einstellungsseite. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ProjectSettingsContent(
+    state: ProjectSettingsUiState,
+    callbacks: ProjectSettingsCallbacks,
+    snackbarHostState: SnackbarHostState,
+    onBack: () -> Unit,
+    onSave: () -> Unit,
+    onDeleteClick: () -> Unit,
+) {
+
+    Scaffold(
+        containerColor = VeColors.Background,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text("Projekteinstellungen", style = MaterialTheme.typography.titleMedium)
+                        state.original?.let {
+                            Text(it.name, style = MaterialTheme.typography.labelSmall, color = VeColors.TextSecondary, maxLines = 1)
+                        }
+                    }
+                },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Zurück")
+                    }
+                },
+                actions = {
+                    TextButton(onClick = onSave, enabled = state.hasChanges && !state.isSaving) {
+                        Text("Speichern")
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = VeColors.Background),
+            )
+        },
+    ) { padding ->
+        Box(
+            Modifier
+                .fillMaxSize()
+                .padding(padding),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            when {
+                state.isLoading -> CircularProgressIndicator(color = VeColors.Accent, modifier = Modifier.padding(top = 48.dp))
+                state.notFound -> EmptyState(
+                    icon = Icons.Rounded.ErrorOutline,
+                    title = "Projekt nicht gefunden",
+                    message = "Das Projekt wurde gelöscht oder konnte nicht geladen werden.",
+                )
+
+                else -> SettingsContent(
+                    state = state,
+                    callbacks = callbacks,
+                    onDeleteClick = onDeleteClick,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun SettingsContent(
     state: ProjectSettingsUiState,
-    viewModel: ProjectSettingsViewModel,
+    callbacks: ProjectSettingsCallbacks,
     onDeleteClick: () -> Unit,
 ) {
     val project = state.original ?: return
@@ -190,7 +228,7 @@ private fun SettingsContent(
         SettingsGroup("Allgemein") {
             OutlinedTextField(
                 value = state.name,
-                onValueChange = viewModel::onNameChange,
+                onValueChange = callbacks.onNameChange,
                 label = { Text("Projektname") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
@@ -208,21 +246,21 @@ private fun SettingsContent(
                 options = AspectRatioPreset.entries,
                 selected = state.aspect,
                 label = { "${it.label} ${it.description}" },
-                onSelect = viewModel::onAspectChange,
+                onSelect = callbacks.onAspectChange,
             )
             FieldLabel("Auflösung")
             ChoiceChips(
                 options = QualityPreset.entries,
                 selected = state.quality,
                 label = { it.label },
-                onSelect = viewModel::onQualityChange,
+                onSelect = callbacks.onQualityChange,
             )
             FieldLabel("Bildrate")
             ChoiceChips(
                 options = FrameRate.presets,
                 selected = state.settings.frameRate,
                 label = { it.label },
-                onSelect = viewModel::onFrameRateChange,
+                onSelect = callbacks.onFrameRateChange,
             )
             InfoRow("Ausgabeformat", state.settings.resolution.label)
             if (project.clipCount > 0 && state.settings != project.settings) {
@@ -240,14 +278,14 @@ private fun SettingsContent(
                 options = AudioSettings.sampleRates,
                 selected = state.settings.audio.sampleRate,
                 label = { if (it == 44_100) "44,1 kHz" else "${it / 1000} kHz" },
-                onSelect = viewModel::onSampleRateChange,
+                onSelect = callbacks.onSampleRateChange,
             )
             FieldLabel("Kanäle")
             ChoiceChips(
                 options = AudioChannels.entries,
                 selected = state.settings.audio.channels,
                 label = { it.label },
-                onSelect = viewModel::onChannelsChange,
+                onSelect = callbacks.onChannelsChange,
             )
         }
 

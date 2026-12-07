@@ -56,7 +56,6 @@ import com.tingeltangel.videoeditor.core.model.AspectRatioPreset
 import com.tingeltangel.videoeditor.core.model.FrameRate
 import com.tingeltangel.videoeditor.core.model.QualityPreset
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NewProjectScreen(
     viewModel: NewProjectViewModel,
@@ -69,6 +68,35 @@ fun NewProjectScreen(
         state.createdProjectId?.let(onProjectCreated)
     }
 
+    NewProjectContent(
+        state = state,
+        callbacks = NewProjectCallbacks(
+            onNameChange = viewModel::onNameChange,
+            onAspectChange = viewModel::onAspectChange,
+            onQualityChange = viewModel::onQualityChange,
+            onFrameRateChange = viewModel::onFrameRateChange,
+        ),
+        onCreate = viewModel::createProject,
+        onClose = onClose,
+    )
+}
+
+class NewProjectCallbacks(
+    val onNameChange: (String) -> Unit,
+    val onAspectChange: (AspectRatioPreset) -> Unit,
+    val onQualityChange: (QualityPreset) -> Unit,
+    val onFrameRateChange: (FrameRate) -> Unit,
+)
+
+/** Zustandsloser Dialog „Neues Projekt“. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun NewProjectContent(
+    state: NewProjectUiState,
+    callbacks: NewProjectCallbacks,
+    onCreate: () -> Unit,
+    onClose: () -> Unit,
+) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth > maxHeight && maxWidth >= 560.dp
 
@@ -82,7 +110,7 @@ fun NewProjectScreen(
                     },
                     actions = {
                         if (wide) {
-                            CreateButton(isCreating = state.isCreating, onClick = viewModel::createProject, compact = true)
+                            CreateButton(isCreating = state.isCreating, onClick = onCreate, compact = true)
                             Spacer(Modifier.width(12.dp))
                         }
                     },
@@ -98,7 +126,7 @@ fun NewProjectScreen(
                                 .navigationBarsPadding()
                                 .padding(16.dp),
                         ) {
-                            CreateButton(isCreating = state.isCreating, onClick = viewModel::createProject, compact = false)
+                            CreateButton(isCreating = state.isCreating, onClick = onCreate, compact = false)
                         }
                     }
                 }
@@ -124,7 +152,7 @@ fun NewProjectScreen(
                             .verticalScroll(rememberScrollState())
                             .padding(start = 8.dp, end = 16.dp, bottom = 24.dp),
                     ) {
-                        ProjectForm(state, viewModel)
+                        ProjectForm(state, callbacks)
                     }
                 }
             } else {
@@ -137,7 +165,7 @@ fun NewProjectScreen(
                 ) {
                     FormatPreview(state = state, modifier = Modifier.fillMaxWidth().height(190.dp))
                     Spacer(Modifier.height(8.dp))
-                    ProjectForm(state, viewModel)
+                    ProjectForm(state, callbacks)
                     Spacer(Modifier.height(24.dp))
                 }
             }
@@ -197,12 +225,12 @@ private fun FormatPreview(state: NewProjectUiState, modifier: Modifier = Modifie
 }
 
 @Composable
-private fun ProjectForm(state: NewProjectUiState, viewModel: NewProjectViewModel) {
+private fun ProjectForm(state: NewProjectUiState, callbacks: NewProjectCallbacks) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SectionHeader("Projektname", Modifier.padding(top = 12.dp))
         OutlinedTextField(
             value = state.name,
-            onValueChange = viewModel::onNameChange,
+            onValueChange = callbacks.onNameChange,
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
             shape = MaterialTheme.shapes.medium,
@@ -223,7 +251,7 @@ private fun ProjectForm(state: NewProjectUiState, viewModel: NewProjectViewModel
             AspectRatioPreset.entries.forEach { preset ->
                 SelectableCard(
                     selected = state.aspect == preset,
-                    onClick = { viewModel.onAspectChange(preset) },
+                    onClick = { callbacks.onAspectChange(preset) },
                     modifier = Modifier.width(88.dp),
                 ) {
                     AspectRatioGlyph(
@@ -244,7 +272,7 @@ private fun ProjectForm(state: NewProjectUiState, viewModel: NewProjectViewModel
             options = QualityPreset.entries,
             selected = state.quality,
             label = { it.label },
-            onSelect = viewModel::onQualityChange,
+            onSelect = callbacks.onQualityChange,
         )
 
         SectionHeader("Bildrate", Modifier.padding(top = 8.dp))
@@ -252,7 +280,7 @@ private fun ProjectForm(state: NewProjectUiState, viewModel: NewProjectViewModel
             options = FrameRate.presets,
             selected = state.frameRate,
             label = { it.label },
-            onSelect = viewModel::onFrameRateChange,
+            onSelect = callbacks.onFrameRateChange,
         )
 
         Text(

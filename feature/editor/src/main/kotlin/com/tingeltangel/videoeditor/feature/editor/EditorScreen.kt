@@ -144,6 +144,22 @@ fun EditorScreen(
         )
     }
 
+    EditorContent(
+        state = state,
+        playback = playback,
+        actions = actions,
+        snackbarHostState = snackbarHostState,
+    )
+}
+
+/** Zustandslose Schnittoberfläche – wählt anhand der verfügbaren Fläche Hoch- oder Querformat. */
+@Composable
+fun EditorContent(
+    state: EditorUiState,
+    playback: PlaybackState,
+    actions: EditorActions,
+    snackbarHostState: SnackbarHostState,
+) {
     Scaffold(
         containerColor = VeColors.Background,
         contentWindowInsets = WindowInsets.safeDrawing,
@@ -162,7 +178,7 @@ fun EditorScreen(
                     title = "Projekt nicht gefunden",
                     message = "Das Projekt wurde gelöscht oder konnte nicht geladen werden.",
                     modifier = Modifier.align(Alignment.Center),
-                    action = { Button(onClick = onBack) { Text("Zur Übersicht") } },
+                    action = { Button(onClick = actions.onBack) { Text("Zur Übersicht") } },
                 )
 
                 else -> BoxWithConstraints(Modifier.fillMaxSize()) {

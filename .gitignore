@@ -9,3 +9,6 @@ captures/
 .externalNativeBuild/
 .cxx/
 dist/
+
+# Paparazzi-Referenzbilder werden in der CI erzeugt
+tools/screenshots/src/test/snapshots/

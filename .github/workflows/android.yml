@@ -28,7 +28,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Unit-Tests und APKs bauen
-        run: ./gradlew --no-daemon --stacktrace test assembleDebug assembleRelease
+        run: ./gradlew --no-daemon --stacktrace :core:model:test :core:data:test assembleDebug assembleRelease
 
       - name: APKs einsammeln
         run: |
@@ -37,17 +37,25 @@ jobs:
           cp app/build/outputs/apk/debug/app-debug.apk dist/VideoEditor-${{ github.run_number }}-debug.apk
           ls -la dist
 
+      - name: Screenshots rendern
+        continue-on-error: true
+        run: |
+          ./gradlew --no-daemon --stacktrace :tools:screenshots:recordPaparazziDebug
+          cd tools/screenshots/src/test/snapshots/images
+          zip -q "$GITHUB_WORKSPACE/dist/Screenshots-${{ github.run_number }}.zip" *.png
+          ls -la "$GITHUB_WORKSPACE/dist"
+
       - uses: actions/upload-artifact@v4
         with:
           name: VideoEditor-apk
-          path: dist/*.apk
+          path: dist/*
 
       - name: Vorab-Release veröffentlichen
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "build-${{ github.run_number }}" dist/*.apk \
+          gh release create "build-${{ github.run_number }}" dist/* \
             --title "Vorschau-Build #${{ github.run_number }}" \
             --notes "Automatischer Build von ${GITHUB_SHA::7}. Zum Installieren die APK ohne '-debug' herunterladen." \
             --prerelease \

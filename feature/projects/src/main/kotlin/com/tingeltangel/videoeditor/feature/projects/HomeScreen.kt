@@ -63,6 +63,37 @@ fun HomeScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var pendingDelete by remember { mutableStateOf<Project?>(null) }
 
+    HomeContent(
+        state = state,
+        onCreateProject = onCreateProject,
+        onBrowseProjects = onBrowseProjects,
+        onOpenProject = onOpenProject,
+        onOpenProjectSettings = onOpenProjectSettings,
+        onDeleteProject = { pendingDelete = it },
+    )
+
+    pendingDelete?.let { project ->
+        DeleteProjectDialog(
+            projectName = project.name,
+            onConfirm = {
+                viewModel.deleteProject(project.id)
+                pendingDelete = null
+            },
+            onDismiss = { pendingDelete = null },
+        )
+    }
+}
+
+/** Zustandslose Startseite – auch für Vorschauen und Screenshot-Tests nutzbar. */
+@Composable
+fun HomeContent(
+    state: HomeUiState,
+    onCreateProject: () -> Unit,
+    onBrowseProjects: () -> Unit,
+    onOpenProject: (String) -> Unit,
+    onOpenProjectSettings: (String) -> Unit,
+    onDeleteProject: (Project) -> Unit,
+) {
     Scaffold(containerColor = VeColors.Background) { padding ->
         LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = 168.dp),
@@ -120,22 +151,11 @@ fun HomeScreen(
                         project = project,
                         onOpen = { onOpenProject(project.id) },
                         onOpenSettings = { onOpenProjectSettings(project.id) },
-                        onDelete = { pendingDelete = project },
+                        onDelete = { onDeleteProject(project) },
                     )
                 }
             }
         }
-    }
-
-    pendingDelete?.let { project ->
-        DeleteProjectDialog(
-            projectName = project.name,
-            onConfirm = {
-                viewModel.deleteProject(project.id)
-                pendingDelete = null
-            },
-            onDismiss = { pendingDelete = null },
-        )
     }
 }
 
