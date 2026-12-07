@@ -1,6 +1,6 @@
 # Video Editor – Projektstatus
 
-**Version:** 0.3.0 (Multitrack-Timeline)
+**Version:** 0.4.0 (Schnittfunktionen)
 **Stand:** 07.12.2026
 **Plattform:** Android 8.0+ (minSdk 26, targetSdk 35) · Kotlin 2.1 · Jetpack Compose (Material 3) · Media3 1.6
 
@@ -12,18 +12,52 @@
 |---|---|
 | 0.1.0 | Grundgerüst: modulare Architektur, Dark-Mode-Oberfläche, Projekte, Schnittoberfläche (Hoch/Quer), Timeline, Werkzeugleiste, Einstellungen |
 | 0.2.0 | Medienmanagement: Import über den Dateimanager, Medienpool mit Vorschaubildern und Dateiinformationen, Player mit Ton und Vollbild, Medien zur Timeline hinzufügen, Gerätetests auf dem Emulator |
-| **0.3.0** | **Multitrack-Timeline:** 4 Video- und 4 Audiospuren, beliebig erweiterbar; Clips überlagern sich auf verschiedenen Spuren; echte gleichzeitige Mehrspur-Audiowiedergabe; Touch-Timeline mit Scrollen, Zoom, Lineal, Playhead, Filmstreifen und Wellenformen |
+| 0.3.0 | Multitrack-Timeline: 4 Video- und 4 Audiospuren, beliebig erweiterbar; Clips überlagern sich auf verschiedenen Spuren; echte gleichzeitige Mehrspur-Audiowiedergabe; Touch-Timeline mit Scrollen, Zoom, Lineal, Playhead, Filmstreifen und Wellenformen |
+| **0.4.0** | **Schnittfunktionen:** Auswahl und Mehrfachauswahl, Verschieben (auch auf andere Spuren, ganze Gruppen), Trimmen an Griffen, Teilen, Löschen, Ripple-Löschen, Kopieren/Einfügen, Duplizieren, Undo/Redo, magnetisches Einrasten, bildgenaues Verschieben, Bild und Ton getrennt oder verknüpft bearbeiten – alles framegenau |
 
 ## 2. Was funktioniert
 
-### 2.1 Multitrack-Timeline (neu in 0.3.0)
+### 2.1 Schnittfunktionen (neu in 0.4.0)
+
+Alle Funktionen sind echte Operationen auf dem Projektmodell (`core/model/ClipEdits.kt`). Jede
+Bearbeitung wird sofort gespeichert, ist ein Schritt im Undo-Verlauf und wirkt sofort auf die
+Wiedergabe. Gesperrte Spuren werden nie verändert.
+
+| Funktion | Bedienung (Touch) | Verhalten |
+|---|---|---|
+| **Auswählen** | Tippen auf einen Clip; Tippen ins Leere oder „✕“ hebt die Auswahl auf | Ausgewählte Clips haben einen weißen Rahmen und **Trim-Griffe** an beiden Kanten. Die Schnittleiste zeigt „2 Clips“. |
+| **Mehrfachauswahl** | Schalter „Mehrfach“ in der Schnittleiste, dann Clips antippen; „Alle auswählen“ | Tippen fügt Clips hinzu bzw. entfernt sie. Alle Werkzeuge arbeiten auf der ganzen Auswahl. |
+| **Verschieben** | Langes Drücken auf einen Clip und ziehen | Liegt der Clip in der Auswahl, bewegt sich die ganze Auswahl. Die Timeline zeigt das Ergebnis live, die Info-Anzeige den Versatz als Timecode („+00:00:01:05 → V3“). Ungültige Ziele (Überlappung, gesperrt) erscheinen rot und werden nicht übernommen. Am Rand scrollt die Timeline mit. |
+| **Auf andere Spuren** | Beim Ziehen nach oben/unten | Alle Clips des gezogenen Typs wechseln um gleich viele Spuren; verknüpfter Ton bleibt auf seiner Spur und weicht nur bei Belegung auf die nächste freie Audiospur aus. |
+| **Bildgenau verschieben** | Werkzeuge „−1 Bild“ / „+1 Bild“ | Verschiebt die Auswahl um genau ein Bild der Projekt-Bildrate. |
+| **Trimmen** | Ziehen am **Griff** eines ausgewählten Clips (ohne langes Drücken) | Anfang oder Ende; der Quell-In-Punkt wandert beim Anfang mit. Begrenzt durch Nachbarclips, die Länge der Quelldatei (Standbilder unbegrenzt) und eine Mindestlänge von einem Bild. Info-Anzeige: „Ende −00:00:00:12 · Dauer 00:00:02:01“. |
+| **Trimmen zum Abspielkopf** | Werkzeuge „Anfang hier“ / „Ende hier“ | Setzt Anfang bzw. Ende aller ausgewählten Clips (ohne Auswahl: aller Clips) unter dem Abspielkopf auf dessen Position – zusammen mit den Bild-Tasten im Transport bildgenau. |
+| **Teilen (Split)** | Werkzeug „Teilen“ | Teilt die ausgewählten Clips am Abspielkopf; ohne Auswahl alle Clips unter dem Abspielkopf. Bild und Ton bleiben je Hälfte verknüpft. |
+| **Löschen** | Werkzeug „Löschen“ | Entfernt die Auswahl, die Lücke bleibt. |
+| **Ripple-Löschen** | Werkzeug „Ripple-Löschen“ | Entfernt die Auswahl und schließt die Lücke: Nachfolgende Clips **der betroffenen Spuren** rücken auf. Werden Bild und Ton gemeinsam gelöscht, bleiben sie synchron; andere Spuren bleiben unverändert. |
+| **Kopieren / Einfügen** | Werkzeuge „Kopieren“, „Einfügen“ | Kopiert die Auswahl samt Spur und relativer Lage. Einfügen am Abspielkopf (auf die nächste Bildgrenze aufgerundet); jeder Clip kommt auf seine Spur oder, wenn belegt, auf die nächste freie gleichen Typs. Verknüpfungen bleiben innerhalb der Kopie erhalten (neue Verknüpfungs-ID). Die eingefügten Clips sind danach ausgewählt. |
+| **Duplizieren** | Werkzeug „Duplizieren“ | Kopie direkt hinter das Ende der Auswahl (auf Bildgrenze), bei Belegung auf freie Spuren. |
+| **Undo / Redo** | Pfeile in der Kopfzeile | 100 Schritte; ein Zug oder Trim ist genau ein Schritt. |
+| **Magnetisches Einrasten** | Schalter „Magnet“ (Standard: an) | Beim Verschieben und Trimmen rasten Kanten innerhalb von 12 dp an Clipkanten, Abspielkopf und 00:00 ein – gelbe Linie und kurzes haptisches Signal. Aus: Positionen werden nur auf Bildgrenzen gerundet. |
+| **Bild und Ton unabhängig** | Schalter „Verknüpft“ (Standard: an); Werkzeug „Verknüpfen/Lösen“, im Audio-Bereich „Ton lösen“ | An: Auswahl, Verschieben, Trimmen, Teilen und Löschen nehmen den verknüpften Partner mit. Aus: Bild und Ton werden einzeln ausgewählt und bearbeitet. „Lösen“ trennt die Verknüpfung dauerhaft, „Verknüpfen“ verbindet mehrere ausgewählte Clips. |
+
+**Framegenauigkeit:** Neue Kanten liegen immer auf Bildgrenzen der Projekt-Bildrate (auch 23,976
+und 29,97 fps, gerechnet als Bruch). Das Lineal setzt den Abspielkopf auf den Anfang des getroffenen
+Bildes, Teilen erfolgt dort. Einzige Ausnahme ist das natürliche Ende einer Quelldatei, das selten auf
+einer Bildgrenze liegt: Ein Clip lässt sich trotzdem bis zum letzten Stück seiner Quelle verlängern,
+und Duplikate beginnen dann auf der nächsten Bildgrenze.
+
+**Meldungen** (z. B. „Dort ist kein Platz“, „1 Clip kopiert“) erscheinen jetzt oben unter der
+Kopfzeile, damit Werkzeuge und Timeline im Daumenbereich frei bleiben.
+
+### 2.2 Multitrack-Timeline (seit 0.3.0)
 
 | Bereich | Stand |
 |---|---|
 | **Spuren** | Standard: **V4, V3, V2, V1** (oben) und **A1, A2, A3, A4** (unten). Weitere Spuren über „+ Spur“ (Videospuren kommen oben hinzu, Audiospuren unten; IDs werden nie doppelt vergeben). Spuren lassen sich löschen; je Typ bleibt mindestens eine erhalten. |
 | **Technische Unabhängigkeit** | Jede Spur ist ein eigenes Objekt im Projekt mit eigener Clipliste und eigenen Zuständen: sichtbar (Video), stumm, solo, Lautstärke (Audio), gesperrt. Alle Zustände werden gespeichert, sind rückgängig machbar und wirken auf Bearbeitung und Wiedergabe. |
 | **Überlagerung** | Clips auf verschiedenen Videospuren dürfen sich zeitlich überlappen; die oberste sichtbare Spur liegt im Bild vorne. Der Viewer zeigt die Anzahl der Ebenen („2 Ebenen“). Innerhalb einer Spur verhindert eine Kollisionsprüfung Überlappungen. |
-| **Clips verschieben** | Langes Drücken auf einen Clip und Ziehen: zeitlich und auf jede andere Spur gleichen Typs. Ein Vorschau-Rahmen zeigt in Grün eine gültige und in Rot eine ungültige Position. Der Clip rastet an Clipkanten, am Playhead und an 00:00 ein. Am Rand scrollt die Timeline automatisch mit. Verknüpfter Originalton wandert zeitlich mit und weicht auf die nächste freie Audiospur aus, wenn seine Spur belegt ist (wie in Resolve). Gesperrte Spuren lehnen Änderungen ab. |
+| **Clips verschieben** | Siehe 2.1: zeitlich und auf jede andere Spur gleichen Typs, einzeln oder als Gruppe. Verknüpfter Originalton weicht auf die nächste freie Audiospur aus, wenn seine Spur belegt ist (wie in Resolve). Gesperrte Spuren lehnen Änderungen ab. |
 | **Mehrspur-Audio** | **Jede Audiospur hat einen eigenen Media3-Player** und spielt ihre Clips als durchgehende Sequenz: Lücken werden mit Stille gefüllt, Clips auf Quell-In/Out beschnitten. Alle Spuren laufen gleichzeitig, Android mischt sie. Sie folgen der Timeline-Uhr und werden bei mehr als 120 ms Abweichung nachgeführt. Stumm, Solo und Lautstärke wirken sofort pro Spur. Beim Originalton von Videos ist die Bilddekodierung abgeschaltet. |
 | **Horizontal scrollen** | Wischen, mit Schwung (Spline-Ausrollen wie bei Android-Listen). Der Playhead wird bei Wiedergabe und Sprüngen sichtbar gehalten, außer während der Nutzer die Timeline berührt. |
 | **Vertikal scrollen** | Wischen in der Spurfläche oder auf den Spurköpfen; die Spurköpfe laufen exakt mit. |
@@ -35,7 +69,7 @@
 | **Audio-Clips mit Wellenform** | **Echte Wellenformen:** Die Tonspur wird dekodiert (MediaCodec, WAV direkt gelesen), 50 Spitzenwerte pro Sekunde, gecacht und logarithmisch (dB) dargestellt. Bis zur Berechnung erscheint ein deutlich blasser Platzhalter mit dem Hinweis „Wellenform wird berechnet …“. |
 | **Viewer** | Zeigt beim Scrubben und Abspielen das Filmstreifen-Bild der obersten Ebene an der aktuellen Quellzeit, bis die Video-Engine echte Bilder liefert. |
 
-### 2.2 Medienmanagement (seit 0.2.0)
+### 2.3 Medienmanagement (seit 0.2.0)
 
 | Bereich | Stand |
 |---|---|
@@ -50,7 +84,7 @@
 | **Dateiinformationen** | Detailbereich im Player: Datei, Video/Bild, Audio, Status und Verwendung in der Timeline. Im Hochformat unter dem Bild, im Querformat als Seitenleiste. |
 | **Zur Timeline** | Aus dem Pool (einzeln oder Mehrfachauswahl, in Import-Reihenfolge) oder direkt aus dem Player. Video → V1 und Originalton verknüpft auf A1; Audio → A2; Bilder → V1 mit 5 s. Der Editor übernimmt die Änderung sofort und kann sie rückgängig machen. |
 
-### 2.3 Grundgerüst (seit 0.1.0)
+### 2.4 Grundgerüst (seit 0.1.0)
 
 | Bereich | Stand |
 |---|---|
@@ -58,7 +92,7 @@
 | **Neues Projekt** | Seitenverhältnis (16:9, 9:16, 1:1, 4:5, 21:9), Auflösung (720p bis 4K), Bildrate (23,976 bis 60 fps) |
 | **Projekte öffnen** | Suche, Sortierung, Löschen |
 | **Schnittoberfläche** | Layout im Stil von Resolve, Hoch- und Querformat. Werkzeug **„Medien“** öffnet den Medienpool. |
-| **Bearbeitung** | Auswahl, Teilen am Playhead, Löschen, Undo/Redo (100 Schritte) |
+| **Bearbeitung** | Siehe 2.1 |
 | **Projekteinstellungen** | Video- und Audioformat, Infos, Löschen |
 | **Speicherung** | Jede Änderung sofort und atomar als JSON (`files/projects/*.vep.json`). Ältere Projektdateien bleiben lesbar. |
 
@@ -99,13 +133,20 @@ app                     Einstieg, Navigation, manuelle DI (AppContainer), Gerät
 ### 3.2 Datenfluss
 
 ```
-UI (Compose) ──Aktion──▶ ViewModel ──TimelineOps──▶ neuer Project-Stand (revision + 1)
+UI (Compose) ──Aktion──▶ ViewModel ──ClipEdits/TimelineOps──▶ neuer Project-Stand (revision + 1)
      ▲                       │
      │ StateFlow             ├──▶ Engine.load(project)
      └───────────────────────┴──▶ Repository.saveProject(...) ──▶ observeProject() aller Bildschirme
 ```
 
 - Das Modell ist unveränderlich. Undo/Redo ist ein Stapel von Timeline-Ständen.
+- **Schnittoperationen** (`ClipEdits`) sind reine Funktionen `Timeline → Timeline?`: `moveClips`,
+  `nudge`, `trim`, `trimToPosition`, `rippleDelete`, `delete`, `copy`/`paste`, `duplicate`,
+  `link`/`unlink`. `null` bedeutet „nicht möglich“; die Oberfläche nutzt dieselben Funktionen für die
+  Live-Vorschau während eines Zugs oder Trims, das ViewModel für die endgültige Änderung. So kann
+  die Vorschau nie etwas anderes zeigen als das, was gespeichert wird.
+- Auswahl, Modi (Mehrfach, Magnet, Verknüpft) und Zwischenablage liegen im `EditorViewModel`
+  (`EditorUiState.selectedClipIds` usw.), nicht im Projekt.
 - **Projekt-Revision (neu):** Jede Speicherung erhöht `Project.revision`. Medienpool, Player und
   Editor arbeiten auf demselben Projekt. Der Editor übernimmt nur Stände mit **höherer** Revision.
   Eigene, verzögert zurückkommende Speicherungen überschreiben so nie eine neuere Bearbeitung,
@@ -137,6 +178,10 @@ UI (Compose) ──Aktion──▶ ViewModel ──TimelineOps──▶ neuer Pr
   asynchron geladen und erscheinen, sobald sie fertig sind.
 - `TrackLayout`: unterschiedliche Höhen für Video- (56 dp) und Audiospuren (44 dp), im Querformat
   kompakter.
+- **Schnittgesten:** Berührt der Finger den Griff eines ausgewählten Clips (±20 dp um die Kante),
+  wird jede Bewegung zum Trim – ohne langes Drücken. Sonst gilt: Tippen wählt, Wischen scrollt,
+  langes Drücken zieht. Während eines Zugs/Trims zeichnet die Spurfläche die Vorschau-Timeline.
+- **Schnittleiste** (`TimelineEditBar`) über dem Lineal: Mehrfach, Magnet, Verknüpft, Auswahlanzahl.
 
 ### 3.5 Stabilität und Speichermanagement
 
@@ -174,8 +219,8 @@ UI (Compose) ──Aktion──▶ ViewModel ──TimelineOps──▶ neuer Pr
 
 | Ebene | Inhalt |
 |---|---|
-| **Unit-Tests (JVM)** | Timeline-Operationen, **Multitrack** (Standardspuren, Spuren hinzufügen/löschen, eindeutige IDs, Überlagerung auf verschiedenen Spuren, Kollision auf derselben Spur, Typ- und Sperrprüfung, verknüpfter Ton weicht aus, stumm/solo), Timecode, Formaterkennung, Medienbeschreibungen, alte Projektdateien, Repository |
-| **Screenshots (Paparazzi)** | 22 Bildschirmzustände, darunter Multitrack-Editor hoch/quer mit Filmstreifen, Wellenformen und Überlagerung sowie Platzhalter-Zustand |
+| **Unit-Tests (JVM)** | **Schnittfunktionen** (`ClipEditsTest`, 24 Tests: Gruppenverschiebung, Spurwechsel mit Ausweichen, Kollision, Nudge, Trim an Bildgrenzen, Quell- und Nachbargrenzen, Quellende, Mindestlänge, Standbilder, Trim zum Abspielkopf, Teilen mit Quellkontinuität, Ripple-Löschen, Kopieren/Einfügen mit Verknüpfung und Ausweichen, Duplizieren, Verknüpfen, Sperren), Timeline-Operationen, **Multitrack** (Standardspuren, Spuren hinzufügen/löschen, eindeutige IDs, Überlagerung auf verschiedenen Spuren, Kollision auf derselben Spur, Typ- und Sperrprüfung, verknüpfter Ton weicht aus, stumm/solo), Timecode, Formaterkennung, Medienbeschreibungen, alte Projektdateien, Repository |
+| **Screenshots (Paparazzi)** | 23 Bildschirmzustände, darunter Mehrfachauswahl mit Trim-Griffen, darunter Multitrack-Editor hoch/quer mit Filmstreifen, Wellenformen und Überlagerung sowie Platzhalter-Zustand |
 | **Gerätetests (Emulator, Android 10)** | Mit echten, per ffmpeg erzeugten Dateien in allen 7 Formaten (`app/src/androidTest/assets/media`). Siehe unten. |
 
 **Gerätetests im Detail**
@@ -246,18 +291,20 @@ Store-Veröffentlichung ist er durch einen geheimen Schlüssel zu ersetzen.
   Abweichung kann ein kurzer Ruckler hörbar sein. Ein sample-genauer Mixer folgt mit der Audio-Engine.
 - Kein Audiofokus während der Timeline-Wiedergabe, damit sich die Spurplayer nicht gegenseitig
   pausieren.
-- Clips lassen sich noch nicht trimmen (Länge ändern). Hinzufügen aus dem Medienpool hängt hinten an V1 an.
+- Hinzufügen aus dem Medienpool hängt hinten an V1 an (noch kein Drag & Drop an eine Position).
+- Ripple wirkt beim Löschen; Ripple-Trimmen, Rollen, Slip und Slide fehlen noch. Einfügen
+  überschreibt nie, sondern weicht auf freie Spuren aus.
+- Der Viewer folgt Trims und Zügen erst nach dem Loslassen.
 - Persistente URI-Berechtigungen sind von Android begrenzt (128 bzw. 512 je App). Beim Entfernen
   eines Mediums wird die Berechtigung noch nicht zurückgegeben.
-- Keine Wellenformen für Audio und keine Filmstreifen in Clips.
 - Kein Export. Texte stehen noch direkt im Code, nicht in `strings.xml`.
 
 ## 7. Nächste Schritte (Vorschlag)
 
 1. **Video-Engine:** Media3 Composition / OpenGL-Compositing aller Videospuren für den Viewer
    (echtes Bild, Überlagerung mit Deckkraft und Bild-in-Bild).
-2. **Timeline-Bearbeitung:** Trimmen an den Clipkanten, Ripple, Mehrfachauswahl, Drag & Drop aus
-   dem Medienpool an eine Position, Spuren umbenennen und umsortieren.
+2. **Erweiterter Schnitt:** Ripple-/Roll-Trim, Slip und Slide, Einfügen/Überschreiben-Modus,
+   Drag & Drop aus dem Medienpool an eine Position, Marker, Spuren umbenennen und umsortieren.
 3. **Audio-Engine:** sample-genauer Mixer (Oboe/AAudio) statt Player je Spur, Pegelanzeige je
    Spur, Lautstärke-Hüllkurven pro Clip.
 4. **Medienpool:** Ordner/Bins, Sortierung, Suche, Proxy-Erzeugung für 4K, URI-Berechtigungen
@@ -269,14 +316,15 @@ Store-Veröffentlichung ist er durch einen geheimen Schlüssel zu ersetzen.
 ```
 .github/workflows/android.yml       CI: Tests, APKs, Screenshots, Emulator-Gerätetests, Release
 app/src/androidTest/                Gerätetests + Testmedien (MP4, MOV, WAV, MP3, AAC, JPG, PNG)
-core/model/                         Projekt, Timeline, MediaAsset, MediaFileFormat, MediaInfo (+ Tests)
+core/model/                         Projekt, Timeline, TimelineOps, ClipEdits (Schnitt), MediaAsset, MediaInfo (+ Tests)
 core/data/                          ProjectRepository, FileProjectRepository (+ Tests)
 core/designsystem/                  Theme, Komponenten, AsyncFileImage/ImageMemoryCache
 engine/api/                         Schnittstellen: MediaServices, MediaProbe, ThumbnailProvider, PreviewPlayer …
 engine/android/                     AndroidMediaProbe, AndroidThumbnailProvider, AndroidWaveformProvider, Media3PreviewPlayer,
                                     MultiTrackAudioEngine, TimelinePlaybackEngine, PreviewEditorEngine
 feature/media/                      MediaPoolScreen, MediaPlayerScreen (+ ViewModels)
-feature/editor/                     EditorScreen, TimelinePane (Lineal, Spurköpfe, Spurfläche, Gesten), timeline/TimelineState
+feature/editor/                     EditorScreen, TimelinePane (Lineal, Spurköpfe, Spurfläche, Gesten, Trim-Griffe),
+                                    TimelineEditBar, timeline/TimelineState
 feature/projects/ … feature/settings/ Übrige Bildschirme
 tools/screenshots/                  Paparazzi-Screenshot-Tests
 keystore/preview.jks                Öffentlicher Vorschau-Signaturschlüssel
