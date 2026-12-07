@@ -600,7 +600,7 @@ private fun SmallIconToggle(
 
 // region Spurfläche
 
-private enum class Decision { Tap, Pan, Zoom, Cancel }
+private enum class Decision { Tap, Pan, Zoom, Cancel, LongPress }
 
 private const val LOG_TAG = "Timeline"
 
@@ -706,10 +706,11 @@ private fun TrackArea(
                     val tracker = VelocityTracker()
                     tracker.addPosition(down.uptimeMillis, down.position)
                     try {
-                        val decision = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
-                            classify(down, viewConfiguration.touchSlop, tracker)
-                        }
-                        Log.d(LOG_TAG, "Geste: ${decision ?: "LongPress"} bei ${down.position}")
+                        val longPressMs = viewConfiguration.longPressTimeoutMillis
+                        val decision = withTimeoutOrNull(longPressMs) {
+                            classify(down, viewConfiguration.touchSlop, longPressMs, tracker)
+                        } ?: Decision.LongPress
+                        Log.d(LOG_TAG, "Geste: $decision bei ${down.position}")
                         when (decision) {
                             Decision.Tap -> currentActions.onSelectClip(hitClip(down.position)?.second?.id)
                             Decision.Cancel -> Unit
@@ -719,7 +720,7 @@ private fun TrackArea(
                                 val velocity = tracker.calculateVelocity()
                                 viewport.fling(scope, -velocity.x, -velocity.y, decay)
                             }
-                            null -> {
+                            Decision.LongPress -> {
                                 val hit = hitClip(down.position)
                                 if (hit != null && !hit.first.isLocked) {
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -802,10 +803,11 @@ private fun TrackArea(
     }
 }
 
-/** Unterscheidet Tippen, Wischen und Zoomen; null (Zeitüberschreitung außerhalb) = langes Drücken. */
+/** Unterscheidet Tippen, Wischen, Zoomen und langes Drücken. */
 private suspend fun AwaitPointerEventScope.classify(
     down: PointerInputChange,
     touchSlop: Float,
+    longPressMs: Long,
     tracker: VelocityTracker,
 ): Decision {
     while (true) {
@@ -814,9 +816,10 @@ private suspend fun AwaitPointerEventScope.classify(
         val change = event.changes.firstOrNull { it.id == down.id } ?: return Decision.Cancel
         if (!change.pressed) return Decision.Tap
         tracker.addPosition(change.uptimeMillis, change.position)
-        if ((change.position - down.position).getDistance() > touchSlop) {
-            return Decision.Pan
-        }
+        val moved = (change.position - down.position).getDistance() > touchSlop
+        // Auch über die Ereigniszeit erkennen – robust, falls der Zeitgeber verspätet feuert.
+        if (!moved && change.uptimeMillis - down.uptimeMillis >= longPressMs) return Decision.LongPress
+        if (moved) return Decision.Pan
     }
 }
 
