@@ -127,7 +127,20 @@ class Media3PreviewPlayer(context: Context) : PreviewPlayer {
         val newSurface = target?.handle as? Surface
         surface = newSurface
         val exo = player ?: return
-        if (newSurface == null) exo.clearVideoSurface() else exo.setVideoSurface(newSurface)
+        if (newSurface == null) {
+            exo.clearVideoSurface()
+            return
+        }
+        exo.setVideoSurface(newSurface)
+        // Eine neue Fläche (z. B. Wechsel ins Vollbild) ist leer, bis ein Bild dekodiert wird.
+        // Im Pause- oder Endzustand das aktuelle Bild erneut ausgeben.
+        when {
+            exo.playbackState == Player.STATE_ENDED && exo.duration > 0 -> {
+                exo.pause()
+                exo.seekTo((exo.duration - REFRESH_BEFORE_END_MS).coerceAtLeast(0))
+            }
+            !exo.isPlaying && exo.playbackState == Player.STATE_READY -> exo.seekTo(exo.currentPosition)
+        }
     }
 
     override fun detachRenderTarget(target: RenderTarget) {
@@ -238,5 +251,6 @@ class Media3PreviewPlayer(context: Context) : PreviewPlayer {
         const val BUFFER_FOR_PLAYBACK_MS = 500
         const val BUFFER_AFTER_REBUFFER_MS = 1_000
         const val POSITION_INTERVAL_MS = 50L
+        const val REFRESH_BEFORE_END_MS = 100L
     }
 }

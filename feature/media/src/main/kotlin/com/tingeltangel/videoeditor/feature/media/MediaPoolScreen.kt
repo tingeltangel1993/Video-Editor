@@ -155,7 +155,7 @@ fun MediaPoolScreen(
             title = { Text(if (ids.size == 1) "Medium entfernen?" else "${ids.size} Medien entfernen?") },
             text = {
                 Text(
-                    "$clips Clip${if (clips == 1) "" else "s"} in der Timeline verwenden ${if (ids.size == 1) "dieses Medium" else "diese Medien"} und werden ebenfalls entfernt. Die Originaldateien bleiben erhalten.",
+                    "${if (ids.size == 1) "Das Medium wird" else "Die Medien werden"} ${clips}× in der Timeline verwendet. Diese Clips werden ebenfalls entfernt. Die Originaldateien bleiben erhalten.",
                     color = VeColors.TextSecondary,
                 )
             },

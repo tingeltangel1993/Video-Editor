@@ -70,7 +70,7 @@ class MediaFormatTest {
         var timeline = TimelineOps.appendAsset(Timeline.default(), asset, { "id${id++}" })
         timeline = TimelineOps.appendAsset(timeline, asset, { "id${id++}" })
         timeline = TimelineOps.updateTrack(timeline, "V1") { it.copy(isLocked = true) }
-        assertEquals(4, TimelineOps.usageCount(timeline, "a"))
+        assertEquals("Bild + Originalton zählen als eine Verwendung", 2, TimelineOps.usageCount(timeline, "a"))
 
         val result = TimelineOps.removeAsset(timeline, "a")
         assertEquals(0, TimelineOps.usageCount(result, "a"))

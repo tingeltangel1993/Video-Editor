@@ -89,7 +89,8 @@ class MediaWorkflowUiTest {
             assertNotEquals("Abspielposition läuft", "0:00.0", running)
             TestMedia.screenshot("02_player_video")
 
-            // Vollbild
+            // Vollbild (Testvideo ist kurz: vorher an den Anfang springen, damit es läuft)
+            compose.onNodeWithContentDescription("5 Sekunden zurück").performClick()
             compose.onNodeWithContentDescription("Vollbild").performClick()
             compose.waitFor(hasTestTag("player_fullscreen"))
             Thread.sleep(1_000)
