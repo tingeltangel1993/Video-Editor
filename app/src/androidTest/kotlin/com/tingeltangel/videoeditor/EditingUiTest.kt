@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.tingeltangel.videoeditor.core.model.Clip
@@ -101,7 +102,11 @@ class EditingUiTest {
             val density = compose.density.density
             val tracks = compose.bounds("timeline_tracks")
             fun x(seconds: Double) = ((16 + 60 * seconds) * density).toFloat()
-            fun lane(trackId: String) = compose.bounds("track_header_$trackId").center.y - tracks.top
+            // Unbeschnittene Lage des Spurkopfs (läuft beim vertikalen Scrollen mit).
+            fun lane(trackId: String): Float {
+                val header = compose.onNodeWithTag("track_header_$trackId", useUnmergedTree = true).fetchSemanticsNode()
+                return header.positionInRoot.y + header.size.height / 2f - tracks.top
+            }
             val node = compose.onNodeWithTag("timeline_tracks")
 
             fun longPressDrag(fromX: Float, y: Float, toX: Float) = node.performTouchInput {
@@ -176,7 +181,11 @@ class EditingUiTest {
             compose.onNodeWithContentDescription("Wiederholen").performClick()
             waitStored("wiederholt") { it.track("V1")!!.clips.size == 1 }
 
-            // 8) Mehrfachauswahl: Strand (Bild+Ton) + Atmo, dann duplizieren
+            // 8) Mehrfachauswahl: Strand (Bild+Ton) + Atmo, dann duplizieren.
+            //    Vorher nach unten scrollen, damit A3 im Hochformat sichtbar ist.
+            node.performTouchInput { swipeUp(startY = height * 0.9f, endY = height * 0.1f, durationMillis = 300) }
+            Thread.sleep(800)
+            assertTrue("A3 sichtbar", lane("A3") + 10 * density < tracks.height)
             compose.onNodeWithContentDescription("Mehrfachauswahl").performClick()
             node.performTouchInput { click(Offset(x(0.5), lane("V1"))) }
             node.performTouchInput { click(Offset(x(2.0), lane("A3"))) }
