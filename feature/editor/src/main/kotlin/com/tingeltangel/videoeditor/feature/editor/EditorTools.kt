@@ -1,6 +1,8 @@
 package com.tingeltangel.videoeditor.feature.editor
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.FirstPage
+import androidx.compose.material.icons.automirrored.rounded.LastPage
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Animation
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -13,10 +15,8 @@ import androidx.compose.material.icons.rounded.Crop
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DeleteSweep
-import androidx.compose.material.icons.rounded.FirstPage
 import androidx.compose.material.icons.rounded.KeyboardDoubleArrowLeft
 import androidx.compose.material.icons.rounded.KeyboardDoubleArrowRight
-import androidx.compose.material.icons.rounded.LastPage
 import androidx.compose.material.icons.rounded.LibraryAdd
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Equalizer
@@ -61,8 +61,8 @@ enum class EditorTool(
     SPLIT("Teilen", Icons.Rounded.ContentCut, ToolCategory.EDIT, true),
     DELETE("Löschen", Icons.Rounded.Delete, ToolCategory.EDIT, true),
     RIPPLE_DELETE("Ripple-Löschen", Icons.Rounded.DeleteSweep, ToolCategory.EDIT, true),
-    TRIM_START("Anfang hier", Icons.Rounded.FirstPage, ToolCategory.EDIT, true),
-    TRIM_END("Ende hier", Icons.Rounded.LastPage, ToolCategory.EDIT, true),
+    TRIM_START("Anfang hier", Icons.AutoMirrored.Rounded.FirstPage, ToolCategory.EDIT, true),
+    TRIM_END("Ende hier", Icons.AutoMirrored.Rounded.LastPage, ToolCategory.EDIT, true),
     COPY("Kopieren", Icons.Rounded.ContentCopy, ToolCategory.EDIT, true),
     PASTE("Einfügen", Icons.Rounded.ContentPaste, ToolCategory.EDIT, true),
     DUPLICATE("Duplizieren", Icons.Rounded.LibraryAdd, ToolCategory.EDIT, true),
