@@ -29,6 +29,8 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
+import android.util.Log
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import org.junit.Test
 import org.junit.runner.RunWith
 import kotlin.math.abs
@@ -157,10 +159,17 @@ class TimelineUiTest {
             }
 
             // Wiedergabe der Mehrspur-Timeline starten
+            // Während der Wiedergabe ändert sich der Timecode jedes Bild – Compose wird erst
+            // am Ende „idle“. Daher prüfen wir den Fortschritt des Timecodes statt des Icons.
+            val timecodeBefore = compose.text("playback_timecode")
             compose.onNodeWithContentDescription("Wiedergabe").performClick()
-            compose.waitFor(hasContentDescription("Pause"))
-            Thread.sleep(1_000)
-            compose.onNodeWithContentDescription("Pause").performClick()
+            Thread.sleep(1_500)
+            val timecodeAfter = compose.text("playback_timecode")
+            Log.i("DeviceTest", "Wiedergabe: $timecodeBefore → $timecodeAfter")
+            assertTrue("Wiedergabe läuft ($timecodeBefore → $timecodeAfter)", timecodeAfter > timecodeBefore)
+            compose.onAllNodesWithContentDescription("Pause").fetchSemanticsNodes()
+                .takeIf { it.isNotEmpty() }
+                ?.let { compose.onNodeWithContentDescription("Pause").performClick() }
 
             // Querformat
             scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }

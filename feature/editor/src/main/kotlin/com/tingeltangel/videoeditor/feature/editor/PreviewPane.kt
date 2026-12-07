@@ -258,6 +258,7 @@ fun TransportBar(
                 style = VeTextStyles.Timecode,
                 color = VeColors.TextPrimary,
                 maxLines = 1,
+                modifier = Modifier.testTag("playback_timecode"),
             )
             Text(
                 "/ " + Timecode.format(playback.durationUs, frameRate),
