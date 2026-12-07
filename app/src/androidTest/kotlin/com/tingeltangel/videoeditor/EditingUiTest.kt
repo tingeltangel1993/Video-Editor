@@ -102,10 +102,18 @@ class EditingUiTest {
             val density = compose.density.density
             val tracks = compose.bounds("timeline_tracks")
             fun x(seconds: Double) = ((16 + 60 * seconds) * density).toFloat()
-            // Unbeschnittene Lage des Spurkopfs (läuft beim vertikalen Scrollen mit).
+            // Mitte der Spur relativ zur Spurfläche. Voll sichtbare Spuren: sichtbare Grenzen; teilweise
+            // verdeckte: unbeschnittene Lage (läuft beim vertikalen Scrollen mit).
             fun lane(trackId: String): Float {
                 val header = compose.onNodeWithTag("track_header_$trackId", useUnmergedTree = true).fetchSemanticsNode()
-                return header.positionInRoot.y + header.size.height / 2f - tracks.top
+                val visible = header.boundsInRoot
+                val y = if (abs(visible.height - header.size.height) < 1f) {
+                    visible.center.y
+                } else {
+                    header.positionInRoot.y + header.size.height / 2f
+                }
+                Log.i("DeviceTest", "Spur $trackId: y=${y - tracks.top} (sichtbar $visible, Position ${header.positionInRoot}, Größe ${header.size}, Fläche $tracks)")
+                return y - tracks.top
             }
             val node = compose.onNodeWithTag("timeline_tracks")
 
