@@ -140,10 +140,10 @@ class TimelineUiTest {
             Thread.sleep(800)
 
             // Vertikal scrollen: Spurköpfe wandern mit
-            val a4Before = compose.bounds("track_header_A4").top
+            val a4Before = compose.position("track_header_A4").y
             node.performTouchInput { swipeUp(startY = height * 0.85f, endY = height * 0.1f, durationMillis = 300) }
             Thread.sleep(800)
-            val a4After = compose.bounds("track_header_A4").top
+            val a4After = compose.position("track_header_A4").y
             assertTrue("Vertikal gescrollt ($a4Before → $a4After)", a4After < a4Before - 10)
             TestMedia.screenshot("10_timeline_gescrollt_gezoomt")
 
@@ -175,6 +175,10 @@ class TimelineUiTest {
 
     private fun ComposeTestRule.bounds(tag: String) =
         onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+
+    /** Unbeschnittene Position (auch für Spuren außerhalb des sichtbaren Bereichs). */
+    private fun ComposeTestRule.position(tag: String) =
+        onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().positionInRoot
 
     private fun ComposeTestRule.text(tag: String): String =
         onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode()

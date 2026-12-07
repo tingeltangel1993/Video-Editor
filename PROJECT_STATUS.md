@@ -1,6 +1,6 @@
 # Video Editor – Projektstatus
 
-**Version:** 0.2.0 (Medienmanagement)
+**Version:** 0.3.0 (Multitrack-Timeline)
 **Stand:** 07.12.2026
 **Plattform:** Android 8.0+ (minSdk 26, targetSdk 35) · Kotlin 2.1 · Jetpack Compose (Material 3) · Media3 1.6
 
@@ -11,11 +11,31 @@
 | Version | Inhalt |
 |---|---|
 | 0.1.0 | Grundgerüst: modulare Architektur, Dark-Mode-Oberfläche, Projekte, Schnittoberfläche (Hoch/Quer), Timeline, Werkzeugleiste, Einstellungen |
-| **0.2.0** | **Medienmanagement:** Import über den Dateimanager, Medienpool mit Vorschaubildern und Dateiinformationen, Player mit Ton und Vollbild, Medien zur Timeline hinzufügen, Gerätetests auf dem Emulator |
+| 0.2.0 | Medienmanagement: Import über den Dateimanager, Medienpool mit Vorschaubildern und Dateiinformationen, Player mit Ton und Vollbild, Medien zur Timeline hinzufügen, Gerätetests auf dem Emulator |
+| **0.3.0** | **Multitrack-Timeline:** 4 Video- und 4 Audiospuren, beliebig erweiterbar; Clips überlagern sich auf verschiedenen Spuren; echte gleichzeitige Mehrspur-Audiowiedergabe; Touch-Timeline mit Scrollen, Zoom, Lineal, Playhead, Filmstreifen und Wellenformen |
 
 ## 2. Was funktioniert
 
-### 2.1 Medienmanagement (neu in 0.2.0)
+### 2.1 Multitrack-Timeline (neu in 0.3.0)
+
+| Bereich | Stand |
+|---|---|
+| **Spuren** | Standard: **V4, V3, V2, V1** (oben) und **A1, A2, A3, A4** (unten). Weitere Spuren über „+ Spur“ (Videospuren kommen oben hinzu, Audiospuren unten; IDs werden nie doppelt vergeben). Spuren lassen sich löschen; je Typ bleibt mindestens eine erhalten. |
+| **Technische Unabhängigkeit** | Jede Spur ist ein eigenes Objekt im Projekt mit eigener Clipliste und eigenen Zuständen: sichtbar (Video), stumm, solo, Lautstärke (Audio), gesperrt. Alle Zustände werden gespeichert, sind rückgängig machbar und wirken auf Bearbeitung und Wiedergabe. |
+| **Überlagerung** | Clips auf verschiedenen Videospuren dürfen sich zeitlich überlappen; die oberste sichtbare Spur liegt im Bild vorne. Der Viewer zeigt die Anzahl der Ebenen („2 Ebenen“). Innerhalb einer Spur verhindert eine Kollisionsprüfung Überlappungen. |
+| **Clips verschieben** | Langes Drücken auf einen Clip und Ziehen: zeitlich und auf jede andere Spur gleichen Typs. Ein Vorschau-Rahmen zeigt in Grün eine gültige und in Rot eine ungültige Position. Der Clip rastet an Clipkanten, am Playhead und an 00:00 ein. Am Rand scrollt die Timeline automatisch mit. Verknüpfter Originalton wandert zeitlich mit und weicht auf die nächste freie Audiospur aus, wenn seine Spur belegt ist (wie in Resolve). Gesperrte Spuren lehnen Änderungen ab. |
+| **Mehrspur-Audio** | **Jede Audiospur hat einen eigenen Media3-Player** und spielt ihre Clips als durchgehende Sequenz: Lücken werden mit Stille gefüllt, Clips auf Quell-In/Out beschnitten. Alle Spuren laufen gleichzeitig, Android mischt sie. Sie folgen der Timeline-Uhr und werden bei mehr als 120 ms Abweichung nachgeführt. Stumm, Solo und Lautstärke wirken sofort pro Spur. Beim Originalton von Videos ist die Bilddekodierung abgeschaltet. |
+| **Horizontal scrollen** | Wischen, mit Schwung (Spline-Ausrollen wie bei Android-Listen). Der Playhead wird bei Wiedergabe und Sprüngen sichtbar gehalten, außer während der Nutzer die Timeline berührt. |
+| **Vertikal scrollen** | Wischen in der Spurfläche oder auf den Spurköpfen; die Spurköpfe laufen exakt mit. |
+| **Zoom** | Zwei-Finger-Geste um den Fingermittelpunkt, von Übersicht bis Einzelbild. Schaltfläche „Einpassen“ zeigt die ganze Timeline. Zoomstufe in Prozent. |
+| **Zeitlineal** | Marken passen sich dem Zoom an (bis zu Einzelbildern mit Bildnummer). Tippen springt, Ziehen scrubbt. Feine Rasterlinien laufen durch alle Spuren. |
+| **Abspielkopf** | Roter Kopf im Lineal, Linie über alle Spuren. |
+| **Visuelle Unterscheidung** | Video- und Audiospuren mit eigenen Hintergrund- und Kopffarben, Farbleiste und Symbol je Spur, kräftige Trennlinie zwischen Bild und Ton, abwechselnde Bahnen. Gesperrte Spuren sind schraffiert, ausgeblendete oder stumme abgedunkelt. |
+| **Clips mit Vorschaubildern** | Filmstreifen: 12 über das Medium verteilte Einzelbilder pro Video, als ein Sprite gecacht. Jede Kachel zeigt das Bild zu ihrer Quellzeit, also passend zu Zoom und Beschnitt. Bilder als Kacheln. |
+| **Audio-Clips mit Wellenform** | **Echte Wellenformen:** Die Tonspur wird dekodiert (MediaCodec, WAV direkt gelesen), 50 Spitzenwerte pro Sekunde, gecacht und logarithmisch (dB) dargestellt. Bis zur Berechnung erscheint ein deutlich blasser Platzhalter mit dem Hinweis „Wellenform wird berechnet …“. |
+| **Viewer** | Zeigt beim Scrubben und Abspielen das Filmstreifen-Bild der obersten Ebene an der aktuellen Quellzeit, bis die Video-Engine echte Bilder liefert. |
+
+### 2.2 Medienmanagement (seit 0.2.0)
 
 | Bereich | Stand |
 |---|---|
@@ -30,7 +50,7 @@
 | **Dateiinformationen** | Detailbereich im Player: Datei, Video/Bild, Audio, Status und Verwendung in der Timeline. Im Hochformat unter dem Bild, im Querformat als Seitenleiste. |
 | **Zur Timeline** | Aus dem Pool (einzeln oder Mehrfachauswahl, in Import-Reihenfolge) oder direkt aus dem Player. Video → V1 und Originalton verknüpft auf A1; Audio → A2; Bilder → V1 mit 5 s. Der Editor übernimmt die Änderung sofort und kann sie rückgängig machen. |
 
-### 2.2 Grundgerüst (seit 0.1.0)
+### 2.3 Grundgerüst (seit 0.1.0)
 
 | Bereich | Stand |
 |---|---|
@@ -38,7 +58,7 @@
 | **Neues Projekt** | Seitenverhältnis (16:9, 9:16, 1:1, 4:5, 21:9), Auflösung (720p bis 4K), Bildrate (23,976 bis 60 fps) |
 | **Projekte öffnen** | Suche, Sortierung, Löschen |
 | **Schnittoberfläche** | Layout im Stil von Resolve, Hoch- und Querformat. Werkzeug **„Medien“** öffnet den Medienpool. |
-| **Timeline** | 4 Spuren, Lineal bis auf Einzelbilder, Scrubben, Pinch-Zoom, Auswahl, Teilen, Löschen, Undo/Redo, Spur stumm/aus/gesperrt |
+| **Bearbeitung** | Auswahl, Teilen am Playhead, Löschen, Undo/Redo (100 Schritte) |
 | **Projekteinstellungen** | Video- und Audioformat, Infos, Löschen |
 | **Speicherung** | Jede Änderung sofort und atomar als JSON (`files/projects/*.vep.json`). Ältere Projektdateien bleiben lesbar. |
 
@@ -101,10 +121,24 @@ UI (Compose) ──Aktion──▶ ViewModel ──TimelineOps──▶ neuer Pr
 | `ThumbnailProvider` | Vorschaubild als Pfad zu einer gecachten JPEG-Datei | `AndroidThumbnailProvider` |
 | `PreviewPlayer` | Wiedergabe eines Mediums: Status, Position, Dauer, Puffer, Videogröße, Spuren, Ton aus, Fehler | `Media3PreviewPlayer` (ExoPlayer) |
 | `RenderTarget` | Plattformneutrale Bildausgabe (`handle` = `android.view.Surface`) | TextureView-Surface aus `feature/media` |
-| `PlaybackEngine` | Timeline-Wiedergabe | `SimulatedPlaybackEngine` (noch ohne Bild/Ton) |
-| `AudioEngine`, `ExportEngine` | Mischung, Export | Platzhalter |
+| `ThumbnailProvider.filmstrip` | Filmstreifen-Sprite (n Einzelbilder) | MediaMetadataRetriever, kurze Clips bildgenau |
+| `WaveformProvider` | Wellenform (Spitzenwerte) | `AndroidWaveformProvider`: MediaExtractor + MediaCodec, Festplatten- und Speicher-Cache |
+| `PlaybackEngine` | Timeline-Uhr, steuert Audio | `TimelinePlaybackEngine` |
+| `AudioEngine` | Mehrspur-Wiedergabe, Zustand je Spur (`tracks`) | `MultiTrackAudioEngine`: ein ExoPlayer je Audiospur (ConcatenatingMediaSource2 aus Stille + beschnittenen Clips) |
+| `ExportEngine` | Export | Platzhalter |
 
-### 3.4 Stabilität und Speichermanagement
+### 3.4 Timeline-Oberfläche
+
+- `TimelineViewport`: Bildlauf X/Y und Pixel pro Sekunde als Compose-State. Beim Scrollen wird
+  nur gezeichnet, nicht neu aufgebaut.
+- Ein **eigener Gesten-Erkenner** unterscheidet Tippen, Wischen (2D mit Schwung), Zwei-Finger-Zoom
+  und langes Drücken (Zeitgeber plus Ereigniszeit). So stören sich die Gesten nicht gegenseitig.
+- Zeichnen per Canvas, nur sichtbare Spuren und Kacheln. Filmstreifen und Wellenformen werden
+  asynchron geladen und erscheinen, sobald sie fertig sind.
+- `TrackLayout`: unterschiedliche Höhen für Video- (56 dp) und Audiospuren (44 dp), im Querformat
+  kompakter.
+
+### 3.5 Stabilität und Speichermanagement
 
 - **Player-Lebenszyklus:** Ein Player pro Player-Bildschirm, im ViewModel gehalten. Er übersteht so
   Drehungen ohne Unterbrechung und wird in `onCleared()` vollständig freigegeben. Der ExoPlayer
@@ -126,7 +160,7 @@ UI (Compose) ──Aktion──▶ ViewModel ──TimelineOps──▶ neuer Pr
 - **Fehlerfälle:** Fehlende Datei, entzogene Berechtigung, nicht dekodierbares Format und beschädigter
   Container führen zu verständlichen Meldungen statt Abstürzen.
 
-### 3.5 Technische Eckdaten
+### 3.6 Technische Eckdaten
 
 | | |
 |---|---|
@@ -140,11 +174,24 @@ UI (Compose) ──Aktion──▶ ViewModel ──TimelineOps──▶ neuer Pr
 
 | Ebene | Inhalt |
 |---|---|
-| **Unit-Tests (JVM)** | Timeline-Operationen, Timecode, Formate, **Formaterkennung** (Endung, MIME, Vorrang, Ablehnung), **Medienbeschreibungen**, Medium entfernen, Lesbarkeit alter Projektdateien, Repository |
-| **Screenshots (Paparazzi)** | 21 Bildschirmzustände, darunter Medienpool (Raster, Auswahl im Querformat, Audio-Filter, Import läuft), Player (Video hoch/quer, Hochkant-Video, Vollbild, Audio, Bild) |
+| **Unit-Tests (JVM)** | Timeline-Operationen, **Multitrack** (Standardspuren, Spuren hinzufügen/löschen, eindeutige IDs, Überlagerung auf verschiedenen Spuren, Kollision auf derselben Spur, Typ- und Sperrprüfung, verknüpfter Ton weicht aus, stumm/solo), Timecode, Formaterkennung, Medienbeschreibungen, alte Projektdateien, Repository |
+| **Screenshots (Paparazzi)** | 22 Bildschirmzustände, darunter Multitrack-Editor hoch/quer mit Filmstreifen, Wellenformen und Überlagerung sowie Platzhalter-Zustand |
 | **Gerätetests (Emulator, Android 10)** | Mit echten, per ffmpeg erzeugten Dateien in allen 7 Formaten (`app/src/androidTest/assets/media`). Siehe unten. |
 
 **Gerätetests im Detail**
+
+- `MultitrackEngineDeviceTest.fourAudioTracksPlaySimultaneouslyAndIndependently`: WAV, MP3, AAC und
+  der Ton eines MP4 auf A1–A4 spielen **gleichzeitig**, jede Spur weniger als 250 ms von der
+  Timeline-Uhr entfernt. Stummschalten von A2 lässt die anderen Spuren unverändert. Solo auf A3
+  macht nur A3 hörbar, Lautstärke je Spur, Pause stoppt alle, Sprung und Neustart synchron.
+- `…waveformsAreComputedFromRealAudio`: Wellenformen aus WAV, MP3, AAC und MP4 mit richtiger
+  Länge und richtigem Pegel, Speicher- und Datei-Cache
+- `…filmstripsShowDifferentFramesOverTime`: 8 Einzelbilder im richtigen Format, sichtbar
+  unterschiedlich
+- `TimelineUiTest`: bedient die echte App per Touch. Geprüft werden alle 8 Spurköpfe, Clip per
+  langem Drücken von V2 nach V4 ziehen (Startzeit bleibt, Überlagerung entsteht), Playhead per
+  Lineal und Viewer „2 Ebenen“, Zwei-Finger-Zoom, horizontales und vertikales Scrollen, Spur
+  hinzufügen, Wiedergabe und Querformat. Dabei entstehen Bildschirmfotos.
 
 - `MediaEngineDeviceTest.probeReadsAllSupportedFormats`: Format, Typ, Dauer (±150 ms),
   Auflösung, Bildrate, Abtastrate, Kanäle und Codecs aller 7 Formate
@@ -189,9 +236,14 @@ Store-Veröffentlichung ist er durch einen geheimen Schlüssel zu ersetzen.
 
 ## 6. Bekannte Einschränkungen
 
-- Die **Timeline-Wiedergabe** im Editor ist weiterhin simuliert. Echtes Bild und echter Ton gibt es
-  bisher im Medien-Player (Quell-Monitor), noch nicht im Timeline-Viewer.
-- Clips lassen sich noch nicht verschieben oder trimmen. Hinzufügen hängt hinten an.
+- Der **Timeline-Viewer** zeigt Filmstreifen-Einzelbilder, noch kein flüssiges Video. Überlagerte
+  Ebenen werden noch nicht zusammengesetzt; es ist nur die oberste zu sehen. Der **Ton** der
+  Timeline ist dagegen echt.
+- Synchronisation der Audiospuren über die Timeline-Uhr: Beim Nachführen nach mehr als 120 ms
+  Abweichung kann ein kurzer Ruckler hörbar sein. Ein sample-genauer Mixer folgt mit der Audio-Engine.
+- Kein Audiofokus während der Timeline-Wiedergabe, damit sich die Spurplayer nicht gegenseitig
+  pausieren.
+- Clips lassen sich noch nicht trimmen (Länge ändern). Hinzufügen aus dem Medienpool hängt hinten an V1 an.
 - Persistente URI-Berechtigungen sind von Android begrenzt (128 bzw. 512 je App). Beim Entfernen
   eines Mediums wird die Berechtigung noch nicht zurückgegeben.
 - Keine Wellenformen für Audio und keine Filmstreifen in Clips.
@@ -199,10 +251,12 @@ Store-Veröffentlichung ist er durch einen geheimen Schlüssel zu ersetzen.
 
 ## 7. Nächste Schritte (Vorschlag)
 
-1. **Timeline-Engine mit Media3:** echte Wiedergabe der Timeline im Editor-Viewer (Composition aus
-   V1/A1/A2), Vorschaubilder auf den Clips.
-2. **Timeline-Bearbeitung:** Verschieben, Trimmen, Snapping, Ripple, Drag & Drop aus dem Medienpool.
-3. **Audio:** Wellenformen, Pegelanzeige, Lautstärke pro Clip und Spur.
+1. **Video-Engine:** Media3 Composition / OpenGL-Compositing aller Videospuren für den Viewer
+   (echtes Bild, Überlagerung mit Deckkraft und Bild-in-Bild).
+2. **Timeline-Bearbeitung:** Trimmen an den Clipkanten, Ripple, Mehrfachauswahl, Drag & Drop aus
+   dem Medienpool an eine Position, Spuren umbenennen und umsortieren.
+3. **Audio-Engine:** sample-genauer Mixer (Oboe/AAudio) statt Player je Spur, Pegelanzeige je
+   Spur, Lautstärke-Hüllkurven pro Clip.
 4. **Medienpool:** Ordner/Bins, Sortierung, Suche, Proxy-Erzeugung für 4K, URI-Berechtigungen
    beim Entfernen freigeben.
 5. **Export** mit Media3 Transformer und Foreground-Service.
@@ -216,9 +270,11 @@ core/model/                         Projekt, Timeline, MediaAsset, MediaFileForm
 core/data/                          ProjectRepository, FileProjectRepository (+ Tests)
 core/designsystem/                  Theme, Komponenten, AsyncFileImage/ImageMemoryCache
 engine/api/                         Schnittstellen: MediaServices, MediaProbe, ThumbnailProvider, PreviewPlayer …
-engine/android/                     AndroidMediaProbe, AndroidThumbnailProvider, Media3PreviewPlayer, Preview-Engine
+engine/android/                     AndroidMediaProbe, AndroidThumbnailProvider, AndroidWaveformProvider, Media3PreviewPlayer,
+                                    MultiTrackAudioEngine, TimelinePlaybackEngine, PreviewEditorEngine
 feature/media/                      MediaPoolScreen, MediaPlayerScreen (+ ViewModels)
-feature/editor/ … feature/settings/ Übrige Bildschirme
+feature/editor/                     EditorScreen, TimelinePane (Lineal, Spurköpfe, Spurfläche, Gesten), timeline/TimelineState
+feature/projects/ … feature/settings/ Übrige Bildschirme
 tools/screenshots/                  Paparazzi-Screenshot-Tests
 keystore/preview.jks                Öffentlicher Vorschau-Signaturschlüssel
 ```
