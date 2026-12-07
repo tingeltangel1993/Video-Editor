@@ -50,22 +50,38 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Gerätetests auf Android-Emulator (API 29)
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 29
-          arch: x86_64
-          target: default
-          profile: pixel_6
-          ram-size: 4096M
-          disk-size: 6000M
-          emulator-options: -no-window -gpu swiftshader_indirect -no-boot-anim -camera-back none -camera-front none
-          disable-animations: true
-          script: |
-            adb logcat -c || true
-            bash -c "set -o pipefail; ./gradlew --no-daemon connectedDebugAndroidTest -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true 2>&1 | tee device-tests.log" || touch device-tests-failed
-            mkdir -p device-screens && adb pull /sdcard/Android/data/com.tingeltangel.videoeditor.debug/files/test-screenshots device-screens/ || true
-            adb logcat -d -s DeviceTest:I TestRunner:I AndroidRuntime:E ExoPlayerImpl:E > device-logcat.txt || true
+      - name: Android-Emulator starten (API 29)
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          AVDM="$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"
+          IMAGE="system-images;android-29;default;x86_64"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" --install "$IMAGE" "emulator" "platform-tools" > /dev/null
+          echo no | "$AVDM" create avd -n ci -k "$IMAGE" -d pixel_6 --force
+          printf 'hw.ramSize=4096\ndisk.dataPartition.size=6G\nhw.keyboard=yes\n' >> "$HOME/.android/avd/ci.avd/config.ini"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd ci -no-window -gpu swiftshader_indirect -no-boot-anim -no-snapshot \
+            -camera-back none -camera-front none > emulator.log 2>&1 &
+          ADB="$ANDROID_HOME/platform-tools/adb"
+          "$ADB" wait-for-device
+          for i in $(seq 1 90); do
+            [ "$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && break
+            sleep 5
+          done
+          "$ADB" shell getprop sys.boot_completed
+          "$ADB" shell settings put global window_animation_scale 0
+          "$ADB" shell settings put global transition_animation_scale 0
+          "$ADB" shell settings put global animator_duration_scale 0
+          "$ADB" shell input keyevent 82 || true
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+
+      - name: Gerätetests ausführen
+        run: |
+          adb logcat -c || true
+          set -o pipefail
+          ./gradlew --no-daemon connectedDebugAndroidTest -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true 2>&1 | tee device-tests.log || touch device-tests-failed
+          mkdir -p device-screens
+          adb pull /sdcard/Android/data/com.tingeltangel.videoeditor.debug/files/test-screenshots device-screens/ || true
+          adb logcat -d -s DeviceTest:I TestRunner:I AndroidRuntime:E ExoPlayerImpl:E MediaCodec:E > device-logcat.txt || true
 
       - name: Testergebnisse einsammeln
         if: always()
