@@ -132,6 +132,30 @@ class ScreenshotTest {
     }
 
     @Test
+    fun editor_focus_video() = snap(PORTRAIT, "editor_focus_video") {
+        EditorContent(
+            SampleData.editorState().copy(focusedTrackId = "V1"),
+            SampleData.playback,
+            noopActions,
+            SnackbarHostState(),
+            MediaSamples.timelineMedia(SampleData.multitrack),
+        )
+    }
+
+    @Test
+    fun editor_focus_audio_landscape() = snap(LANDSCAPE, "editor_focus_audio_landscape") {
+        val state = SampleData.editorState()
+        val voice = state.project!!.timeline.track("A3")!!.clips.map { it.id }.toSet()
+        EditorContent(
+            state.copy(focusedTrackId = "A3", selectedClipIds = voice),
+            SampleData.playback,
+            noopActions,
+            SnackbarHostState(),
+            MediaSamples.timelineMedia(SampleData.multitrack),
+        )
+    }
+
+    @Test
     fun editor_landscape_color() = snap(LANDSCAPE, "editor_landscape_color") {
         EditorContent(
             SampleData.editorState(category = ToolCategory.COLOR, safeAreas = true),

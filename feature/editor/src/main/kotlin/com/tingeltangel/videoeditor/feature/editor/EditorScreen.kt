@@ -2,6 +2,7 @@ package com.tingeltangel.videoeditor.feature.editor
 
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -61,6 +62,7 @@ import com.tingeltangel.videoeditor.core.model.TrackType
 import com.tingeltangel.videoeditor.core.model.TrimEdge
 import com.tingeltangel.videoeditor.feature.editor.timeline.FilmstripImage
 import com.tingeltangel.videoeditor.feature.editor.timeline.TimelineMedia
+import com.tingeltangel.videoeditor.feature.editor.timeline.TimelineViewport
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.tingeltangel.videoeditor.engine.api.PlaybackState
@@ -104,6 +106,12 @@ class EditorActions(
     val onSetTrackVolume: (trackId: String, volume: Float) -> Unit = { _, _ -> },
     val onAddTrack: (TrackType) -> Unit = {},
     val onRemoveTrack: (String) -> Unit = {},
+    /** Einzelspur-Ansicht öffnen, verlassen und Spur wechseln. */
+    val onFocusTrack: (String) -> Unit = {},
+    val onExitFocus: () -> Unit = {},
+    val onFocusStep: (Int) -> Unit = {},
+    /** Auswahl um n Bilder verschieben. */
+    val onNudge: (Int) -> Unit = {},
 )
 
 @Composable
@@ -129,6 +137,9 @@ fun EditorScreen(
     }
 
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { viewModel.pause() }
+
+    // System-Zurück (Taste oder Wischgeste vom Rand) verlässt zuerst die Einzelspur-Ansicht.
+    BackHandler(enabled = state.focusedTrackId != null) { viewModel.exitFocus() }
 
     val actions = remember(viewModel) {
         EditorActions(
@@ -164,6 +175,10 @@ fun EditorScreen(
             onSetTrackVolume = viewModel::setTrackVolume,
             onAddTrack = viewModel::addTrack,
             onRemoveTrack = viewModel::removeTrack,
+            onFocusTrack = viewModel::focusTrack,
+            onExitFocus = viewModel::exitFocus,
+            onFocusStep = viewModel::focusStep,
+            onNudge = viewModel::nudgeSelection,
         )
     }
 
@@ -216,6 +231,10 @@ fun EditorContent(
         containerColor = VeColors.Background,
         contentWindowInsets = WindowInsets.safeDrawing,
     ) { padding ->
+        // Bildlauf und Zoom beider Ansichten überleben den Wechsel Übersicht ↔ Einzelspur.
+        val overviewViewport = rememberTimelineViewport()
+        val focusViewport = rememberTimelineViewport()
+        val viewports = remember(overviewViewport, focusViewport) { TimelineViewports(overviewViewport, focusViewport) }
         Box(
             Modifier
                 .fillMaxSize()
@@ -234,9 +253,9 @@ fun EditorContent(
 
                 else -> BoxWithConstraints(Modifier.fillMaxSize()) {
                     if (maxWidth > maxHeight) {
-                        LandscapeEditor(project, state, playback, actions, media)
+                        LandscapeEditor(project, state, playback, actions, media, viewports)
                     } else {
-                        PortraitEditor(project, state, playback, actions, media)
+                        PortraitEditor(project, state, playback, actions, media, viewports)
                     }
                 }
             }
@@ -255,7 +274,15 @@ fun EditorContent(
  * Hochformat: Viewer oben, Transport, Timeline, Werkzeugleiste unten (Daumen-Reichweite).
  */
 @Composable
-private fun PortraitEditor(project: Project, state: EditorUiState, playback: PlaybackState, actions: EditorActions, media: TimelineMedia) {
+private fun PortraitEditor(
+    project: Project,
+    state: EditorUiState,
+    playback: PlaybackState,
+    actions: EditorActions,
+    media: TimelineMedia,
+    viewports: TimelineViewports,
+) {
+    val focused = state.focusedTrackId?.let { project.timeline.track(it) }
     Column(Modifier.fillMaxSize()) {
         EditorTopBar(project, state, actions, compact = false)
         PreviewPane(
@@ -265,21 +292,39 @@ private fun PortraitEditor(project: Project, state: EditorUiState, playback: Pla
             media = media,
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(0.75f),
+                .weight(if (focused != null) 0.5f else 0.75f),
         )
         TransportBar(playback, project.settings.frameRate, state.showSafeAreas, actions, compact = false)
         HorizontalDivider(color = VeColors.Outline)
-        TimelinePane(
-            project = project,
-            playback = playback,
-            state = state,
-            media = media,
-            metrics = TimelineMetrics.Portrait,
-            actions = actions,
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-        )
+        if (focused != null) {
+            FocusTrackPane(
+                project = project,
+                track = focused,
+                playback = playback,
+                state = state,
+                media = media,
+                actions = actions,
+                viewport = viewports.focus,
+                overviewViewport = viewports.overview,
+                compact = false,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+            )
+        } else {
+            TimelinePane(
+                project = project,
+                playback = playback,
+                state = state,
+                media = media,
+                metrics = TimelineMetrics.Portrait,
+                actions = actions,
+                viewport = viewports.overview,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+            )
+        }
         HorizontalDivider(color = VeColors.Outline)
         ToolPanelHorizontal(project, state, actions)
     }
@@ -289,13 +334,21 @@ private fun PortraitEditor(project: Project, state: EditorUiState, playback: Pla
  * Querformat im Resolve-Stil: Viewer links oben, Inspector/Werkzeuge rechts, Timeline über die volle Breite.
  */
 @Composable
-private fun LandscapeEditor(project: Project, state: EditorUiState, playback: PlaybackState, actions: EditorActions, media: TimelineMedia) {
+private fun LandscapeEditor(
+    project: Project,
+    state: EditorUiState,
+    playback: PlaybackState,
+    actions: EditorActions,
+    media: TimelineMedia,
+    viewports: TimelineViewports,
+) {
+    val focused = state.focusedTrackId?.let { project.timeline.track(it) }
     Column(Modifier.fillMaxSize()) {
         EditorTopBar(project, state, actions, compact = true)
         Row(
             Modifier
                 .fillMaxWidth()
-                .weight(0.5f),
+                .weight(if (focused != null) 0.3f else 0.5f),
         ) {
             Column(
                 Modifier
@@ -324,17 +377,35 @@ private fun LandscapeEditor(project: Project, state: EditorUiState, playback: Pl
             )
         }
         HorizontalDivider(color = VeColors.Outline)
-        TimelinePane(
-            project = project,
-            playback = playback,
-            state = state,
-            media = media,
-            metrics = TimelineMetrics.Landscape,
-            actions = actions,
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(0.5f),
-        )
+        if (focused != null) {
+            FocusTrackPane(
+                project = project,
+                track = focused,
+                playback = playback,
+                state = state,
+                media = media,
+                actions = actions,
+                viewport = viewports.focus,
+                overviewViewport = viewports.overview,
+                compact = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(0.7f),
+            )
+        } else {
+            TimelinePane(
+                project = project,
+                playback = playback,
+                state = state,
+                media = media,
+                metrics = TimelineMetrics.Landscape,
+                actions = actions,
+                viewport = viewports.overview,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(0.5f),
+            )
+        }
     }
 }
 
@@ -390,3 +461,6 @@ private fun EditorTopBar(project: Project, state: EditorUiState, actions: Editor
         }
     }
 }
+
+/** Bildlauf/Zoom der Übersicht und der Einzelspur-Ansicht. */
+class TimelineViewports(val overview: TimelineViewport, val focus: TimelineViewport)

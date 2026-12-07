@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.ZoomOutMap
@@ -120,6 +121,7 @@ import com.tingeltangel.videoeditor.core.model.ClipEdits
 import com.tingeltangel.videoeditor.core.model.TrimEdge
 import com.tingeltangel.videoeditor.feature.editor.timeline.ClipDrag
 import com.tingeltangel.videoeditor.feature.editor.timeline.ClipTrim
+import com.tingeltangel.videoeditor.feature.editor.timeline.TimelineMappingKey
 import com.tingeltangel.videoeditor.feature.editor.timeline.TimelineMedia
 import com.tingeltangel.videoeditor.feature.editor.timeline.TimelineViewport
 import com.tingeltangel.videoeditor.feature.editor.timeline.TrackLayout
@@ -170,6 +172,7 @@ private val TrimHandleColor = Color(0xFFF2F2F2)
  * - Langes Drücken auf einen Clip und Ziehen verschiebt ihn (bzw. die ganze Auswahl) zeitlich und
  *   auf andere Spuren – framegenau, mit magnetischem Einrasten an Clipkanten und Playhead.
  * - Ausgewählte Clips haben Trim-Griffe an beiden Kanten; Ziehen am Griff trimmt sofort.
+ * - Doppeltippen auf eine Spur (oder das Vergrößern-Symbol im Spurkopf) öffnet die Einzelspur-Ansicht.
  * - Tippen oder Ziehen im Lineal setzt den Playhead.
  */
 @Composable
@@ -181,18 +184,9 @@ fun TimelinePane(
     metrics: TimelineMetrics,
     actions: EditorActions,
     modifier: Modifier = Modifier,
+    viewport: TimelineViewport = rememberTimelineViewport(),
 ) {
     val density = LocalDensity.current
-    val viewport = remember(density) {
-        with(density) {
-            TimelineViewport(
-                initialPxPerSecond = DEFAULT_DP_PER_SECOND.dp.toPx(),
-                minPxPerSecond = 1.dp.toPx(),
-                maxPxPerSecond = 1_500.dp.toPx(),
-                startInsetPx = StartInset.toPx(),
-            )
-        }
-    }
     val timeline = project.timeline
     val layout = remember(timeline.tracks, metrics, density) {
         with(density) {
@@ -272,10 +266,29 @@ fun TimelinePane(
     }
 }
 
+/**
+ * Sichtbarer Ausschnitt einer Timeline-Ansicht. Wird oberhalb des Ansichtswechsels gehalten, damit
+ * Übersicht und Einzelspur-Ansicht ihren Bildlauf und Zoom behalten.
+ */
+@Composable
+fun rememberTimelineViewport(): TimelineViewport {
+    val density = LocalDensity.current
+    return remember(density) {
+        with(density) {
+            TimelineViewport(
+                initialPxPerSecond = DEFAULT_DP_PER_SECOND.dp.toPx(),
+                minPxPerSecond = 1.dp.toPx(),
+                maxPxPerSecond = 1_500.dp.toPx(),
+                startInsetPx = StartInset.toPx(),
+            )
+        }
+    }
+}
+
 // region Lineal
 
 @Composable
-private fun TimeRuler(
+internal fun TimeRuler(
     viewport: TimelineViewport,
     frameRate: FrameRate,
     playheadUs: Long,
@@ -465,6 +478,9 @@ private fun TrackHeader(
                         maxLines = 1,
                         modifier = Modifier.weight(1f),
                     )
+                    SmallIconToggle(Icons.Rounded.OpenInFull, "${track.name} vergrößern", active = false, size = 18.dp) {
+                        actions.onFocusTrack(track.id)
+                    }
                     TrackMenu(track, canRemove, actions)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -526,6 +542,14 @@ private fun TrackMenu(track: Track, canRemove: Boolean, actions: EditorActions) 
                 HorizontalDivider(color = VeColors.Outline)
             }
             DropdownMenuItem(
+                text = { Text("Einzelspur-Ansicht") },
+                leadingIcon = { Icon(Icons.Rounded.OpenInFull, contentDescription = null) },
+                onClick = {
+                    expanded = false
+                    actions.onFocusTrack(track.id)
+                },
+            )
+            DropdownMenuItem(
                 text = { Text("Spur ${track.name} löschen") },
                 leadingIcon = { Icon(Icons.Rounded.Delete, contentDescription = null) },
                 enabled = canRemove,
@@ -584,7 +608,7 @@ private fun AddTrackFooter(actions: EditorActions) {
 
 /** Kompakter Schalter ohne 48-dp-Mindestfläche (dicht gepackte Spurköpfe). */
 @Composable
-private fun SmallIconToggle(
+internal fun SmallIconToggle(
     icon: ImageVector,
     description: String,
     active: Boolean,
@@ -616,7 +640,7 @@ private const val LOG_TAG = "Timeline"
 private data class HandleHit(val track: Track, val clip: Clip, val edge: TrimEdge)
 
 @Composable
-private fun TrackArea(
+internal fun TrackArea(
     project: Project,
     layout: TrackLayout,
     viewport: TimelineViewport,
@@ -625,6 +649,9 @@ private fun TrackArea(
     media: TimelineMedia,
     actions: EditorActions,
     modifier: Modifier,
+    /** Einzelspur-Ansicht: Wischen nach unten kehrt zur Übersicht zurück. */
+    onSwipeDown: (() -> Unit)? = null,
+    areaTag: String = "timeline_tracks",
 ) {
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
@@ -644,10 +671,21 @@ private fun TrackArea(
     val snapPx = with(density) { 12.dp.toPx() }
     val edgePx = with(density) { 28.dp.toPx() }
     val handleHitPx = with(density) { 20.dp.toPx() }
+    val doubleTapSlopPx = with(density) { 40.dp.toPx() }
+    val swipeDownPx = with(density) { 96.dp.toPx() }
+    val currentSwipeDown by rememberUpdatedState(onSwipeDown)
+    // Letztes Tippen (Zeit, Ort) für Doppeltippen über zwei Gesten hinweg
+    var lastTap by remember { mutableStateOf<Pair<Long, Offset>?>(null) }
+
+    /** Spur (aktueller Stand) an einer Bildschirmposition – nur Spuren dieser Ansicht. */
+    fun trackAt(position: Offset): Track? {
+        val index = currentLayout.indexAt(position.y + viewport.scrollY)
+        val id = currentLayout.tracks.getOrNull(index)?.id ?: return null
+        return currentProject.timeline.track(id)
+    }
 
     fun hitClip(position: Offset): Pair<Track, Clip>? {
-        val index = currentLayout.indexAt(position.y + viewport.scrollY)
-        val track = currentProject.timeline.tracks.getOrNull(index) ?: return null
+        val track = trackAt(position) ?: return null
         val time = viewport.timeAt(position.x)
         val clip = track.clips.firstOrNull { time >= it.startUs && time < it.endUs } ?: return null
         return track to clip
@@ -655,8 +693,7 @@ private fun TrackArea(
 
     /** Trim-Griffe gibt es an ausgewählten Clips auf nicht gesperrten Spuren. */
     fun hitHandle(position: Offset): HandleHit? {
-        val index = currentLayout.indexAt(position.y + viewport.scrollY)
-        val track = currentProject.timeline.tracks.getOrNull(index) ?: return null
+        val track = trackAt(position) ?: return null
         if (track.isLocked) return null
         var best: HandleHit? = null
         var bestDistance = handleHitPx
@@ -718,8 +755,7 @@ private fun TrackArea(
         }
         if (snapLine == null) start = Timecode.snapToFrame(start, frameRate)
 
-        val index = currentLayout.indexAt(position.y + viewport.scrollY)
-        val hovered = timeline.tracks.getOrNull(index)
+        val hovered = trackAt(position)
         val anchorTrack = timeline.track(current.anchorTrackId) ?: return
         val shift = if (hovered != null && hovered.type == current.anchorType) {
             ClipEdits.trackDistance(timeline, anchorTrack, hovered) ?: current.trackShift
@@ -765,7 +801,8 @@ private fun TrackArea(
                 viewport.viewportHeight = it.height.toFloat()
                 viewport.clamp()
             }
-            .testTag("timeline_tracks")
+            .testTag(areaTag)
+            .semantics { this[TimelineMappingKey] = viewport.scrollX to viewport.pxPerSecond }
             .pointerInput(viewport) {
                 val decay = splineBasedDecay<Float>(this)
                 awaitEachGesture {
@@ -805,13 +842,34 @@ private fun TrackArea(
                                     }
                                 }
                             }
-                            decision == Decision.Tap -> currentActions.onTapClip(hitClip(down.position)?.second?.id)
+                            decision == Decision.Tap -> {
+                                val previous = lastTap
+                                val isDouble = previous != null &&
+                                    down.uptimeMillis - previous.first <= viewConfiguration.doubleTapTimeoutMillis + 100 &&
+                                    (down.position - previous.second).getDistance() <= doubleTapSlopPx
+                                if (isDouble) {
+                                    // Doppeltippen: Übersicht → Einzelspur dieser Spur, Einzelspur → Übersicht
+                                    lastTap = null
+                                    val swipe = currentSwipeDown
+                                    if (swipe != null) swipe() else trackAt(down.position)?.let { currentActions.onFocusTrack(it.id) }
+                                } else {
+                                    lastTap = down.uptimeMillis to down.position
+                                    currentActions.onTapClip(hitClip(down.position)?.second?.id)
+                                }
+                            }
                             decision == Decision.Cancel -> Unit
                             decision == Decision.Zoom -> zoomLoop(viewport)
                             decision == Decision.Pan -> {
-                                if (panLoop(down, viewport, tracker)) zoomLoop(viewport)
-                                val velocity = tracker.calculateVelocity()
-                                viewport.fling(scope, -velocity.x, -velocity.y, decay)
+                                val pan = panLoop(down, viewport, tracker)
+                                if (pan.secondFinger) zoomLoop(viewport)
+                                val swipe = currentSwipeDown
+                                if (swipe != null && !pan.secondFinger && pan.total.y > swipeDownPx && pan.total.y > abs(pan.total.x) * 2f) {
+                                    Log.d(LOG_TAG, "Wischen nach unten: zurück zur Übersicht")
+                                    swipe()
+                                } else {
+                                    val velocity = tracker.calculateVelocity()
+                                    viewport.fling(scope, -velocity.x, -velocity.y, decay)
+                                }
                             }
                             else -> {
                                 val hit = hitClip(down.position)
@@ -841,7 +899,7 @@ private fun TrackArea(
                                     }
                                 } else {
                                     // Langes Drücken ins Leere: wie normales Wischen behandeln
-                                    if (panLoop(down, viewport, tracker)) zoomLoop(viewport)
+                                    if (panLoop(down, viewport, tracker).secondFinger) zoomLoop(viewport)
                                 }
                             }
                         }
@@ -862,8 +920,9 @@ private fun TrackArea(
             val active = currentDrag?.movingIds ?: currentTrim?.clipIds ?: emptySet()
             drawLanes(layout, viewport, shown)
             drawGrid(viewport, project.settings.frameRate)
-            shown.tracks.forEachIndexed { index, track ->
-                val top = layout.tops.getOrNull(index)?.minus(viewport.scrollY) ?: return@forEachIndexed
+            layout.tracks.forEachIndexed { index, layoutTrack ->
+                val track = shown.track(layoutTrack.id) ?: return@forEachIndexed
+                val top = layout.tops[index] - viewport.scrollY
                 val height = layout.heights[index]
                 if (top + height < 0f || top > size.height) return@forEachIndexed
                 val dim = (track.type == TrackType.VIDEO && !track.isVisible) || (track.type == TrackType.AUDIO && !shown.isAudible(track))
@@ -965,19 +1024,21 @@ private suspend fun AwaitPointerEventScope.classify(
     }
 }
 
-/** Ein-Finger-Bildlauf in beide Richtungen. @return true, wenn ein zweiter Finger dazukam. */
+private class PanEnd(val secondFinger: Boolean, val total: Offset)
+
+/** Ein-Finger-Bildlauf in beide Richtungen. Liefert, ob ein zweiter Finger dazukam, und den Gesamtweg. */
 private suspend fun AwaitPointerEventScope.panLoop(
     down: PointerInputChange,
     viewport: TimelineViewport,
     tracker: VelocityTracker,
-): Boolean {
+): PanEnd {
     var last = down.position
     while (true) {
         val event = awaitPointerEvent()
-        if (event.changes.count { it.pressed } >= 2) return true
-        val change = event.changes.firstOrNull { it.id == down.id } ?: return false
+        if (event.changes.count { it.pressed } >= 2) return PanEnd(true, last - down.position)
+        val change = event.changes.firstOrNull { it.id == down.id } ?: return PanEnd(false, last - down.position)
         tracker.addPosition(change.uptimeMillis, change.position)
-        if (!change.pressed) return false
+        if (!change.pressed) return PanEnd(false, change.position - down.position)
         val delta = change.position - last
         last = change.position
         viewport.scrollBy(-delta.x, -delta.y)

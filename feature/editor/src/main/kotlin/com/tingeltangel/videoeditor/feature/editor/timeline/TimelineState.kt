@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.semantics.SemanticsPropertyKey
 import com.tingeltangel.videoeditor.core.model.Timeline
 import com.tingeltangel.videoeditor.core.model.Track
 import com.tingeltangel.videoeditor.core.model.TrimEdge
@@ -20,6 +21,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.max
+
+/**
+ * Semantik-Eigenschaft der Spurfläche: aktuelle Abbildung Zeit → x (Bildlauf in px, Pixel pro
+ * Sekunde). Wird von Bedienungshilfen ignoriert und dient Gerätetests für exakte Touch-Positionen.
+ */
+val TimelineMappingKey = SemanticsPropertyKey<Pair<Float, Float>>("TimelineMapping")
 
 /** Asynchron geladene Medien für die Timeline-Darstellung (Filmstreifen, Wellenformen). */
 @Stable
@@ -96,6 +103,24 @@ class TimelineViewport(
         pxPerSecond = (pxPerSecond * factor).coerceIn(minPxPerSecond, maxPxPerSecond)
         scrollX = (anchorTime * pxPerSecond - anchorX).coerceIn(minScrollX, maxScrollX)
     }
+
+    /** Setzt die Zoomstufe (Pixel pro Sekunde); die Zeit unter [anchorX] bleibt stehen. */
+    fun zoomTo(targetPxPerSecond: Float, anchorX: Float = viewportWidth / 2f) {
+        if (pxPerSecond > 0f) zoomBy(targetPxPerSecond / pxPerSecond, anchorX)
+    }
+
+    /** Scrollt so, dass [timeUs] in der Mitte steht. */
+    fun centerOn(timeUs: Long) {
+        if (viewportWidth <= 0f) return
+        scrollX = (timeUs / 1_000_000f * pxPerSecond - viewportWidth / 2f).coerceIn(minScrollX, maxScrollX)
+    }
+
+    /** Sichtbarer Zeitbereich (Anfang, Ende) in Mikrosekunden. */
+    val visibleStartUs: Long get() = timeAt(0f).coerceAtLeast(0L)
+    val visibleEndUs: Long get() = timeAt(viewportWidth).coerceAtLeast(0L)
+
+    /** Für die Einzelspur-Ansicht: einmalig beim ersten Öffnen eingerichtet. */
+    var initialized = false
 
     /** Ganze Timeline in den sichtbaren Bereich einpassen. */
     fun fitToContent() {

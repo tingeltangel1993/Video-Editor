@@ -47,6 +47,8 @@ data class EditorUiState(
     /** Magnetisches Einrasten an Clipkanten, Abspielkopf und Nullpunkt. */
     val snapping: Boolean = true,
     val hasClipboard: Boolean = false,
+    /** Einzelspur-Ansicht: ID der vergrößerten Spur, null = Gesamtübersicht. */
+    val focusedTrackId: String? = null,
 ) {
     val notFound: Boolean get() = !isLoading && project == null
     val hasSelection: Boolean get() = selectedClipIds.isNotEmpty()
@@ -107,6 +109,7 @@ class EditorViewModel(
                                 canUndo = undoStack.isNotEmpty(),
                                 canRedo = redoStack.isNotEmpty(),
                                 selectedClipIds = state.selectedClipIds.filterTo(mutableSetOf()) { stored.timeline.findClip(it) != null },
+                                focusedTrackId = state.focusedTrackId?.takeIf { stored.timeline.track(it) != null },
                             )
                         }
                         syncEngine(stored)
@@ -180,6 +183,32 @@ class EditorViewModel(
         val timeline = _uiState.value.project?.timeline ?: return emptySet()
         return group(timeline, clipId)
     }
+
+    // region Einzelspur-Ansicht
+
+    /**
+     * Öffnet die Einzelspur-Ansicht. Es ist nur eine andere Darstellung desselben Projekts:
+     * Clips, Auswahl, Zwischenablage, Modi und Undo-Verlauf bleiben unverändert erhalten.
+     */
+    fun focusTrack(trackId: String) {
+        val timeline = _uiState.value.project?.timeline ?: return
+        if (timeline.track(trackId) == null) return
+        _uiState.update { it.copy(focusedTrackId = trackId) }
+    }
+
+    fun exitFocus() = _uiState.update { it.copy(focusedTrackId = null) }
+
+    /** Wechselt in der Einzelspur-Ansicht zur Spur darüber (-1) oder darunter (+1). */
+    fun focusStep(direction: Int) {
+        val state = _uiState.value
+        val tracks = state.project?.timeline?.tracks ?: return
+        val index = tracks.indexOfFirst { it.id == state.focusedTrackId }
+        if (index < 0) return
+        val next = tracks.getOrNull(index + direction) ?: return
+        _uiState.update { it.copy(focusedTrackId = next.id) }
+    }
+
+    // endregion
 
     fun selectAll() {
         val timeline = _uiState.value.project?.timeline ?: return
@@ -478,6 +507,8 @@ class EditorViewModel(
                 canUndo = undoStack.isNotEmpty(),
                 canRedo = redoStack.isNotEmpty(),
                 selectedClipIds = state.selectedClipIds.filterTo(mutableSetOf()) { updated.timeline.findClip(it) != null },
+                // Wird die vergrößerte Spur gelöscht (z. B. durch Rückgängig), zurück zur Übersicht.
+                focusedTrackId = state.focusedTrackId?.takeIf { updated.timeline.track(it) != null },
             )
         }
         syncEngine(updated)
