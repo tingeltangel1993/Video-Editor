@@ -1,23 +1,25 @@
 # Video Editor – Projektstatus
 
-**Version:** 1.2.0 (SFX-Bibliothek)
+**Version:** 1.3.0 (Startseite, Medienimport, Teilen aus der Galerie, Projekt-Vorschaubilder)
 **Stand:** 08.12.2026
 **Plattform:** Android 8.0+ (minSdk 26, targetSdk 35) · Kotlin 2.1 · Jetpack Compose (Material 3) · Media3 1.6
 
 ---
 
-## Aktuelle Version 1.2.0 auf einen Blick
+## Aktuelle Version 1.3.0 auf einen Blick
 
 | | |
 |---|---|
-| **APK** | Vorab-Release **`build-81`** im Repository `tingeltangel1993/Video-Editor`, Datei **`VideoEditor-81.apk`** (Version 1.2.0) – <https://github.com/tingeltangel1993/Video-Editor/releases/download/build-81/VideoEditor-81.apk> |
-| **Gebaut von** | CI-Lauf 81, Commit `075c518` |
-| **Prüfsumme** | SHA-256 `b4826950bf929e2e1cb49af66b767f41c91a1a72c67af4e6101c4ee1bb3eb025` (2 482 455 Byte) |
-| **Paket** | `com.tingeltangel.videoeditor`, versionCode 14, versionName 1.2.0, minSdk 26, targetSdk 35, R8-verkleinert (ca. 2,5 MB) |
-| **Signatur** | APK Signature Scheme v2, öffentlicher Vorschau-Schlüssel `keystore/preview.jks` (nicht für den Play Store); installiert sich als Update über 1.0.0 und 1.1.0 |
+| **APK** | Vorab-Release **`build-84`** im Repository `tingeltangel1993/Video-Editor`, Datei **`VideoEditor-84.apk`** (Version 1.3.0) – <https://github.com/tingeltangel1993/Video-Editor/releases/download/build-84/VideoEditor-84.apk> |
+| **Gebaut von** | CI-Lauf 84, Commit `586d248` |
+| **Prüfsumme** | SHA-256 `b68eed8da6755dd0a041b1f27decddfe5fbeda9bfc6b23e3a40cb4aee9cbf7a5` (2 516 467 Byte) |
+| **Paket** | `com.tingeltangel.videoeditor`, versionCode 15, versionName 1.3.0, minSdk 26, targetSdk 35, R8-verkleinert (ca. 2,5 MB) |
+| **Signatur** | APK Signature Scheme v2, öffentlicher Vorschau-Schlüssel `keystore/preview.jks` (nicht für den Play Store); installiert sich als Update über alle 1.x-Versionen |
 | **Installationsprüfung** | In jedem CI-Lauf automatisch: `apksigner verify`, `adb install -r` → „Success“, Kaltstart der `MainActivity` ohne Absturz (`Release-Pruefung-<Nr>.txt`) |
-| **Tests** | 157 Unit-Tests (JVM), 70 Screenshot-Zustände (Paparazzi), **53 von 53 Gerätetests bestanden** auf dem Emulator (Android 10) |
+| **Tests** | 161 Unit-Tests (JVM), 76 Screenshot-Zustände (Paparazzi), **55 Gerätetests bestanden** auf dem Emulator (Android 10) |
 
+**Version 1.2.0** (SFX-Bibliothek) liegt als `VideoEditor-81.apk` im Vorab-Release `build-81`
+(SHA-256 `b4826950bf929e2e1cb49af66b767f41c91a1a72c67af4e6101c4ee1bb3eb025`).
 **Version 1.1.0** (Querformat-Schnittmodus) liegt als `VideoEditor-76.apk` im Vorab-Release `build-76`
 (SHA-256 `d5cd002a60c7b20e09236ab9aac39e87845d93133a4977c0e02fd6067d23910d`).
 **Version 1.0.0** liegt weiterhin als `VideoEditor-71.apk` im Vorab-Release `build-71`
@@ -30,7 +32,7 @@ veröffentlicht bei Erfolg `VideoEditor-<Version>.apk` als „Latest release“.
 nur Software-Encoder). Auf echter Hardware ist die App noch nicht gemessen worden – siehe
 „Bekannte Einschränkungen“.
 
-## Funktionsübersicht (Stand 1.2.0, tatsächlich geprüft)
+## Funktionsübersicht (Stand 1.3.0, tatsächlich geprüft)
 
 ✅ = funktioniert und ist durch automatische Tests auf dem Emulator belegt · ⚠️ = funktioniert mit
 Einschränkung · ⛔ = nur als Platzhalter vorhanden (siehe unten)
@@ -54,7 +56,8 @@ Einschränkung · ⛔ = nur als Platzhalter vorhanden (siehe unten)
 | **Videovorschau** | ⚠️ | GPU-Vorschau mit allen Ebenen, Effekten und Übergängen; höchstens 8 Video-Dekoder gleichzeitig. Auf dem Emulator bei mehreren Blur-Effekten in Full HD langsam (Bilder werden übersprungen, Ton läuft weiter) | `VideoEffectsDeviceTest`, `LongProjectDeviceTest` |
 | **Audio-/Videosynchronisation** | ✅ | Vorschau: Bild folgt der Audio-Uhr (gemessen 0 bis −12 ms nach 5 min Wiedergabe); Export: Ton auf das Sample genau (−12 Samples bei 44,1 kHz, über 70 s ohne Drift) | `LongProjectDeviceTest`, `ExportDeviceTest` |
 | **Export** | ⚠️ | MP4, H.264 (H.265 wenn vorhanden), AAC, 1080p/4K/individuell, 16:9/9:16/1:1, 24–60 fps, Bitrate, Fortschritt, Restzeit, Abbruch, Mediathek, Vordergrund-Dienst; Projekt-Abtastrate und Mono/Stereo werden jetzt beachtet. Auf dem Emulator nur H.264 bis 1080p | `ExportDeviceTest`, `ExportUiTest`, `LongProjectDeviceTest` |
-| **Projektverwaltung** | ✅ | Anlegen (Seitenverhältnis, Auflösung, Bildrate), öffnen, suchen, sortieren, umbenennen, Einstellungen, löschen; automatisches Speichern jeder Änderung (atomar, im Hintergrund gebündelt); alte Projektdateien bleiben lesbar | `FileProjectRepositoryTest`, `LongProjectDeviceTest` (930 Clips verlustfrei) |
+| **Projektverwaltung** | ✅ | Pop-up „Neues Projekt erstellen“ (leere Namen gesperrt, Abbrechen erstellt nichts); Projektkacheln mit dauerhaft gespeichertem Vorschaubild (erster Videoclip oder im Editor gewähltes Bild, sonst Platzhalter), Name, Format, letzter Bearbeitung und Dauer; öffnen, umbenennen, löschen, suchen, sortieren, Einstellungen; automatisches Speichern jeder Änderung (atomar, im Hintergrund gebündelt); alte Projektdateien bleiben lesbar | `ProjectStartTest`, `FileProjectRepositoryTest`, `HomeImportUiTest`, `LongProjectDeviceTest` |
+| **Medienimport von der Startseite und aus der Galerie** | ✅ | „Videos importieren“ öffnet die Android-Dateiauswahl (ein oder mehrere Videos, Bilder, Audiodateien); „Teilen“ aus der Galerie oder einer anderen App (ein oder mehrere Medien) öffnet die App; danach Ziel wählen: neues Projekt (Format vom ersten Video) oder vorhandenes Projekt | `ProjectStartTest`, `HomeImportUiTest` |
 
 ### Nur als Platzhalter vorhanden (bewusst nicht entfernt, in der App mit „bald“ markiert)
 
@@ -124,11 +127,24 @@ Minute, A1–A4 Töne in 4-s-Clips (A1 mit Lautstärke-Keyframes, A2 mit EQ und 
 | 0.11.0 | Export-Engine: MP4 mit H.264 oder H.265 (sofern das Gerät es kann) und AAC mit einstellbarer Bitrate; 1080p, 4K und individuelle Auflösungen; 16:9, 9:16, 1:1; 24/25/30/50/60 fps; alle Video- und Audiospuren mit Überlagerungen, Übergängen, Farbe, Effekten, Keyframes, Audioeffekten und Lautstärkeverläufen – über dieselbe GPU-Bildberechnung und denselben Mixer wie die Vorschau; Fortschritt mit Restzeit, Abbrechen, Speicherung in der Mediathek, Fehlerbehandlung, Hardware-Encoder bevorzugt, Vordergrund-Dienst mit Benachrichtigung |
 | 1.0.0 | Qualitätscheck und erste Release-Version: Prüfung aller Bereiche, 9 behobene Fehler (Dekoder-Obergrenze, Speichern im Hintergrund, Projekt-Audio im Export, Cache-Pflege, „Einpassen“ für lange Projekte, Übergangsberechnung über 1000× schneller, antippbare Clips bei kleinem Zoom, tote Schaltflächen, Versionsanzeige), Stresstests mit 10-Minuten-Projekten auf 8 Spuren, automatische Prüfung von Signatur, Installation und Start der Release-APK |
 | 1.1.0 | Querformat-Schnittmodus: automatisches Vollbild beim Drehen, Schnittfläche links und Vorschau rechts (Hochkant-Projekte über die volle Höhe, Querformat-Projekte kompakt oben mit Werkzeugen darunter), Einzelspur quer (Spur links, Vorschau rechts) und hoch (Vorschau oben, Spur groß), manuelles Vollbild auch bei gesperrter Drehung, Zustand bleibt beim Drehen erhalten; Vorschau ohne schwarze Zwischenbilder beim Öffnen neuer Clips; Screenshot-Tests laufen wieder |
-| **1.2.0** | **SFX-Bibliothek:** projektübergreifende Soundeffekte – Import mehrerer WAV/MP3/AAC/M4A-Dateien als Kopie in den App-Speicher, dauerhaft gespeichert; umbenennen, Kategorien, Suche, Anhören/Pause, Wellenformen; im Editor antippen („Zur Timeline hinzufügen“) oder auf eine Audiospur ziehen; Löschen bewahrt die Dateien, die Projekte noch verwenden; Aufräumen beim App-Start |
+| 1.2.0 | SFX-Bibliothek: projektübergreifende Soundeffekte – Import mehrerer WAV/MP3/AAC/M4A-Dateien als Kopie in den App-Speicher, dauerhaft gespeichert; umbenennen, Kategorien, Suche, Anhören/Pause, Wellenformen; im Editor antippen („Zur Timeline hinzufügen“) oder auf eine Audiospur ziehen; Löschen bewahrt die Dateien, die Projekte noch verwenden; Aufräumen beim App-Start |
+| **1.3.0** | **Startseite und Projektverwaltung:** „Videos importieren“ (Dateiauswahl mit Mehrfachauswahl für Videos, Bilder, Audio), Teilen aus der Galerie (ein und mehrere Medien) mit Ziel neues oder vorhandenes Projekt, Kopie bei nur vorübergehender Freigabe, Pop-up „Neues Projekt erstellen“ ohne leere Namen, dauerhaft gespeicherte Projekt-Vorschaubilder (erster Videoclip oder gewähltes Bild), Umbenennen und Löschen über das Kachelmenü |
 
 ## 2. Was funktioniert
 
-### 2.00 SFX-Bibliothek (neu in 1.2.0)
+### 2.000 Startseite, Medienimport und Projektverwaltung (neu in 1.3.0)
+
+| Bereich | Umsetzung |
+|---|---|
+| **Startseite** | Kopfzeile mit Version, zwei große Kacheln **„Neues Projekt“** und **„Videos importieren“**, darunter die SFX-Bibliothek und „Zuletzt bearbeitet“ (bis 8 Projekte, „Alle Projekte“ öffnet den Projektbrowser mit Suche und Sortierung). |
+| **Neues Projekt** | Pop-up **„Neues Projekt erstellen“** mit dem Eingabefeld „Projektname eingeben“ (Tastatur öffnet sich sofort) und den Schaltflächen **OK** und **Abbrechen**. OK ist gesperrt, solange der Name leer ist oder nur aus Leerzeichen besteht („Der Projektname darf nicht leer sein“); Namen werden bereinigt (doppelte Leerzeichen, höchstens 60 Zeichen). Abbrechen legt nichts an. OK legt das Projekt an (16:9, 1920 × 1080, 30 fps – änderbar in den Projekteinstellungen) und öffnet den Editor. Dasselbe Pop-up im Projektbrowser. Die frühere eigene Seite „Neues Projekt“ mit Format-, Auflösungs- und Bildratenwahl ist damit ersetzt (Format: Projekteinstellungen oder automatisch beim Import). |
+| **Videos importieren** | Öffnet die Android-Dateiauswahl (Storage Access Framework – zeigt Galerie/Fotos, Downloads, Cloud-Speicher) mit **Mehrfachauswahl** für Videos, Bilder und Audio. Danach fragt das Fenster „N Medien übernehmen“: **neues Projekt** (Name vorbelegt mit „Import <Datum>“, änderbar; Format und Bildrate vom ersten Video, hochkant → 9:16, quadratisch → 1:1, sonst 16:9) oder eines der **5 zuletzt bearbeiteten Projekte** (also auch das gerade geöffnete). „Übernehmen“ zeigt den Fortschritt, legt die Medien in den Medienpool, hängt sie in der gewählten Reihenfolge an die Timeline (Video mit Ton auf V1 + A1, Bilder auf V1, Audio auf A2) und öffnet das Projekt. Nicht unterstützte oder unlesbare Dateien werden mit Namen gemeldet. |
+| **Teilen aus der Galerie** | Die App ist Ziel für `ACTION_SEND` und `ACTION_SEND_MULTIPLE` (Videos, Bilder, Audio) sowie „Öffnen mit“ (`ACTION_VIEW`) für Videos – Eintrag „Im Video Editor schneiden“. Alle geteilten Dateien landen im selben Fenster „N Medien übernehmen“; läuft die App schon (auch im Editor), wechselt sie dafür zur Startseite. |
+| **Dateiberechtigung** | Damit ein Projekt dauerhaft funktioniert, braucht jede Datei einen bleibenden Lesezugriff: Dateien aus der Dateiauswahl erhalten eine dauerhafte URI-Berechtigung. Für geteilte Mediathek-Dateien fragt die App nach `READ_MEDIA_VIDEO`/`READ_MEDIA_IMAGES`/`READ_MEDIA_AUDIO` (Android 13+) bzw. `READ_EXTERNAL_STORAGE` (bis Android 12); mit Berechtigung genügt der Mediathek-Verweis. Ohne Berechtigung oder bei Dateien mit nur vorübergehender Freigabe (z. B. aus Cloud- oder Messenger-Apps) wird die Datei in den App-Speicher kopiert (`files/media/imported`, erst `.part`, dann umbenannt). Originale werden nie verändert. |
+| **Projekt-Vorschaubild** | Automatisch aus dem **ersten geeigneten Videoclip** der Timeline (frühester Start, bei Gleichstand die obere sichtbare Spur; Bild etwas hinter dem Clipanfang, höchstens 1 s), sonst aus dem ersten Bildclip, sonst aus dem ersten Video bzw. Bild im Medienpool. Im Editor macht das Werkzeug **„Vorschaubild“** (Kategorie Schnitt) das aktuelle Bild am Abspielkopf – mit allen Ebenen, Farbe und Effekten – zum Vorschaubild; „Automatisches Vorschaubild“ im Kachelmenü nimmt das zurück. Ohne Medien ein neutraler Platzhalter (Seitenverhältnis des Projekts). Gespeichert als JPEG (längste Seite 640 px) in `files/thumbnails/projects/<id>.jpg` mit einer Quellangabe daneben; ein neues Bild entsteht nur, wenn sich der erste Clip (Datei oder Ausschnitt) ändert. Vorschaubilder gelöschter Projekte werden entfernt. |
+| **Projektkachel** | Vorschaubild (16:10, zugeschnitten) mit Seitenverhältnis oben links und Dauer unten rechts, darunter Projektname, Format (z. B. „9:16 · 1080p · 30 fps“) und „Bearbeitet vor 5 Min.“. Menü ⋮: **Öffnen, Umbenennen** (gleiches Pop-up, leere Namen gesperrt), Projekteinstellungen, ggf. „Automatisches Vorschaubild“, **Löschen** (mit Rückfrage). Antippen öffnet das Projekt. Im Projektbrowser dieselben Angaben als Listenzeile. |
+
+### 2.00 SFX-Bibliothek (seit 1.2.0)
 
 | Bereich | Umsetzung |
 |---|---|
@@ -471,7 +487,9 @@ app                     Einstieg, Navigation, manuelle DI (AppContainer), Gerät
 - `core/model`, `core/data` und `engine/api` sind **reine JVM-Module ohne Android**.
 - Feature-Module kennen nur `core/*` und `engine/api`, nie eine konkrete Implementierung. Auch
   `feature/media` kennt weder ExoPlayer noch `MediaMetadataRetriever`.
-- Nur `app` verdrahtet konkrete Klassen (`AppContainer`); dort liegt auch `AndroidSfxImporter`
+- Nur `app` verdrahtet konkrete Klassen (`AppContainer`); dort liegen auch `AndroidProjectMediaImporter`
+  und `AndroidProjectThumbnails` (Import mit Berechtigung oder Kopie, Vorschaubilder), `SharedMedia`
+  (liest Teilen-Intents in `MainActivity`) und `AndroidSfxImporter`
   (liest gewählte Dateien über den ContentResolver und kopiert sie in die SFX-Bibliothek).
 - Jeder Bildschirm besteht aus einem Wrapper (ViewModel, Dialoge, Effekte) und einem
   **zustandslosen** Inhalt (`MediaPoolContent`, `MediaPlayerContent` usw.). Plattformabhängiges wie
@@ -606,11 +624,25 @@ UI (Compose) ──Aktion──▶ ViewModel ──ClipEdits/TimelineOps──�
 | Ebene | Inhalt |
 |---|---|
 | **Unit-Tests (JVM)** | **Export** (`ExportTest`, 6 Tests: Bildgrößen für 1080p/4K × 16:9/9:16/1:1 und individuell (gerade Kanten), Prüfung von Bildrate, Bitrate, Größe und Seitenverhältnis, Videobitrate nach Qualität und Codec, Dateigröße, Bildanzahl und Bildzeitpunkte für alle Bildraten (gleich den Bildanfängen der Vorschau, auch 29,97 fps), Restzeit, Dateinamen, Vorgaben aus dem Projekt), **Keyframes** (`KeyframesTest`, 11 Tests: alle vier Verläufe (Endpunkte, Mittelwerte, monoton), Interpolation mit Halten vor/nach den Keyframes und Verlauf je Abschnitt, „Video wächst von 40 % auf 100 %“ linear und mit Ease In/Out, „Musik beginnt laut und wird leiser“, alle Eigenschaften samt Begrenzung, Effektintensität skaliert den Blur-Radius, nicht animiert = fester Wert, nur passende Clips, gesperrte Spur; Setzen ersetzt innerhalb eines halben Bildes, Setzen mit aktuellem Wert verändert das Bild nicht; Verschieben einzeln/gemeinsam/begrenzt/auf einen anderen Keyframe; Löschen, Verlauf, Wert; Kopieren und Einfügen mit Abständen, in Bild und Ton und in einen anderen Clip mit gleichem Effekttyp; Keyframes bleiben beim Trimmen am Inhalt, Teilen ohne Sprung, Effekt entfernen entfernt seine Keyframes; Übernahme alter Lautstärke-Keyframes), **Mixer** (`AudioMixerTest.easedVolumeKeyframesAreSampleExactAndIndependentOfBlockSize`: Ease-In/Out-Lautstärke in 256er-, 2048er- und 333er-Blöcken **bitgleich**, Pegel folgt der Kurve auf 0,05 dB), **Übergänge** (`TransitionsTest`, 5 Tests: Schnittübergang mittig auf dem Schnitt und am folgenden Clip gespeichert, Quellzeiten mit Handles, Begrenzung und Einstellen der Dauer, Art wechseln behält die Dauer, Fades nur am passenden Rand, Randübergänge überschneiden sich nie, Übergang über die Spur darunter, Teilen behält Übergänge außen, auseinandergeschobene Clips → Randübergang, Entfernen, „auf alle Schnitte“), **Farb-Pipeline** (`ColorPipelineTest`, 9 Tests: neutral = unverändert und ohne Shader-Stufen, Belichtung verdoppelt lineares Licht, Temperatur/Tönung, Kontrast/Helligkeit/Schatten/Lichter, Sättigung −100 = grau, Farbton 120° = Rot → Grün, Farbräder (Lift hebt Schwarz, Weiß bleibt), Kurven inkl. Invertieren, LUT mit Intensität und fehlender LUT, Rundung wie eine RGBA8-Fläche), **Bild-Modell** (`VideoLookTest`, 6 Tests: Begrenzung, nur Videoclips, Effektliste/Reihenfolge, Transformation übersteht Teilen, monotone Kurven und Punktbearbeitung, .cube 3D/1D/Rundreise/Fehlerfälle, Werks-LUTs), **Effekte** (`EffectsTest`, 13 Tests, Messsignale mit Goertzel/RMS: gemessener EQ-Frequenzgang = gezeichnete Kurve (± 0,3 dB), Low Cut/High Shelf, flacher EQ bitgenau neutral; Compressor-Kennlinie und Make-up; Limiter überschreitet nie die Obergrenze und klirrt kaum (< −30 dB); Gate schließt/öffnet; Noise Reduction senkt Rauschen > 12 dB und erhält einen Ton (± 1,5 dB); Hall mit Pre-Delay und Abklingen; Delay-Zeit, Feedback und Ping-Pong; Distortion erzeugt Oberwellen; Stereobreite 0 % = mono, 200 % = vierfache Seitenenergie; De-Esser senkt 7 kHz > 6 dB, 200 Hz unverändert; Reihenfolge und Bypass in der Kette, Zustand bleibt bei Parameteränderung, Latenzsumme), **Mixer mit Effekten** (`MixerEffectsTest`, 6 Tests: Spur-EQ wirkt nur auf seine Spur, Master-Compressor und Pegelreduktions-Meldung, Master-Limiter hält −1 dBFS, Latenzausgleich (Clipstart trotz 584 Samples Effektlatenz), Reihenfolge Distortion/Gate, Hall klingt nach dem Clipende aus und wird beim Sprung gelöscht), **Effekt-Modell** (`AudioEffectsTest`, 5 Tests) und **Presets** (`PresetRepositoryTest`: eigene Presets überstehen den Neustart, gleicher Name ersetzt, Effektketten werden mit dem Projekt gespeichert), **Audio-DSP** (`AudioMixerTest`, `ResamplerTest`, 15 Tests: Summe der Spuren, Clip-/Spur-/Master-Verstärkung, stumm/solo/Master stumm, Panorama, samplegenauer Clipstart, Quell-In, Fades, Keyframes, Limiter und Übersteuerung, Glättung von Reglersprüngen, Ein-/Ausblendung ohne Knacken, Pegelanzeige; Resampling 44,1 → 48 kHz mit < 0,3 % Abweichung, Anti-Aliasing > 40 dB, stückweise = am Stück, Kanalabbildung), **Audio-Modell** (`AudioMixTest`, 8 Tests: dB, Panorama-Gesetz, Fade-Kurve, Keyframe-Interpolation und -Verankerung beim Trimmen, Teilen, Fade-Begrenzung, alle Audio-Bearbeitungen), **Schnittfunktionen** (`ClipEditsTest`, 24 Tests: Gruppenverschiebung, Spurwechsel mit Ausweichen, Kollision, Nudge, Trim an Bildgrenzen, Quell- und Nachbargrenzen, Quellende, Mindestlänge, Standbilder, Trim zum Abspielkopf, Teilen mit Quellkontinuität, Ripple-Löschen, Kopieren/Einfügen mit Verknüpfung und Ausweichen, Duplizieren, Verknüpfen, Sperren), Timeline-Operationen, **Multitrack** (Standardspuren, Spuren hinzufügen/löschen, eindeutige IDs, Überlagerung auf verschiedenen Spuren, Kollision auf derselben Spur, Typ- und Sperrprüfung, verknüpfter Ton weicht aus, stumm/solo), Timecode, Formaterkennung, Medienbeschreibungen, alte Projektdateien, Repository |
-| **Screenshots (Paparazzi)** | 70 Bildschirmzustände, darunter die SFX-Bibliothek (Liste mit Wellenformen und laufender Wiedergabe, Suche mit Kategorie, Löschen mit Projekthinweis, leer, quer), der SFX-Reiter im Editor (hoch und im Querformat-Schnittmodus) und die Startseite mit SFX-Kachel; ferner darunter der Querformat-Schnittmodus mit 9:16- und 16:9-Projekt auf kleinem Handy (Nexus 5), Pixel 6 und Tablet (Pixel C), mit Audio-Bedienfeld, Einzelspur quer (9:16, 16:9) und hoch (kleines Handy), die bisherige Querformat-Ansicht und der Editor auf dem Tablet hochkant; außerdem darunter Export (Einstellungen, individuell mit H.265, Fortschritt, fertig, Fehler), darunter Keyframe-Editor (Skalierung aktiv mit Kurve, Lautstärke aktiv, quer), darunter Übergangsbibliothek und -bearbeitung (hoch und quer) mit Marken in der Timeline, darunter Farbe (Korrektur, Farbräder, Kurven, LUT, quer) und Effekte (Liste, Transform), darunter Effektkette, EQ-Editor (hoch und quer), Compressor-Editor und Master-Kette, darunter Audio-Bereich Clip und Mixer (hoch und quer), darunter Einzelspur-Ansicht Video (hoch) und Audio (quer), darunter Mehrfachauswahl mit Trim-Griffen, darunter Multitrack-Editor hoch/quer mit Filmstreifen, Wellenformen und Überlagerung sowie Platzhalter-Zustand |
+| **Screenshots (Paparazzi)** | 76 Bildschirmzustände, darunter die Startseite mit Vorschaubildern und Platzhaltern (hoch und quer), die Pop-ups „Neues Projekt erstellen“, „Projekt umbenennen“ und „Medien übernehmen“, der Import-Fortschritt und der Projektbrowser mit Vorschaubildern; ferner darunter die SFX-Bibliothek (Liste mit Wellenformen und laufender Wiedergabe, Suche mit Kategorie, Löschen mit Projekthinweis, leer, quer), der SFX-Reiter im Editor (hoch und im Querformat-Schnittmodus) und die Startseite mit SFX-Kachel; ferner darunter der Querformat-Schnittmodus mit 9:16- und 16:9-Projekt auf kleinem Handy (Nexus 5), Pixel 6 und Tablet (Pixel C), mit Audio-Bedienfeld, Einzelspur quer (9:16, 16:9) und hoch (kleines Handy), die bisherige Querformat-Ansicht und der Editor auf dem Tablet hochkant; außerdem darunter Export (Einstellungen, individuell mit H.265, Fortschritt, fertig, Fehler), darunter Keyframe-Editor (Skalierung aktiv mit Kurve, Lautstärke aktiv, quer), darunter Übergangsbibliothek und -bearbeitung (hoch und quer) mit Marken in der Timeline, darunter Farbe (Korrektur, Farbräder, Kurven, LUT, quer) und Effekte (Liste, Transform), darunter Effektkette, EQ-Editor (hoch und quer), Compressor-Editor und Master-Kette, darunter Audio-Bereich Clip und Mixer (hoch und quer), darunter Einzelspur-Ansicht Video (hoch) und Audio (quer), darunter Mehrfachauswahl mit Trim-Griffen, darunter Multitrack-Editor hoch/quer mit Filmstreifen, Wellenformen und Überlagerung sowie Platzhalter-Zustand |
 | **Hinweis Screenshots** | Beim Qualitätscheck 1.1.0 fiel auf, dass die Paparazzi-Screenshots seit etwa Build 31 nicht mehr gerendert wurden: Ein Kompilierfehler im Testcode wurde durch `continue-on-error` in der CI verschluckt, die „51 Screenshot-Zustände“ in 1.0.0 waren also nicht aktuell geprüft. Behoben in Build 73; der Schritt bricht den CI-Lauf jetzt bei Fehlern ab. |
 | **Gerätetests (Emulator, Android 10)** | Mit echten, per ffmpeg erzeugten Dateien in allen 7 Formaten (`app/src/androidTest/assets/media`). Siehe unten. |
 
 **Gerätetests im Detail**
+
+- `HomeImportUiTest` (neu in 1.3.0):
+  - `newProjectDialogRenameDeleteAndPosters`: Vorschaubild für ein Projekt mit Video (Datei
+    gespeichert, Bildinhalt aus dem Video, beim zweiten Mal unverändert wiederverwendet), Platzhalter
+    für ein leeres Projekt; Pop-up „Neues Projekt erstellen“: OK gesperrt bei leerem und nur aus
+    Leerzeichen bestehendem Namen, Fehlertext, Abbrechen legt nichts an, OK legt an und öffnet den
+    Editor; im Editor „Vorschaubild“ → gewähltes Bild gespeichert; Umbenennen (leer gesperrt);
+    „Automatisches Vorschaubild“; Löschen; „Videos importieren“ öffnet die Android-Dateiauswahl
+    (Bildschirmfoto `57_dateiauswahl`)
+  - `sharedMediaGoIntoNewAndExistingProjects`: vier Dateien gleichzeitig teilen (`ACTION_SEND_MULTIPLE`,
+    Video hochkant, Video, Foto, Musik, nur vorübergehende Freigabe) → neues Projekt „E2E Geteilt“ im
+    Format 1080 × 1920, alle vier im Medienpool und in der Timeline, als Kopie im App-Speicher
+    byte-gleich, Originale unverändert; ein Video teilen (`ACTION_SEND`) → in ein vorhandenes Projekt;
+    ein Video aus der Mediathek mit Leseberechtigung → der Mediathek-URI bleibt (keine Kopie)
 
 - `SfxLibraryUiTest` (neu in 1.2.0) – SFX-Bibliothek in der echten App: Import von sechs Dateien auf
   einmal (WAV, MP3, AAC, M4A importiert; OGG „nicht unterstützt“, kaputte WAV „nicht lesbar“), Kopien
@@ -852,7 +884,7 @@ jede Sekunde angefordert.
   hinzufügen, Wiedergabe (Timecode läuft von 2 s bis zum Ende, 7 s) und Querformat. Dabei
   entstehen Bildschirmfotos.
 
-Stand Build 81 (Version 1.2.0): **53 von 53 Gerätetests bestanden** auf dem Emulator (Android 10, Pixel-6-Profil).
+Stand Build 84 (Version 1.3.0): **55 Gerätetests bestanden** auf dem Emulator (Android 10, Pixel-6-Profil).
 
 - `MediaEngineDeviceTest.probeReadsAllSupportedFormats`: Format, Typ, Dauer (±150 ms),
   Auflösung, Bildrate, Abtastrate, Kanäle und Codecs aller 7 Formate
@@ -906,6 +938,17 @@ Store-Veröffentlichung ist er durch einen geheimen Schlüssel zu ersetzen.
 
 ## 6. Bekannte Einschränkungen
 
+- **Import und Teilen:** Die Bedienung der fremden Android-Oberflächen (Dateiauswahl, Galerie-„Teilen“,
+  Berechtigungsdialog) ist nicht automatisiert getestet; die Tests rufen die App mit denselben
+  Intents und URIs auf, wie es die Galerie tut. Kopierte Dateien (bei nur vorübergehender Freigabe)
+  belegen Speicher in der App und werden noch nicht aufgeräumt, wenn ihr Projekt gelöscht wird. Die
+  Auswahl ist auf das Storage Access Framework gestützt (nicht den neueren Photo Picker), damit auch
+  Audio gewählt werden kann. Beim Teilen in ein vorhandenes Projekt stehen die 5 zuletzt bearbeiteten
+  zur Wahl.
+- **Vorschaubilder:** Das automatische Bild ist ein einzelnes Videobild ohne Farbkorrektur und
+  Effekte (das gewählte Bild aus dem Editor enthält sie). Ohne GPU-Vorschau kann kein Bild aus dem
+  Editor gewählt werden. Ein neues Projekt hat immer 16:9 / 1080p / 30 fps, solange es nicht aus
+  importierten Medien entsteht.
 - **SFX-Bibliothek:** Der Import über den System-Dateimanager selbst ist nicht automatisiert getestet
   (fremde System-Oberfläche); die Tests nutzen dieselbe Import-Logik mit Dateien aus dem App-Cache.
   Gelöschte Soundeffekte belegen Speicher bis zum nächsten App-Start (bzw. solange ein Projekt sie
@@ -1017,8 +1060,10 @@ core/model/                         Projekt, Timeline, TimelineOps, ClipEdits (S
                                     Transitions (Übergänge, TransitionLayout, TransitionEdits),
                                     Keyframes (Animation, Verläufe, KeyframeEdits, ProjectMigrations),
                                     Export (ExportSettings, ExportPlan), EditorLayout (Aufteilung im Querformat),
-                                    SoundEffects (SoundEffect, SfxLibraryOps, SfxPlacement, SfxUsage), MediaAsset (+ Tests)
+                                    SoundEffects (SoundEffect, SfxLibraryOps, SfxPlacement, SfxUsage),
+                                    ProjectStart (ProjectNames, ProjectPoster, ImportedProjectSettings), MediaAsset (+ Tests)
 core/data/                          ProjectRepository, FileProjectRepository, PresetRepository, LutRepository,
+                                    ProjectStartServices (ProjectThumbnails, ProjectMediaImporter, IncomingMedia),
                                     SfxRepository (SFX-Bibliothek, Import, Aufräumen) (+ Tests)
 core/designsystem/                  Theme, Komponenten, AsyncFileImage/ImageMemoryCache
 engine/api/                         Schnittstellen: MediaServices, AudioEngine, MediaProbe …; audio/: MixPlan, AudioMixer, StereoResampler;
