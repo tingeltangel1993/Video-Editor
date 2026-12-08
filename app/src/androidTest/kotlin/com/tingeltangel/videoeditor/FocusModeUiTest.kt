@@ -126,7 +126,7 @@ class FocusModeUiTest {
             tapAt(2.5)
             compose.waitFor(hasText("2 Clips"))
             assertTrue(compose.text("focus_clip_info").startsWith("Hochkant · Start 00:00:01:00 · Dauer 00:00:03:00"))
-            TestMedia.screenshot("17_einzelspur_video")
+            shot("17_einzelspur_video")
 
             // 3) Präzise verschieben: ±1 und ±10 Bilder
             compose.onNodeWithContentDescription("1 Bild später").performClick()
@@ -194,7 +194,7 @@ class FocusModeUiTest {
             assertEquals("Projekt unverändert", beforeSwitch, stored())
             assertEquals("Auswahl bleibt", selectionBefore, compose.text("selection_count"))
             assertTrue("Undo-Verlauf bleibt", compose.onNodeWithContentDescription("Rückgängig").fetchSemanticsNode().config.getOrNull(SemanticsProperties.Disabled) == null)
-            TestMedia.screenshot("18_zurueck_in_der_uebersicht")
+            shot("18_zurueck_in_der_uebersicht")
 
             // 10) Audiospur: über V2 öffnen und mit „Spur darunter“ zu A3 wechseln
             compose.onNodeWithContentDescription("V2 vergrößern").performClick()
@@ -213,7 +213,7 @@ class FocusModeUiTest {
             val musik = stored().findClip("musik")!!
             assertTrue("Start ≈ 1 s (${musik.startUs})", abs(musik.startUs - 1_000_000) <= 3 * frameUs)
             assertEquals("Quell-In = Trim", musik.startUs - 500_000, musik.sourceInUs)
-            TestMedia.screenshot("19_einzelspur_audio")
+            shot("19_einzelspur_audio")
             // Audio teilen am Abspielkopf (2 s)
             tool("Teilen")
             waitStored("Musik geteilt") { it.track("A3")!!.clips.size == 2 }
@@ -245,7 +245,7 @@ class FocusModeUiTest {
             val landscapeWidth = compose.onRoot().fetchSemanticsNode().size.width
             Log.i("DeviceTest", "Querformat: Spur $lane px, nutzbar $usable px, Bildschirm $landscapeWidth px")
             assertTrue("volle nutzbare Breite im Querformat ($lane von $usable)", lane >= usable - 2f && lane >= landscapeWidth * 0.9f)
-            TestMedia.screenshot("20_einzelspur_querformat")
+            shot("20_einzelspur_querformat")
             compose.onNodeWithTag("focus_track_area").performTouchInput { doubleClick(Offset(width * 0.9f, height * 0.5f)) }
             compose.waitFor(hasTestTag("track_header_V1"))
             scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
@@ -259,6 +259,13 @@ class FocusModeUiTest {
     }
 
     // region Hilfen
+
+    /** Bildschirmfoto erst, wenn die Oberfläche den neuesten Stand gezeichnet hat. */
+    private fun shot(name: String) {
+        compose.waitForIdle()
+        Thread.sleep(300)
+        TestMedia.screenshot(name)
+    }
 
     /** Sichtbarer Bereich der Einzelspur laut Positionsanzeige (Sekunden). */
     private fun visibleRange(): Pair<Double, Double> {

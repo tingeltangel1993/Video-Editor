@@ -1,7 +1,7 @@
 # Video Editor – Projektstatus
 
-**Version:** 0.4.0 (Schnittfunktionen)
-**Stand:** 07.12.2026
+**Version:** 0.5.0 (Einzelspur-Ansicht)
+**Stand:** 08.12.2026
 **Plattform:** Android 8.0+ (minSdk 26, targetSdk 35) · Kotlin 2.1 · Jetpack Compose (Material 3) · Media3 1.6
 
 ---
@@ -13,11 +13,32 @@
 | 0.1.0 | Grundgerüst: modulare Architektur, Dark-Mode-Oberfläche, Projekte, Schnittoberfläche (Hoch/Quer), Timeline, Werkzeugleiste, Einstellungen |
 | 0.2.0 | Medienmanagement: Import über den Dateimanager, Medienpool mit Vorschaubildern und Dateiinformationen, Player mit Ton und Vollbild, Medien zur Timeline hinzufügen, Gerätetests auf dem Emulator |
 | 0.3.0 | Multitrack-Timeline: 4 Video- und 4 Audiospuren, beliebig erweiterbar; Clips überlagern sich auf verschiedenen Spuren; echte gleichzeitige Mehrspur-Audiowiedergabe; Touch-Timeline mit Scrollen, Zoom, Lineal, Playhead, Filmstreifen und Wellenformen |
-| **0.4.0** | **Schnittfunktionen:** Auswahl und Mehrfachauswahl, Verschieben (auch auf andere Spuren, ganze Gruppen), Trimmen an Griffen, Teilen, Löschen, Ripple-Löschen, Kopieren/Einfügen, Duplizieren, Undo/Redo, magnetisches Einrasten, bildgenaues Verschieben, Bild und Ton getrennt oder verknüpft bearbeiten – alles framegenau |
+| 0.4.0 | Schnittfunktionen: Auswahl und Mehrfachauswahl, Verschieben (auch auf andere Spuren, ganze Gruppen), Trimmen an Griffen, Teilen, Löschen, Ripple-Löschen, Kopieren/Einfügen, Duplizieren, Undo/Redo, magnetisches Einrasten, bildgenaues Verschieben, Bild und Ton getrennt oder verknüpft bearbeiten – alles framegenau |
+| **0.5.0** | **Einzelspur-Ansicht:** jede Video- und Audiospur einzeln vergrößert über die volle Breite – große Filmstreifen/Wellenformen, Zoom bis auf Einzelbilder, Positionsanzeige als Timecode, Auswahl, Verschieben (auch ±1/±10 Bilder), Trimmen, Schneiden; fünf Wege zurück zur Übersicht ohne Datenverlust |
 
 ## 2. Was funktioniert
 
-### 2.1 Schnittfunktionen (neu in 0.4.0)
+### 2.1 Einzelspur-Ansicht (neu in 0.5.0)
+
+Jede Spur – Video wie Audio – lässt sich einzeln vergrößern. Die Spur nutzt dann die **volle
+Bildschirmbreite** (keine Spurköpfe) und die ganze verfügbare Höhe; der Viewer wird kleiner.
+
+| Bereich | Umsetzung |
+|---|---|
+| **Öffnen** | Symbol „⤢ vergrößern“ im Spurkopf, Spurmenü „Einzelspur-Ansicht“ oder **Doppeltippen** auf die Spur. |
+| **Zurück zur Übersicht** | 1) Schaltfläche **„← Übersicht“** oben links, 2) schwebende Schaltfläche **„Übersicht“** unten rechts im Daumenbereich, 3) **System-Zurück** (Taste oder Randwischen), 4) **Wischen nach unten** auf der Spur, 5) **Doppeltippen** auf die Spur. |
+| **Nichts geht verloren** | Die Ansicht ist nur eine andere Darstellung desselben Projekts. Clips, Auswahl, Zwischenablage, Modi (Mehrfach/Magnet/Verknüpft) und Undo-Verlauf liegen im ViewModel und bleiben beim Wechsel unverändert; Bildlauf und Zoom beider Ansichten werden getrennt gemerkt. Bearbeitungen an verknüpften Partnern auf anderen Spuren (z. B. der Ton beim Trimmen eines Videos) werden normal mit ausgeführt. Wird die Spur gelöscht (z. B. durch Rückgängig), kehrt die Ansicht automatisch zur Übersicht zurück. |
+| **Vergrößerte Darstellung** | Eine einzige, hohe Spur: Filmstreifen-Kacheln bzw. Wellenform in voller Höhe; Spurname, Typ und Clipanzahl in der Kopfzeile, dazu die Spurschalter (Sichtbar bzw. Stumm/Solo, Sperren). „∧/∨“ wechselt direkt zur Spur darüber/darunter, ohne die Ansicht zu verlassen. |
+| **Zoom** | Beim Öffnen 2,5-mal stärker als die Übersicht und auf den ausgewählten Clip bzw. den Abspielkopf zentriert. „−/+“ (Faktor 1,5), Zwei-Finger-Geste und „Einpassen“. Bis 1 500 dp/s – bei 30 fps 50 dp pro Bild. |
+| **Horizontal scrollen** | Wischen mit Schwung; der Abspielkopf bleibt bei Wiedergabe sichtbar. |
+| **Präzise Positionsanzeige** | Abspielkopf und sichtbarer Bereich als Timecode HH:MM:SS:FF; für den ausgewählten Clip Start und Dauer (im Querformat zusätzlich Ende und Quell-In). Lineal mit Bildmarken bei starkem Zoom. |
+| **Clip-Auswahl** | Wie in der Übersicht (Tippen, Mehrfachauswahl, verknüpfte Auswahl). |
+| **Präzises Verschieben** | Ziehen (langes Drücken) mit Magnet oder bildgenau, dazu die Schaltflächen **−10, −1, +1, +10 Bilder**. |
+| **Schneiden und Trimmen** | Trim-Griffe an ausgewählten Clips, „Teilen“, „Anfang/Ende hier“ und alle übrigen Werkzeuge der Werkzeugleiste wirken unverändert. |
+| **Audio-Wellenformen** | Echte Wellenformen in voller Spurhöhe. |
+| **Hoch- und Querformat** | Hochformat: Kopfzeile, Zoom/Nudge-Zeile, Schnittleiste, Positionsanzeige, Lineal, Spur. Querformat: Zoom und Nudge in der Kopfzeile, Positionsanzeige einzeilig, damit die Spur hoch bleibt; der kleine Viewer blendet dann seine Einblendungen aus. |
+
+### 2.2 Schnittfunktionen (seit 0.4.0)
 
 Alle Funktionen sind echte Operationen auf dem Projektmodell (`core/model/ClipEdits.kt`). Jede
 Bearbeitung wird sofort gespeichert, ist ein Schritt im Undo-Verlauf und wirkt sofort auf die
@@ -50,14 +71,14 @@ und Duplikate beginnen dann auf der nächsten Bildgrenze.
 **Meldungen** (z. B. „Dort ist kein Platz“, „1 Clip kopiert“) erscheinen jetzt oben unter der
 Kopfzeile, damit Werkzeuge und Timeline im Daumenbereich frei bleiben.
 
-### 2.2 Multitrack-Timeline (seit 0.3.0)
+### 2.3 Multitrack-Timeline (seit 0.3.0)
 
 | Bereich | Stand |
 |---|---|
 | **Spuren** | Standard: **V4, V3, V2, V1** (oben) und **A1, A2, A3, A4** (unten). Weitere Spuren über „+ Spur“ (Videospuren kommen oben hinzu, Audiospuren unten; IDs werden nie doppelt vergeben). Spuren lassen sich löschen; je Typ bleibt mindestens eine erhalten. |
 | **Technische Unabhängigkeit** | Jede Spur ist ein eigenes Objekt im Projekt mit eigener Clipliste und eigenen Zuständen: sichtbar (Video), stumm, solo, Lautstärke (Audio), gesperrt. Alle Zustände werden gespeichert, sind rückgängig machbar und wirken auf Bearbeitung und Wiedergabe. |
 | **Überlagerung** | Clips auf verschiedenen Videospuren dürfen sich zeitlich überlappen; die oberste sichtbare Spur liegt im Bild vorne. Der Viewer zeigt die Anzahl der Ebenen („2 Ebenen“). Innerhalb einer Spur verhindert eine Kollisionsprüfung Überlappungen. |
-| **Clips verschieben** | Siehe 2.1: zeitlich und auf jede andere Spur gleichen Typs, einzeln oder als Gruppe. Verknüpfter Originalton weicht auf die nächste freie Audiospur aus, wenn seine Spur belegt ist (wie in Resolve). Gesperrte Spuren lehnen Änderungen ab. |
+| **Clips verschieben** | Siehe 2.2: zeitlich und auf jede andere Spur gleichen Typs, einzeln oder als Gruppe. Verknüpfter Originalton weicht auf die nächste freie Audiospur aus, wenn seine Spur belegt ist (wie in Resolve). Gesperrte Spuren lehnen Änderungen ab. |
 | **Mehrspur-Audio** | **Jede Audiospur hat einen eigenen Media3-Player** und spielt ihre Clips als durchgehende Sequenz: Lücken werden mit Stille gefüllt, Clips auf Quell-In/Out beschnitten. Alle Spuren laufen gleichzeitig, Android mischt sie. Sie folgen der Timeline-Uhr und werden bei mehr als 120 ms Abweichung nachgeführt. Stumm, Solo und Lautstärke wirken sofort pro Spur. Beim Originalton von Videos ist die Bilddekodierung abgeschaltet. |
 | **Horizontal scrollen** | Wischen, mit Schwung (Spline-Ausrollen wie bei Android-Listen). Der Playhead wird bei Wiedergabe und Sprüngen sichtbar gehalten, außer während der Nutzer die Timeline berührt. |
 | **Vertikal scrollen** | Wischen in der Spurfläche oder auf den Spurköpfen; die Spurköpfe laufen exakt mit. |
@@ -69,7 +90,7 @@ Kopfzeile, damit Werkzeuge und Timeline im Daumenbereich frei bleiben.
 | **Audio-Clips mit Wellenform** | **Echte Wellenformen:** Die Tonspur wird dekodiert (MediaCodec, WAV direkt gelesen), 50 Spitzenwerte pro Sekunde, gecacht und logarithmisch (dB) dargestellt. Bis zur Berechnung erscheint ein deutlich blasser Platzhalter mit dem Hinweis „Wellenform wird berechnet …“. |
 | **Viewer** | Zeigt beim Scrubben und Abspielen das Filmstreifen-Bild der obersten Ebene an der aktuellen Quellzeit, bis die Video-Engine echte Bilder liefert. |
 
-### 2.3 Medienmanagement (seit 0.2.0)
+### 2.4 Medienmanagement (seit 0.2.0)
 
 | Bereich | Stand |
 |---|---|
@@ -84,7 +105,7 @@ Kopfzeile, damit Werkzeuge und Timeline im Daumenbereich frei bleiben.
 | **Dateiinformationen** | Detailbereich im Player: Datei, Video/Bild, Audio, Status und Verwendung in der Timeline. Im Hochformat unter dem Bild, im Querformat als Seitenleiste. |
 | **Zur Timeline** | Aus dem Pool (einzeln oder Mehrfachauswahl, in Import-Reihenfolge) oder direkt aus dem Player. Video → V1 und Originalton verknüpft auf A1; Audio → A2; Bilder → V1 mit 5 s. Der Editor übernimmt die Änderung sofort und kann sie rückgängig machen. |
 
-### 2.4 Grundgerüst (seit 0.1.0)
+### 2.5 Grundgerüst (seit 0.1.0)
 
 | Bereich | Stand |
 |---|---|
@@ -92,7 +113,7 @@ Kopfzeile, damit Werkzeuge und Timeline im Daumenbereich frei bleiben.
 | **Neues Projekt** | Seitenverhältnis (16:9, 9:16, 1:1, 4:5, 21:9), Auflösung (720p bis 4K), Bildrate (23,976 bis 60 fps) |
 | **Projekte öffnen** | Suche, Sortierung, Löschen |
 | **Schnittoberfläche** | Layout im Stil von Resolve, Hoch- und Querformat. Werkzeug **„Medien“** öffnet den Medienpool. |
-| **Bearbeitung** | Siehe 2.1 |
+| **Bearbeitung** | Siehe 2.2 |
 | **Projekteinstellungen** | Video- und Audioformat, Infos, Löschen |
 | **Speicherung** | Jede Änderung sofort und atomar als JSON (`files/projects/*.vep.json`). Ältere Projektdateien bleiben lesbar. |
 
@@ -182,6 +203,13 @@ UI (Compose) ──Aktion──▶ ViewModel ──ClipEdits/TimelineOps──�
   wird jede Bewegung zum Trim – ohne langes Drücken. Sonst gilt: Tippen wählt, Wischen scrollt,
   langes Drücken zieht. Während eines Zugs/Trims zeichnet die Spurfläche die Vorschau-Timeline.
 - **Schnittleiste** (`TimelineEditBar`) über dem Lineal: Mehrfach, Magnet, Verknüpft, Auswahlanzahl.
+- **Einzelspur-Ansicht** (`FocusTrackPane`): verwendet dieselbe Spurfläche (`TrackArea`) und dasselbe
+  Lineal wie die Übersicht, nur mit einem `TrackLayout`, das genau eine Spur in voller Höhe enthält.
+  Die Spurfläche sucht Spuren über ihre ID statt über den Index, deshalb funktionieren Auswahl,
+  Trim-Griffe, Ziehen und Magnet unverändert. `EditorUiState.focusedTrackId` schaltet die Ansicht um;
+  `TimelineViewports` (oberhalb des Umschaltens gehalten) bewahrt Bildlauf und Zoom beider Ansichten.
+  Wischen nach unten und Doppeltippen erkennt der Gesten-Erkenner der Spurfläche, System-Zurück ein
+  `BackHandler`.
 
 ### 3.5 Stabilität und Speichermanagement
 
@@ -220,10 +248,21 @@ UI (Compose) ──Aktion──▶ ViewModel ──ClipEdits/TimelineOps──�
 | Ebene | Inhalt |
 |---|---|
 | **Unit-Tests (JVM)** | **Schnittfunktionen** (`ClipEditsTest`, 24 Tests: Gruppenverschiebung, Spurwechsel mit Ausweichen, Kollision, Nudge, Trim an Bildgrenzen, Quell- und Nachbargrenzen, Quellende, Mindestlänge, Standbilder, Trim zum Abspielkopf, Teilen mit Quellkontinuität, Ripple-Löschen, Kopieren/Einfügen mit Verknüpfung und Ausweichen, Duplizieren, Verknüpfen, Sperren), Timeline-Operationen, **Multitrack** (Standardspuren, Spuren hinzufügen/löschen, eindeutige IDs, Überlagerung auf verschiedenen Spuren, Kollision auf derselben Spur, Typ- und Sperrprüfung, verknüpfter Ton weicht aus, stumm/solo), Timecode, Formaterkennung, Medienbeschreibungen, alte Projektdateien, Repository |
-| **Screenshots (Paparazzi)** | 23 Bildschirmzustände, darunter Mehrfachauswahl mit Trim-Griffen, darunter Multitrack-Editor hoch/quer mit Filmstreifen, Wellenformen und Überlagerung sowie Platzhalter-Zustand |
+| **Screenshots (Paparazzi)** | 25 Bildschirmzustände, darunter Einzelspur-Ansicht Video (hoch) und Audio (quer), darunter Mehrfachauswahl mit Trim-Griffen, darunter Multitrack-Editor hoch/quer mit Filmstreifen, Wellenformen und Überlagerung sowie Platzhalter-Zustand |
 | **Gerätetests (Emulator, Android 10)** | Mit echten, per ffmpeg erzeugten Dateien in allen 7 Formaten (`app/src/androidTest/assets/media`). Siehe unten. |
 
 **Gerätetests im Detail**
+
+- `FocusModeUiTest` (Smartphone-Emulator, Pixel-6-Profil, hoch und quer): V2 über das
+  Vergrößern-Symbol öffnen → Übersicht ausgeblendet, Spur nutzt die volle Breite, Zoom 250 %; Clip
+  antippen → Positionsanzeige „Hochkant · Start 00:00:01:00 · Dauer 00:00:03:00“; ±1/±10 Bilder
+  (Ton wandert mit); Zoom per Schaltfläche und Zwei-Finger-Geste; Einpassen und horizontales
+  Scrollen; Ziehen um 0,5 s auf Bildgrenze; Trimmen am Griff (−0,7 s, Ton mit); Teilen am
+  Lineal-Abspielkopf („Position 00:00:02:00“). Zurück über „Übersicht“: **gespeichertes Projekt
+  unverändert, Auswahl und Undo bleiben**. Audiospur A3 über „Spur darunter“, Musik-Clip
+  auswählen, Anfang trimmen (Quell-In wandert mit), teilen. Zurück per Wischen nach unten,
+  Öffnen per Doppeltippen, Zurück per System-Zurück-Taste, Querformat (volle nutzbare Breite),
+  Zurück per Doppeltippen. Am Ende sind alle Clips vorhanden. Bildschirmfotos 17–20.
 
 - `EditingViewModelDeviceTest` (8 Tests, echtes ViewModel mit echter Engine, echtem Speicher und
   echten Dateien, 30 fps): Auswahl einzeln/mehrfach/verknüpft/alle; Gruppe verschieben und auf V3
@@ -255,7 +294,7 @@ UI (Compose) ──Aktion──▶ ViewModel ──ClipEdits/TimelineOps──�
   hinzufügen, Wiedergabe (Timecode läuft von 2 s bis zum Ende, 7 s) und Querformat. Dabei
   entstehen Bildschirmfotos.
 
-Stand Build 26 (Version 0.4.0): **19 von 19 Gerätetests bestanden** auf dem Emulator (Android 10).
+Stand Build 31 (Version 0.5.0): **20 von 20 Gerätetests bestanden** auf dem Emulator (Android 10, Pixel-6-Profil).
 
 - `MediaEngineDeviceTest.probeReadsAllSupportedFormats`: Format, Typ, Dauer (±150 ms),
   Auflösung, Bildrate, Abtastrate, Kanäle und Codecs aller 7 Formate
@@ -311,6 +350,9 @@ Store-Veröffentlichung ist er durch einen geheimen Schlüssel zu ersetzen.
 - Ripple wirkt beim Löschen; Ripple-Trimmen, Rollen, Slip und Slide fehlen noch. Einfügen
   überschreibt nie, sondern weicht auf freie Spuren aus.
 - Der Viewer folgt Trims und Zügen erst nach dem Loslassen.
+- Einzelspur-Ansicht: Partner-Clips auf anderen Spuren (z. B. der verknüpfte Ton) werden mit
+  bearbeitet, aber nicht angezeigt; „Verknüpft“ ausschalten, um nur die sichtbare Spur zu ändern.
+  Im Querformat bleibt für den Viewer wenig Platz.
 - Im Hochformat ist die Timeline-Fläche knapp: Bei 8 Spuren sind die unteren Audiospuren erst nach
   vertikalem Scrollen sichtbar.
 - Persistente URI-Berechtigungen sind von Android begrenzt (128 bzw. 512 je App). Beim Entfernen
@@ -342,7 +384,7 @@ engine/android/                     AndroidMediaProbe, AndroidThumbnailProvider,
                                     MultiTrackAudioEngine, TimelinePlaybackEngine, PreviewEditorEngine
 feature/media/                      MediaPoolScreen, MediaPlayerScreen (+ ViewModels)
 feature/editor/                     EditorScreen, TimelinePane (Lineal, Spurköpfe, Spurfläche, Gesten, Trim-Griffe),
-                                    TimelineEditBar, timeline/TimelineState
+                                    FocusTrackPane (Einzelspur-Ansicht), TimelineEditBar, timeline/TimelineState
 feature/projects/ … feature/settings/ Übrige Bildschirme
 tools/screenshots/                  Paparazzi-Screenshot-Tests
 keystore/preview.jks                Öffentlicher Vorschau-Signaturschlüssel

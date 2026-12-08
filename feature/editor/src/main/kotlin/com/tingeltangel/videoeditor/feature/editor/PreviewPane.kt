@@ -86,6 +86,9 @@ fun PreviewPane(
         val containerRatio = maxWidth / maxHeight
         val frameWidth = if (containerRatio > ratio) maxHeight * ratio else maxWidth
         val frameHeight = if (containerRatio > ratio) maxHeight else maxWidth / ratio
+        // Sehr kleiner Viewer (Einzelspur-Ansicht im Querformat): Einblendungen nicht übereinanderlegen.
+        val showLabel = frameWidth >= 120.dp && frameHeight >= 48.dp
+        val showFormat = frameWidth >= 200.dp && frameHeight >= 100.dp
 
         Box(
             modifier = Modifier
@@ -108,7 +111,7 @@ fun PreviewPane(
                 else -> ViewerMessage(Icons.Rounded.Movie, "Kein Bild an dieser Position", null)
             }
             if (showSafeAreas) SafeAreaOverlay(Modifier.matchParentSize())
-            if (clip != null) {
+            if (clip != null && showLabel) {
                 Text(
                     text = if (layers.size > 1) "${clip.name} · ${layers.size} Ebenen" else clip.name,
                     style = MaterialTheme.typography.labelSmall,
@@ -123,7 +126,7 @@ fun PreviewPane(
                         .testTag("viewer_layers"),
                 )
             }
-            Text(
+            if (showFormat) Text(
                 text = "${project.settings.resolution.label} · ${project.settings.frameRate.label}",
                 style = VeTextStyles.TimecodeSmall,
                 color = VeColors.TextSecondary,
