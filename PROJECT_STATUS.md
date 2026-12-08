@@ -1,8 +1,99 @@
 # Video Editor – Projektstatus
 
-**Version:** 0.11.0 (Export)
+**Version:** 1.0.0 (erste Release-Version nach vollständigem Qualitätscheck)
 **Stand:** 08.12.2026
 **Plattform:** Android 8.0+ (minSdk 26, targetSdk 35) · Kotlin 2.1 · Jetpack Compose (Material 3) · Media3 1.6
+
+---
+
+## Release 1.0.0 auf einen Blick
+
+| | |
+|---|---|
+| **Release-APK** | GitHub-Release **`v1.0.0`** im Repository `tingeltangel1993/Video-Editor`, Datei **`VideoEditor-1.0.0.apk`** – <https://github.com/tingeltangel1993/Video-Editor/releases/tag/v1.0.0> |
+| **Gebaut von** | CI-Lauf __TAGRUN__ zum Tag `v1.0.0`. Er baut denselben Code wie Build 70 (Commit `6f847e6`) und wiederholt vor dem Veröffentlichen alle Tests und die Installationsprüfung. |
+| **Prüfsumme** | SHA-256 `__SHA256__` |
+| **Paket** | `com.tingeltangel.videoeditor`, versionCode 12, versionName 1.0.0, minSdk 26, targetSdk 35, R8-verkleinert (ca. 2,4 MB) |
+| **Signatur** | APK Signature Scheme v2, öffentlicher Vorschau-Schlüssel `keystore/preview.jks` (nicht für den Play Store) |
+| **Installationsprüfung** | In jedem CI-Lauf automatisch: `apksigner verify` → „Verified using v2 scheme: true“, `adb install -r` → „Success“, Kaltstart der `MainActivity` in 0,8–1,2 s ohne Absturz, Startseite zeigt „VERSION 1.0.0“ (`Release-Pruefung-<Nr>.txt`) |
+| **Tests** | 140 Unit-Tests (JVM), 51 Screenshot-Zustände (Paparazzi), **49 von 49 Gerätetests bestanden** auf dem Emulator (Android 10) |
+
+**Wichtig:** Alle Geräte-Messungen stammen aus dem Android-Emulator (Software-Grafik SwiftShader,
+nur Software-Encoder). Auf echter Hardware ist die App noch nicht gemessen worden – siehe
+„Bekannte Einschränkungen“.
+
+## Funktionsübersicht (Stand 1.0.0, tatsächlich geprüft)
+
+✅ = funktioniert und ist durch automatische Tests auf dem Emulator belegt · ⚠️ = funktioniert mit
+Einschränkung · ⛔ = nur als Platzhalter vorhanden (siehe unten)
+
+| Bereich | Status | Was funktioniert | Belegt durch |
+|---|---|---|---|
+| **Multitrack-Timeline** | ✅ | 4 Video- und 4 Audiospuren als Standard, beliebig erweiterbar, Spuren löschen/sperren/stumm/solo/ausblenden; Lineal, Playhead, Filmstreifen, Wellenformen, Zwei-Finger-Zoom, Scrollen, „Einpassen“ (jetzt auch für Projekte über 2 h) | `TimelineUiTest`, `MultitrackEngineDeviceTest`, `LongProjectUiTest` |
+| **Mehrere Videospuren** | ✅ | Überlagerung auf beliebig vielen Spuren mit Transparenz, Transformation und Effekten; obere Spur liegt oben | `VideoEffectsDeviceTest`, `ExportDeviceTest` (3 Videospuren) |
+| **Mehrere Audiospuren** | ✅ | Echte gleichzeitige Wiedergabe aller Spuren über einen Mixer, Lautstärke/Panorama/stumm/solo je Spur | `MultitrackEngineDeviceTest`, `LongProjectDeviceTest` (4 Spuren, 10 min) |
+| **Schneidefunktionen** | ✅ | Auswahl/Mehrfachauswahl, Verschieben (auch spurübergreifend), Trimmen, Teilen, Löschen, Ripple-Löschen, Kopieren/Einfügen, Duplizieren, ±1 Bild, Verknüpfen/Lösen, Undo/Redo, Magnet – bildgenau | `ClipEditsTest` (24), `EditingUiTest`, `LongProjectUiTest` |
+| **Einzelspur-Vollbildmodus** | ✅ | Jede Spur einzeln über die volle Breite, Zoom bis auf Einzelbilder, Bearbeiten wie in der Übersicht, fünf Wege zurück | `FocusModeUiTest` |
+| **Audio-Engine** | ✅ | Eigener Audio-Thread, 48 kHz Float, 5-ms-Blöcke, Master-Bus, Limiter, Fades, Lautstärke-Keyframes, Audio als Master-Uhr | `AudioEngineDeviceTest`, `AudioUiTest`, `AudioMixerTest` |
+| **Equalizer** | ✅ | Parametrischer 7-Band-EQ je Spur und im Master, ziehbare Kurve, Presets | `EffectsTest` (gemessener Frequenzgang = Kurve ± 0,3 dB) |
+| **Audioeffekte** | ✅ | Compressor, Limiter, Noise Gate, Noise Reduction, Reverb, Delay, Distortion, Stereo Width, De-Esser; Ketten mit Reihenfolge und Bypass, Latenzausgleich | `EffectsTest`, `MixerEffectsTest`, `AudioEffectsDeviceTest` |
+| **Videoeffekte** | ✅ | Gaussian/Motion Blur, Glow, Film Grain, Sharpen, Chromatic Aberration, RGB Split, Schwarz-Weiß, Sepia, Vignette; Transformation | `VideoEffectsDeviceTest` (Pixelmessungen), `EffectsUiTest` |
+| **Farbkorrektur** | ✅ | Belichtung, Kontrast, Sättigung, Temperatur, Tönung, Farbton, Schatten/Lichter, Farbräder, RGB-Kurven, LUT-Import (.cube) | `ColorPipelineTest`, `VideoEffectsDeviceTest`, `ColorUiTest` |
+| **Transitions** | ✅ | Cross Dissolve, Fade In/Out, Dip to Black/White, Wipe, Slide, Zoom, Blur; bildgenaue Dauer | `TransitionsTest`, `TransitionsDeviceTest`, `TransitionsUiTest` |
+| **Keyframes** | ✅ | Position, Skalierung, Rotation, Transparenz, Effektintensität, Lautstärke; Linear/Ease In/Out/In-Out; setzen, verschieben, löschen, kopieren | `KeyframesTest`, `KeyframesDeviceTest`, `KeyframesUiTest` |
+| **Videovorschau** | ⚠️ | GPU-Vorschau mit allen Ebenen, Effekten und Übergängen; höchstens 8 Video-Dekoder gleichzeitig. Auf dem Emulator bei mehreren Blur-Effekten in Full HD langsam (Bilder werden übersprungen, Ton läuft weiter) | `VideoEffectsDeviceTest`, `LongProjectDeviceTest` |
+| **Audio-/Videosynchronisation** | ✅ | Vorschau: Bild folgt der Audio-Uhr (gemessen 0 bis −12 ms nach 5 min Wiedergabe); Export: Ton auf das Sample genau (−12 Samples bei 44,1 kHz, über 70 s ohne Drift) | `LongProjectDeviceTest`, `ExportDeviceTest` |
+| **Export** | ⚠️ | MP4, H.264 (H.265 wenn vorhanden), AAC, 1080p/4K/individuell, 16:9/9:16/1:1, 24–60 fps, Bitrate, Fortschritt, Restzeit, Abbruch, Mediathek, Vordergrund-Dienst; Projekt-Abtastrate und Mono/Stereo werden jetzt beachtet. Auf dem Emulator nur H.264 bis 1080p | `ExportDeviceTest`, `ExportUiTest`, `LongProjectDeviceTest` |
+| **Projektverwaltung** | ✅ | Anlegen (Seitenverhältnis, Auflösung, Bildrate), öffnen, suchen, sortieren, umbenennen, Einstellungen, löschen; automatisches Speichern jeder Änderung (atomar, im Hintergrund gebündelt); alte Projektdateien bleiben lesbar | `FileProjectRepositoryTest`, `LongProjectDeviceTest` (930 Clips verlustfrei) |
+
+### Nur als Platzhalter vorhanden (bewusst nicht entfernt, in der App mit „bald“ markiert)
+
+| Funktion | Ort in der App | Verhalten |
+|---|---|---|
+| **Titel, Untertitel, Textstil** | Werkzeugkategorie „Text“ | Schaltflächen sichtbar mit „bald“, Antippen meldet „noch nicht verfügbar“. Es gibt keinen Text-Renderer. |
+| **Ersetzen** (Clip durch anderes Medium) | Kategorie „Schnitt“ | „bald“ |
+| **Tempo** (Zeitlupe/Zeitraffer) | Kategorie „Schnitt“ | „bald“ – Clips laufen immer mit 100 % |
+| **Proxy-Medien** | Projekteinstellungen | Schalter deaktiviert, Untertitel „Noch nicht verfügbar“ |
+| **Aufnahme (Voiceover)** | – | nicht vorhanden; die frühere tote Schaltfläche wurde aus dem Audio-Werkzeug entfernt, Ton kommt nur aus importierten Dateien |
+| **Projekt duplizieren** | – | nicht vorhanden |
+
+Im Qualitätscheck wurden außerdem 13 Werkzeugleisten-Einträge entfernt, die nie erreichbar waren,
+weil ihre Kategorien (Audio, Effekte, Farbe, Keyframes) eigene Bedienfelder zeigen – die Funktionen
+selbst (Lautstärke, EQ, Übergänge, Filter, Transformation, Farbräder, Kurven, LUTs, Weißabgleich,
+Anpassungen) sind dort vollständig vorhanden. „Stabilisieren“ gab es nie als Funktion und steht
+deshalb in den Einschränkungen.
+
+## Qualitätscheck 1.0.0
+
+### Gefundene und behobene Fehler
+
+| # | Bereich | Fehler | Behebung |
+|---|---|---|---|
+| 1 | Videovorschau | Beim Springen durch lange Projekte wurde für jedes neue Video ein weiterer Hardware-Dekoder geöffnet, ohne Obergrenze – auf echten Geräten führt das nach wenigen Dutzend Sprüngen zu „Codec-Ressourcen erschöpft“ | höchstens 8 gleichzeitige Dekoder, der am längsten unbenutzte wird geschlossen (gemessen: nie mehr als 8 bei 60 Zufallssprüngen) |
+| 2 | Projektverwaltung | Jede Reglerbewegung schrieb sofort das ganze Projekt im Haupt-Coroutine-Kontext, eingerückt und mit allen Standardwerten | Speichern im Hintergrund zusammengefasst (nur der neueste Stand wird geschrieben), kompaktes JSON ohne Standardwerte: 930 Clips = 194 KB, 16 ms |
+| 3 | Export | Abtastrate (44,1/48 kHz) und Mono/Stereo aus den Projekteinstellungen wurden ignoriert, immer 48 kHz Stereo | Export mit Projekt-Abtastrate (Resampler) und Mono-Mix; AAC-Vorlauf in der neuen Rate ausgeglichen |
+| 4 | Speicher | Der Audio-Cache (aufbereitetes PCM, 192 KB/s) wuchs unbegrenzt | Obergrenze 1 GiB, Kürzen auf 75 %, älteste unbenutzte Dateien zuerst, benutzte nie |
+| 5 | Speicher | Abgebrochene/abgestürzte Exporte hinterließen Zwischendateien im Cache | werden beim Start der Export-Engine gelöscht |
+| 6 | Timeline | „Einpassen“ konnte Projekte über ca. 6 min nicht ganz zeigen (Zoom-Untergrenze 1 dp/s) | Untergrenze 0,04 dp/s, Lineal-Teilung bis 2 h |
+| 7 | Rendering | Die Übergänge einer Spur wurden in jedem Bild neu berechnet, quadratisch in der Clipanzahl: **10 ms je Bild** bei 240 Clips auf V1 – Vorschau, Export und Timeline-Zeichnung bremsten sich dadurch in langen Projekten selbst aus | Berechnung linear und je (unveränderlicher) Spur zwischengespeichert: 7,9 µs je Bild, über 1000× schneller |
+| 8 | Touch-Bedienung | Bei kleinem Zoom wurden die Übergangsmarken auf Mindestbreite (22 dp) vergrößert und bedeckten in langen Projekten die ganze Videospur – Clips ließen sich nicht mehr antippen, ein Tipp wählte stattdessen einen Übergang | Marken erscheinen nur, wenn die beteiligten Clips mindestens doppelt so breit sind; Zoomanzeige „<1 %“ statt „0 %“ |
+| 9 | Bedienung | Tote Schaltflächen in der Werkzeugleiste (siehe oben), irreführende Texte bei fehlender GPU-Vorschau und Proxy-Medien, Startseite zeigte fest „PREVIEW 0.1“ | entfernt bzw. klar beschriftet; die Startseite zeigt die installierte Version |
+
+### Messungen mit langen Projekten (Emulator, Android 10)
+
+Testprojekt: **10 Minuten, 8 Spuren, 930 Clips** – V1 abwechselnd Video (3 s) und Foto (2 s) mit
+Überblendungen und Farbkorrektur, V2 Logos mit Keyframes und Glow, V3 Bild mit Wipe, V4 Video jede
+Minute, A1–A4 Töne in 4-s-Clips (A1 mit Lautstärke-Keyframes, A2 mit EQ und Compressor, A3 Panorama).
+
+| Messung | Ergebnis |
+|---|---|
+| Speichern / Laden | 16 ms (194 KB) / 67 ms, verlustfrei |
+| Ebenenplanung je Bild | 7,9 µs (vor der Korrektur 10 119 µs) |
+| Mischplan für 600 Tonclips | 0,1 ms |
+| Echtzeit-Wiedergabe ab 4:59 über Clipgrenzen | Uhr-Verhältnis 1,001, Bild – Ton 0 ms, alle vier Spuren hörbar, 0 Aussetzer, stoppt genau bei 10:00 |
+| 60 Zufallssprünge in der Vorschau | Median 177 ms, 90 % 289 ms, max. 866 ms; höchstens 8 Dekoder; Speicher (PSS) 230 → 232 MB, Java-Heap 13 → 14 MB |
+| Export 70 s mit 92 Clips (320 × 180, 25 fps) | 1 750 Bilder in 12 s; Schnitte bei 5/35/65 s bildgenau; Ton 44,1 kHz Mono, Einsatz konstant −12 Samples (0,27 ms), keine Drift |
+| Oberfläche mit 900 Clips | Editor offen nach 348 ms (PSS 234 MB), 3 s Wiedergabe = 2,83 s Fortschritt, „Einpassen“ 582 ms, 6× Wischen 1 098 ms, Sprung per Lineal genau auf 5:00, Wiedergabe, Clip wählen, Teilen und Rückgängig fehlerfrei (V1: 240 → 241 → 240 Clips) |
 
 ---
 
@@ -20,11 +111,12 @@
 | 0.8.0 | Videoeffekt- und Farbkorrektur-Engine (GPU): je Clip Belichtung, Helligkeit, Kontrast, Sättigung, Farbtemperatur, Tönung, Farbton, Schatten, Lichter, Schärfe, Vignette, Transparenz, Rotation, Skalierung, Position; Effekte Gaussian Blur, Motion Blur, Glow, Film Grain, Sharpen, Chromatic Aberration, RGB Split, Schwarz-Weiß, Sepia; Farbräder, RGB-Kurven, LUT-Import (.cube) mit Intensität; erweiterbare Farb-Pipeline; OpenGL-ES-3-Vorschau mit Video-Dekodierung direkt in GPU-Texturen und echter Ebenen-Komposition |
 | 0.9.0 | Übergangssystem: Cross Dissolve, Fade In, Fade Out, Dip to Black, Dip to White, Wipe, Slide, Zoom, Blur; Dauer je Übergang bildgenau; Schnittübergänge mit Handles und Randübergänge über die Spuren darunter; Marken in der Timeline; Übergangsbibliothek; GPU-Darstellung in der Vorschau, Bildplanung für den Export |
 | 0.10.0 | Keyframe-System: Position, Skalierung, Rotation, Transparenz, Effektintensität (je Videoeffekt) und Lautstärke animierbar; Keyframes setzen, verschieben (bildgenau, auch mehrere), löschen, kopieren/einfügen (auch in andere Clips); Linear, Ease In, Ease Out, Ease In/Out; Keyframe-Editor mit Spuren und Kurvenansicht, Werte-Regler mit Auto-Keyframe, Rauten in der Timeline; eine Auswertung für Vorschau, Offline-Rendering und Audiomix |
-| **0.11.0** | **Export-Engine:** MP4 mit H.264 oder H.265 (sofern das Gerät es kann) und AAC mit einstellbarer Bitrate; 1080p, 4K und individuelle Auflösungen; 16:9, 9:16, 1:1; 24/25/30/50/60 fps; alle Video- und Audiospuren mit Überlagerungen, Übergängen, Farbe, Effekten, Keyframes, Audioeffekten und Lautstärkeverläufen – über dieselbe GPU-Bildberechnung und denselben Mixer wie die Vorschau; Fortschritt mit Restzeit, Abbrechen, Speicherung in der Mediathek, Fehlerbehandlung, Hardware-Encoder bevorzugt, Vordergrund-Dienst mit Benachrichtigung |
+| 0.11.0 | Export-Engine: MP4 mit H.264 oder H.265 (sofern das Gerät es kann) und AAC mit einstellbarer Bitrate; 1080p, 4K und individuelle Auflösungen; 16:9, 9:16, 1:1; 24/25/30/50/60 fps; alle Video- und Audiospuren mit Überlagerungen, Übergängen, Farbe, Effekten, Keyframes, Audioeffekten und Lautstärkeverläufen – über dieselbe GPU-Bildberechnung und denselben Mixer wie die Vorschau; Fortschritt mit Restzeit, Abbrechen, Speicherung in der Mediathek, Fehlerbehandlung, Hardware-Encoder bevorzugt, Vordergrund-Dienst mit Benachrichtigung |
+| **1.0.0** | **Qualitätscheck und erste Release-Version:** Prüfung aller Bereiche, 9 behobene Fehler (Dekoder-Obergrenze, Speichern im Hintergrund, Projekt-Audio im Export, Cache-Pflege, „Einpassen“ für lange Projekte, Übergangsberechnung über 1000× schneller, antippbare Clips bei kleinem Zoom, tote Schaltflächen, Versionsanzeige), Stresstests mit 10-Minuten-Projekten auf 8 Spuren, automatische Prüfung von Signatur, Installation und Start der Release-APK |
 
 ## 2. Was funktioniert
 
-### 2.1 Export (neu in 0.11.0)
+### 2.1 Export (seit 0.11.0)
 
 | Option | Auswahl |
 |---|---|
@@ -443,6 +535,17 @@ UI (Compose) ──Aktion──▶ ViewModel ──ClipEdits/TimelineOps──�
   - „kein Bild vorhanden“ wird gemerkt, damit z. B. Audio ohne Cover nicht ständig neu geprüft wird
 - **Fehlerfälle:** Fehlende Datei, entzogene Berechtigung, nicht dekodierbares Format und beschädigter
   Container führen zu verständlichen Meldungen statt Abstürzen.
+- **Video-Dekoder (seit 1.0.0):** höchstens 8 gleichzeitig geöffnet; vor dem Öffnen eines neuen wird
+  der am längsten unbenutzte geschlossen. Nicht mehr benötigte Bildquellen werden laufend freigegeben.
+- **Speichern (seit 1.0.0):** Änderungen werden im Hintergrund (IO) geschrieben und zusammengefasst –
+  bei schnellen Reglerbewegungen wird nur der jeweils neueste Stand gespeichert. Kompaktes JSON ohne
+  Standardwerte (10-Minuten-Projekt mit 930 Clips: 194 KB, 16 ms).
+- **Audio-Cache (seit 1.0.0):** höchstens 1 GiB aufbereitetes PCM; darüber werden die ältesten nicht
+  benutzten Dateien gelöscht, bis 75 % erreicht sind. Benutzte Dateien werden beim Öffnen „berührt“.
+- **Export-Zwischendateien (seit 1.0.0):** werden beim Start der Export-Engine entfernt, falls ein
+  Export abgebrochen wurde oder die App beendet wurde.
+- **Übergänge (seit 1.0.0):** linear berechnet und je unveränderlicher Spur zwischengespeichert;
+  Vorschau, Export und Timeline-Zeichnung teilen sich das Ergebnis.
 
 ### 3.6 Technische Eckdaten
 
@@ -454,7 +557,7 @@ UI (Compose) ──Aktion──▶ ViewModel ──ClipEdits/TimelineOps──�
 | Grafik | OpenGL ES 3.0 (EGL14), GLSL ES 3.00, OES-Texturen aus MediaCodec, RGBA8-Zwischenflächen, 3D-Textur für LUTs |
 | Audio | 48 kHz, 32-Bit-Float intern, 5-ms-Blöcke, `AudioTrack` Low-Latency, Cache 16-Bit-PCM (192 KB/s); Filter in `double` |
 | Persistenz | kotlinx.serialization (JSON), atomar, abwärtskompatibel |
-| Release-Build | R8 + Ressourcen-Shrinking (APK ca. 2 MB) |
+| Release-Build | R8 + Ressourcen-Shrinking (APK ca. 2,4 MB) |
 
 ## 4. Tests
 
@@ -465,6 +568,26 @@ UI (Compose) ──Aktion──▶ ViewModel ──ClipEdits/TimelineOps──�
 | **Gerätetests (Emulator, Android 10)** | Mit echten, per ffmpeg erzeugten Dateien in allen 7 Formaten (`app/src/androidTest/assets/media`). Siehe unten. |
 
 **Gerätetests im Detail**
+
+- `LongProjectDeviceTest` (neu in 1.0.0) – 10-Minuten-Projekt mit 4 Video- und 4 Audiospuren und
+  930 Clips (Fotos, Videos, Logos mit Keyframes und Glow, Überblendungen, Wipe, Farbkorrektur;
+  Töne mit Lautstärke-Keyframes, EQ, Compressor, Panorama):
+  - `longProjectSavesLoadsAndPlansFast`: verlustfrei speichern und laden (< 1,5 s), Ebenenplanung
+    < 1 ms je Bild, Mischplan
+  - `previewJumpsAcrossLongProjectWithBoundedDecodersAndMemory`: 60 Zufallssprünge, nie mehr als
+    8 Video-Dekoder, Speicherverbrauch wird protokolliert
+  - `realtimePlaybackAcrossClipBoundariesAndToTheEnd`: 5 min Echtzeit-Wiedergabe ab 4:59 über
+    Hunderte Clipgrenzen: Uhr-Verhältnis 0,95–1,05, Bild folgt dem Ton < 40 ms, alle vier
+    Tonspuren hörbar, Ende genau bei 10:00
+  - `oneMinuteExportStaysInSyncToTheEnd`: 70-s-Export (1 750 Bilder) mit Schwarz/Weiß-Wechsel und
+    Piepton alle 5 s, Projekt-Audio 44,1 kHz Mono: Schnitte bildgenau, AAC 44,1 kHz/1 Kanal, jeder
+    Piepton innerhalb ± 2 ms und ohne Drift
+- `LongProjectUiTest` (neu in 1.0.0) – dasselbe in der echten App mit 900 Clips: Öffnen < 5 s,
+  Einpassen, Wischen, Sprung per Lineal auf 5:00, 3 s Wiedergabe, Clip antippen, Teilen,
+  Rückgängig; Bildschirmfoto `42_langes_projekt`
+- Release-APK (neu in 1.0.0, Schritt „Release-APK prüfen“): Signatur (`apksigner verify`),
+  Installation per `adb install -r`, Kaltstart der `MainActivity` ohne Absturz, Bildschirmfoto
+  `99_release_start`
 
 - `ExportDeviceTest.multitrackExportMatchesPreviewFrameByFrameAndSound` – Projekt mit **drei
   Video- und vier Audiospuren** (V1 echtes Video mit Farbkorrektur und LUT → Cross Dissolve → Foto;
@@ -658,7 +781,7 @@ jede Sekunde angefordert.
   hinzufügen, Wiedergabe (Timecode läuft von 2 s bis zum Ende, 7 s) und Querformat. Dabei
   entstehen Bildschirmfotos.
 
-Stand Build 65 (Version 0.11.0): **44 von 44 Gerätetests bestanden** auf dem Emulator (Android 10, Pixel-6-Profil).
+Stand Build 70 (Version 1.0.0): **49 von 49 Gerätetests bestanden** auf dem Emulator (Android 10, Pixel-6-Profil).
 
 - `MediaEngineDeviceTest.probeReadsAllSupportedFormats`: Format, Typ, Dauer (±150 ms),
   Auflösung, Bildrate, Abtastrate, Kanäle und Codecs aller 7 Formate
@@ -686,15 +809,23 @@ liefert. Außerdem überdeckte die zunächst verwendete `SurfaceView` die Kopfze
 
 Jeder Push auf `main` startet `.github/workflows/android.yml`:
 
-1. Unit-Tests, `assembleDebug`, `assembleRelease`, Test-APK
+1. Unit-Tests (`core:model`, `core:data`, `engine:api`), `assembleDebug`, `assembleRelease`, Test-APK
 2. Paparazzi-Screenshots (`Screenshots-<Nr>.zip`)
 3. Android-Emulator (API 29, Pixel 6) starten, Gerätetests ausführen
-4. Vorab-Release `build-<Nr>` mit APKs, `Geraetetests-<Nr>.txt` (Ergebnisliste),
+4. Release-APK prüfen: Signatur, Installation und Start auf dem Emulator
+   (`Release-Pruefung-<Nr>.txt`)
+5. Vorab-Release `build-<Nr>` mit APKs, `Geraetetests-<Nr>.txt` (Ergebnisliste),
    `Geraete-Screenshots-<Nr>.zip` und `Geraete-Logcat-<Nr>.txt`
-5. Der Lauf schlägt fehl, wenn ein Gerätetest fehlschlägt. Das Release wird trotzdem
+6. Der Lauf schlägt fehl, wenn ein Gerätetest oder die Release-Prüfung fehlschlägt.
+7. Bei einem Versions-Tag (`v*`, z. B. `v1.0.0`) wird zusätzlich – nur wenn alles bestanden hat –
+   das endgültige Release mit `VideoEditor-<Version>.apk`, Testliste und Installationsprüfung
+   veröffentlicht. Das Release wird trotzdem
    veröffentlicht, die Ergebnisliste zeigt dann, was nicht bestanden hat.
 
-**Installieren:** `VideoEditor-<Nr>.apk` aus dem neuesten Release öffnen (Installation aus
+**Release 1.0.0:** <https://github.com/tingeltangel1993/Video-Editor/releases/tag/v1.0.0>, Datei
+`VideoEditor-1.0.0.apk` (kein Vorab-Release).
+
+**Installieren:** `VideoEditor-1.0.0.apk` (oder `VideoEditor-<Nr>.apk` aus einem Vorab-Release) auf dem Gerät öffnen (Installation aus
 unbekannten Quellen erlauben). Release-Builds sind mit dem öffentlichen Vorschau-Schlüssel
 `keystore/preview.jks` signiert und lassen sich übereinander installieren. Vor einer
 Store-Veröffentlichung ist er durch einen geheimen Schlüssel zu ersetzen.
@@ -703,6 +834,20 @@ Store-Veröffentlichung ist er durch einen geheimen Schlüssel zu ersetzen.
 
 ## 6. Bekannte Einschränkungen
 
+- **Nur auf dem Emulator geprüft.** Alle Messungen stammen aus dem Android-10-Emulator mit
+  Software-Grafik (SwiftShader) und Software-Encodern. Echte Geräte (Hardware-Dekoder/-Encoder,
+  GPU-Treiber verschiedener Hersteller, Android 8/9 und 11–15) sind nicht getestet.
+- **Nicht vorhanden** (Platzhalter siehe oben): Text/Titel/Untertitel, Clip-Tempo, Clip ersetzen,
+  Proxy-Medien, Aufnahme/Voiceover, Bildstabilisierung, Projekt duplizieren.
+- **Oberfläche bei langen Projekten:** Während der Wiedergabe wird der Editor in jedem Bild neu
+  zusammengesetzt (Positionsanzeige). Mit 900 Clips bleibt das auf dem Emulator flüssig genug
+  (3 s Wiedergabe = 2,83 s Fortschritt), ist aber nicht auf schwachen Geräten gemessen.
+- **Einmal beobachteter Absturz:** In einem von vier CI-Läufen des Qualitätschecks brach die App
+  während `TimelineUiTest` mit „Recording currently in progress“ (Android-Zeichensystem) ab. Die
+  auslösende Ursache wurde nicht protokolliert; in den folgenden Läufen mit vollständigem
+  Fehlerprotokoll trat er nicht wieder auf. Er ist daher nicht behoben, sondern nur dokumentiert.
+- **Springen in der Vorschau** dauert auf dem Emulator im Median ca. 0,2 s, im ungünstigsten Fall
+  knapp 1 s (neuer Dekoder bis zum nächsten Keyframe der Quelle).
 - **Vorschau-Leistung:** gemessen nur auf dem Emulator (Software-Grafik SwiftShader): mit
   Farbkorrektur flüssig, mit mehreren Unschärfe-Effekten in Full HD langsam. Auf echten Geräten
   noch nicht gemessen. Es gibt noch keine reduzierte Vorschauqualität für schwache Geräte.
@@ -730,8 +875,9 @@ Store-Veröffentlichung ist er durch einen geheimen Schlüssel zu ersetzen.
 - Audio: Die Latenz hängt vom Gerät ab. Auf dem Emulator liegt sie bei etwa 100–130 ms, weil er keinen
   Low-Latency-Ausgang bietet; auf echten Geräten mit Low-Latency-Pfad sind 20–40 ms zu erwarten
   (auf einem echten Gerät noch nicht gemessen). Kein Audiofokus während der Timeline-Wiedergabe.
-- Der Audio-Cache (192 KB je Sekunde Ton) wird noch nicht automatisch aufgeräumt. Neue Medien
-  sind stumm, bis sie aufbereitet sind (meist unter einer Sekunde; der Status zeigt es an).
+- Neue Medien sind stumm, bis ihr Ton aufbereitet ist (meist unter einer Sekunde; der Status zeigt
+  es an). Der Audio-Cache ist auf 1 GiB begrenzt; wird er überschritten, muss älteres Material beim
+  nächsten Öffnen erneut aufbereitet werden.
 - Panorama und Effekte gibt es je Spur und im Master, nicht je Clip. Keine Automation von
   Audioeffekten, kein Sidechain, kein Spektrum-Analyzer.
 - Effekte wurden mit Messsignalen und auf dem Emulator geprüft, noch nicht auf einem echten Gerät
@@ -755,20 +901,22 @@ Store-Veröffentlichung ist er durch einen geheimen Schlüssel zu ersetzen.
 
 ## 7. Nächste Schritte (Vorschlag)
 
-1. **Export auf echten Geräten messen** (Hardware-Encoder, H.265, 4K, Tempo), Vorschauqualität
+1. **Auf echten Geräten prüfen** (verschiedene Hersteller und Android-Versionen), dabei den einmal
+   beobachteten Zeichen-Absturz beobachten; Text/Titel als nächste große Funktion.
+2. **Export auf echten Geräten messen** (Hardware-Encoder, H.265, 4K, Tempo), Vorschauqualität
    (halbe Auflösung) für schwache Geräte, Export-Vorlagen (YouTube, Instagram …), Warteschlange,
    10-Bit/HDR, Einzelbild- und reiner Audio-Export.
-2. **Bild:** Position durch Ziehen im Vorschaubild, Keyframes für Farbe und weitere
+3. **Bild:** Position durch Ziehen im Vorschaubild, Keyframes für Farbe und weitere
    Effektparameter, Bézier-Verläufe, Masken, Histogramm/Waveform-Monitor, Farbton-/Sättigungskurven,
    16-Bit-Zwischenflächen.
-3. **Erweiterter Schnitt:** Ripple-/Roll-Trim, Slip und Slide, Einfügen/Überschreiben-Modus,
+4. **Erweiterter Schnitt:** Ripple-/Roll-Trim, Slip und Slide, Einfügen/Überschreiben-Modus,
    Drag & Drop aus dem Medienpool an eine Position, Marker, Spuren umbenennen und umsortieren.
-4. **Audio:** Audio-Export über denselben Mixer samt Effekten (`renderOffline` existiert bereits),
+5. **Audio:** Audio-Export über denselben Mixer samt Effekten (`renderOffline` existiert bereits),
    Effekt-Automation, Spektrum-Analyzer im EQ, Sidechain/Ducking (Musik unter Sprache),
-   Rauschprofil lernen, Cache-Verwaltung, Lautheitsmessung (LUFS), Aufnahme (Voiceover).
-5. **Medienpool:** Ordner/Bins, Sortierung, Suche, Proxy-Erzeugung für 4K, URI-Berechtigungen
+   Rauschprofil lernen, Lautheitsmessung (LUFS), Aufnahme (Voiceover).
+6. **Medienpool:** Ordner/Bins, Sortierung, Suche, Proxy-Erzeugung für 4K, URI-Berechtigungen
    beim Entfernen freigeben.
-6. Texte in `strings.xml`, Barrierefreiheit prüfen.
+7. Texte in `strings.xml`, Barrierefreiheit prüfen.
 
 ## 8. Verzeichnisübersicht
 

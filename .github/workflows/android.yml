@@ -3,6 +3,7 @@ name: Android Build
 on:
   push:
     branches: [ main ]
+    tags: [ 'v*' ]
   pull_request:
   workflow_dispatch:
 
@@ -161,3 +162,30 @@ jobs:
             echo "::error::Gerätetests fehlgeschlagen – Details in Geraetetests-${{ github.run_number }}.txt"
             exit 1
           fi
+
+      - name: Release veröffentlichen (Versions-Tag)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="$GITHUB_REF_NAME"
+          VERSION="${TAG#v}"
+          APK="dist/VideoEditor-$VERSION.apk"
+          cp "dist/VideoEditor-${{ github.run_number }}.apk" "$APK"
+          cp "dist/Geraetetests-${{ github.run_number }}.txt" "dist/Geraetetests-$VERSION.txt"
+          cp "dist/Release-Pruefung-${{ github.run_number }}.txt" "dist/Release-Pruefung-$VERSION.txt"
+          SHA=$(sha256sum "$APK" | cut -d' ' -f1)
+          {
+            echo "Video Editor $VERSION – Release nach vollständigem Qualitätscheck."
+            echo
+            echo "**Installieren:** \`VideoEditor-$VERSION.apk\` auf dem Android-Gerät öffnen (Android 8.0 oder neuer, Installation aus unbekannten Quellen erlauben)."
+            echo
+            echo "- Gebaut in CI-Lauf ${{ github.run_number }} aus ${GITHUB_SHA::7}, signiert (APK Signature Scheme v2, öffentlicher Vorschau-Schlüssel)"
+            echo "- SHA-256: \`$SHA\`"
+            echo "- Geprüft: apksigner verify, adb install -r, Kaltstart ohne Absturz (Release-Pruefung-$VERSION.txt)"
+            echo "- $(head -n 1 "dist/Geraetetests-$VERSION.txt") (Android-10-Emulator)"
+            echo
+            echo "Funktionen, Messwerte und bekannte Einschränkungen: PROJECT_STATUS.md. Getestet nur auf dem Emulator."
+          } > release-notes.md
+          gh release create "$TAG" "$APK" "dist/Geraetetests-$VERSION.txt" "dist/Release-Pruefung-$VERSION.txt" \
+            --title "Video Editor $VERSION" --notes-file release-notes.md --latest --verify-tag
