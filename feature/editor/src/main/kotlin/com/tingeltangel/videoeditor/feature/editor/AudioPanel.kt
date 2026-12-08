@@ -136,10 +136,10 @@ fun AudioPanel(
                         .background(if (selected) VeColors.Accent.copy(alpha = 0.18f) else VeColors.SurfaceHigh)
                         .clickable { actions.onShowAudioTab(entry) }
                         .semantics { contentDescription = "Audio ${entry.label}" }
-                        .padding(horizontal = 14.dp),
+                        .padding(horizontal = 11.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(entry.label, style = MaterialTheme.typography.labelMedium, color = if (selected) VeColors.TextPrimary else VeColors.TextSecondary)
+                    Text(entry.label, style = MaterialTheme.typography.labelMedium, color = if (selected) VeColors.TextPrimary else VeColors.TextSecondary, maxLines = 1, softWrap = false)
                 }
             }
             Spacer(Modifier.weight(1f))
