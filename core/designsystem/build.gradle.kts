@@ -31,5 +31,8 @@ dependencies {
     api(libs.androidx.compose.material3)
     api(libs.androidx.compose.material.icons.extended)
     implementation(libs.kotlinx.coroutines.android)
+    // Systemauswahl für Medien (Galerie, Fotoauswahl, Dateien) und Leseberechtigung
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.core.ktx)
     debugImplementation(libs.androidx.compose.ui.tooling)
 }

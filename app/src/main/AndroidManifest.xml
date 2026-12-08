@@ -45,6 +45,20 @@
                 <data android:mimeType="image/*" />
                 <data android:mimeType="audio/*" />
             </intent-filter>
+            <!-- Galerien teilen gemischte Auswahl (Fotos + Videos) teils als multipart/mixed -->
+            <intent-filter android:label="@string/share_label">
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="multipart/mixed" />
+            </intent-filter>
+            <!-- Galerie „Bearbeiten in …“ (z. B. Samsung Galerie) für Videos und Fotos -->
+            <intent-filter android:label="@string/share_label">
+                <action android:name="android.intent.action.EDIT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:mimeType="video/*" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
             <!-- „Öffnen mit“ für ein Video -->
             <intent-filter android:label="@string/share_label">
                 <action android:name="android.intent.action.VIEW" />

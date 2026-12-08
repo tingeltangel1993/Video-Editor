@@ -17,6 +17,8 @@ data class Project(
     val mediaPool: List<MediaAsset> = emptyList(),
     /** Wird bei jeder gespeicherten Änderung erhöht; Bildschirme erkennen daran fremde Änderungen. */
     val revision: Long = 0L,
+    /** Zustand der Schnittoberfläche beim letzten Speichern (Abspielposition, Zoom, Modi). */
+    val view: ProjectView? = null,
 ) {
     val durationUs: Long get() = timeline.durationUs
     val clipCount: Int get() = timeline.tracks.sumOf { it.clips.size }
@@ -30,6 +32,22 @@ data class Project(
         const val FORMAT_VERSION = 1
     }
 }
+
+/**
+ * Ansicht der Schnittoberfläche, mit dem Projekt gespeichert, damit nach einem Neustart dort
+ * weitergearbeitet wird, wo aufgehört wurde. Kein Teil der Bearbeitung (kein Undo, keine Revision).
+ */
+@Serializable
+data class ProjectView(
+    val playheadUs: Long = 0L,
+    /** Zoom der Timeline in Pixel je Sekunde (0 = nicht gespeichert). */
+    val pixelsPerSecond: Float = 0f,
+    /** Linker Rand der Timeline in µs. */
+    val scrollUs: Long = 0L,
+    val snapping: Boolean = true,
+    val linkedSelection: Boolean = true,
+    val selectedClipIds: List<String> = emptyList(),
+)
 
 @Serializable
 enum class MediaType { VIDEO, AUDIO, IMAGE }

@@ -21,4 +21,7 @@ interface ProjectRepository {
     suspend fun saveProject(project: Project)
 
     suspend fun deleteProject(id: String)
+
+    /** Projekte, deren Datei beschädigt war und die aus der Sicherung geladen wurden. */
+    suspend fun recoveredFromBackup(): Set<String> = emptySet()
 }

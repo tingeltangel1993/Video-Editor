@@ -46,6 +46,12 @@ data class ExportSettings(
     val audioBitrateKbps: Int = 192,
     /** Dateiname ohne Endung; leer = Projektname mit Zeitstempel. */
     val fileName: String = "",
+    /** Feste Videobitrate (z. B. von der Originalquelle übernommen); null = aus [quality] berechnet. */
+    val videoBitrateKbps: Int? = null,
+    /** Abtastrate des Tons (44 100 oder 48 000); null = wie in den Projekteinstellungen. */
+    val audioSampleRate: Int? = null,
+    /** Tonkanäle; null = wie in den Projekteinstellungen. */
+    val audioChannels: AudioChannels? = null,
 ) {
     /** Bildgröße mit geraden Kantenlängen. */
     val size: Resolution
@@ -61,9 +67,13 @@ data class ExportSettings(
             }
         }
 
-    /** Videobitrate in bit/s nach Bildgröße, Bildrate, Qualität und Codec (mindestens 500 kbit/s). */
+    /**
+     * Videobitrate in bit/s: die feste Bitrate ([videoBitrateKbps]) oder nach Bildgröße, Bildrate,
+     * Qualität und Codec berechnet (mindestens 500 kbit/s).
+     */
     val videoBitrate: Int
         get() {
+            videoBitrateKbps?.let { return (it.toLong() * 1000).coerceIn(MIN_VIDEO_KBPS * 1000L, MAX_VIDEO_KBPS * 1000L).toInt() }
             val s = size
             val factor = if (codec == VideoCodec.H265) 0.6 else 1.0
             return (s.width.toLong() * s.height * frameRate.fps * quality.bitsPerPixel * factor).toLong()
@@ -78,6 +88,8 @@ data class ExportSettings(
         return when {
             frameRate !in FRAME_RATES -> "Bildrate ${frameRate.label} wird nicht angeboten"
             audioBitrateKbps !in AUDIO_BITRATES -> "Audio-Bitrate $audioBitrateKbps kbit/s wird nicht angeboten"
+            audioSampleRate != null && audioSampleRate !in AUDIO_SAMPLE_RATES -> "Abtastrate $audioSampleRate Hz wird nicht angeboten"
+            videoBitrateKbps != null && videoBitrateKbps !in MIN_VIDEO_KBPS..MAX_VIDEO_KBPS -> "Videobitrate muss zwischen ${MIN_VIDEO_KBPS / 1000.0} und ${MAX_VIDEO_KBPS / 1000} Mbit/s liegen"
             aspect !in ASPECTS && resolution != ExportResolution.CUSTOM -> "Seitenverhältnis ${aspect.label} wird nicht angeboten"
             s.width < MIN_SIDE || s.height < MIN_SIDE -> "Die Auflösung muss mindestens $MIN_SIDE × $MIN_SIDE Pixel haben"
             s.width > MAX_SIDE || s.height > MAX_SIDE -> "Die Auflösung darf höchstens $MAX_SIDE Pixel je Seite haben"
@@ -92,11 +104,19 @@ data class ExportSettings(
     val summary: String
         get() = "${size.width} × ${size.height} · ${frameRate.label} · ${codec.label} · AAC ${audioBitrateKbps} kbit/s"
 
+    /** Tatsächliche Abtastrate und Kanäle des exportierten Tons (Einstellung oder Projekt). */
+    fun audioSampleRateFor(project: AudioSettings): Int = audioSampleRate ?: project.sampleRate.takeIf { it in AUDIO_SAMPLE_RATES } ?: 48_000
+
+    fun audioChannelsFor(project: AudioSettings): AudioChannels = audioChannels ?: project.channels
+
     companion object {
         const val MIN_SIDE = 128
         const val MAX_SIDE = 4096
-        val FRAME_RATES = listOf(FrameRate.FPS_24, FrameRate.FPS_25, FrameRate.FPS_30, FrameRate.FPS_50, FrameRate.FPS_60)
+        val FRAME_RATES = listOf(FrameRate.FPS_23_976, FrameRate.FPS_24, FrameRate.FPS_25, FrameRate.FPS_29_97, FrameRate.FPS_30, FrameRate.FPS_50, FrameRate.FPS_60)
         val AUDIO_BITRATES = listOf(96, 128, 160, 192, 256, 320)
+        val AUDIO_SAMPLE_RATES = listOf(44_100, 48_000)
+        const val MIN_VIDEO_KBPS = 500
+        const val MAX_VIDEO_KBPS = 200_000
         val ASPECTS = listOf(AspectRatioPreset.LANDSCAPE_16_9, AspectRatioPreset.PORTRAIT_9_16, AspectRatioPreset.SQUARE_1_1)
 
         private fun even(value: Double): Int = even(value.roundToInt())

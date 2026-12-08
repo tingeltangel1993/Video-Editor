@@ -6,6 +6,7 @@ import android.util.Log
 import com.tingeltangel.videoeditor.core.data.FileSfxRepository
 import com.tingeltangel.videoeditor.core.data.IncomingMedia
 import com.tingeltangel.videoeditor.core.data.ProjectMediaImporter
+import com.tingeltangel.videoeditor.core.data.EditorSessions
 import com.tingeltangel.videoeditor.core.data.ProjectThumbnails
 import com.tingeltangel.videoeditor.core.data.SfxImporter
 import com.tingeltangel.videoeditor.core.data.SfxRepository
@@ -91,4 +92,36 @@ class AppContainer(context: Context) {
 
     /** Aus anderen Apps geteilte Medien, bis die Startseite sie einem Projekt zuordnet. */
     val incomingMedia = IncomingMedia()
+
+    /**
+     * Welches Projekt im Editor offen ist – erkennt beim nächsten Start eine unterbrochene Bearbeitung.
+     * Austauschbar, damit Gerätetests einen Neustart nach Absturz nachstellen können.
+     */
+    var editorSessions: EditorSessions = SharedPreferencesEditorSessions(context)
+}
+
+/**
+ * [EditorSessions] in den SharedPreferences, synchron geschrieben (`commit`), damit der Eintrag
+ * auch einen Absturz direkt danach übersteht. Beim Anlegen (= App-Start) wird ein noch stehender
+ * Eintrag als unterbrochene Bearbeitung übernommen.
+ */
+class SharedPreferencesEditorSessions(context: Context) : EditorSessions {
+    private val prefs = context.getSharedPreferences("editor_session", Context.MODE_PRIVATE)
+    @Volatile private var interrupted: String? = prefs.getString(KEY_OPEN, null)
+
+    override fun opened(projectId: String) {
+        prefs.edit().putString(KEY_OPEN, projectId).commit()
+    }
+
+    override fun closed(projectId: String) {
+        if (prefs.getString(KEY_OPEN, null) == projectId) prefs.edit().remove(KEY_OPEN).commit()
+    }
+
+    override fun takeInterrupted(): String? = interrupted.also { interrupted = null }
+
+    override fun current(): String? = prefs.getString(KEY_OPEN, null)
+
+    private companion object {
+        const val KEY_OPEN = "open_project"
+    }
 }

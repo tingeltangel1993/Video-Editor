@@ -4,6 +4,7 @@ import com.tingeltangel.videoeditor.core.model.ExportSettings
 import com.tingeltangel.videoeditor.core.model.VideoCodec
 import com.tingeltangel.videoeditor.core.model.MediaAsset
 import com.tingeltangel.videoeditor.core.model.Project
+import com.tingeltangel.videoeditor.core.model.SourceDetails
 import com.tingeltangel.videoeditor.engine.api.audio.MixerMeters
 import kotlinx.coroutines.flow.StateFlow
 
@@ -70,6 +71,12 @@ interface MediaProbe {
 
     /** Prüft, ob die Datei noch lesbar ist (gelöscht, verschoben, Berechtigung entzogen?). */
     suspend fun isAvailable(uri: String): Boolean
+
+    /**
+     * Liest die technischen Daten einer Datei für die Export-Einstellung „Originalquelle“
+     * (Bitraten, HDR, Ton). null, wenn die Datei nicht lesbar ist.
+     */
+    suspend fun inspect(uri: String): SourceDetails? = null
 }
 
 sealed interface ProbeResult {
@@ -118,6 +125,8 @@ data class EncoderInfo(
     val hardware: Boolean,
     val maxWidth: Int,
     val maxHeight: Int,
+    /** Höchste Videobitrate des Encoders in bit/s (0 = unbekannt). */
+    val maxBitrate: Int = 0,
 )
 
 data class ExportCapabilities(val encoders: List<EncoderInfo> = emptyList(), val audioEncoder: String? = null) {

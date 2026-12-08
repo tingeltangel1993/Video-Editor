@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.media.ExifInterface
+import android.media.MediaCodecInfo
 import android.media.MediaExtractor
 import android.media.MediaMetadataRetriever
 import android.net.Uri
@@ -13,6 +14,7 @@ import android.provider.OpenableColumns
 import com.tingeltangel.videoeditor.core.model.MediaAsset
 import com.tingeltangel.videoeditor.core.model.MediaFileFormat
 import com.tingeltangel.videoeditor.core.model.MediaType
+import com.tingeltangel.videoeditor.core.model.SourceDetails
 import com.tingeltangel.videoeditor.core.model.TimelineOps
 import com.tingeltangel.videoeditor.engine.api.MediaProbe
 import com.tingeltangel.videoeditor.engine.api.ProbeResult
@@ -110,6 +112,126 @@ class AndroidMediaProbe(
             format = format,
             fileSizeBytes = size,
             importedAt = clock(),
+        )
+    }
+
+    override suspend fun inspect(uri: String): SourceDetails? = withContext(Dispatchers.IO) {
+        try {
+            inspectFile(Uri.parse(uri))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Technische Daten für „Originalquelle“: Spurdaten aus dem MediaExtractor (Codec, Bitrate je
+     * Spur, Bildrate, Farbübertragung/Profil für HDR, Ton), Drehung, Gesamtbitrate und Bildanzahl
+     * aus dem MediaMetadataRetriever. Fehlende Werte bleiben null.
+     */
+    private fun inspectFile(uri: Uri): SourceDetails? {
+        val meta = fileMeta(uri)
+        val fileName = meta.displayName ?: uri.lastPathSegment ?: "Datei"
+        var videoMime: String? = null
+        var width: Int? = null
+        var height: Int? = null
+        var frameRate: Float? = null
+        var videoBitrate: Int? = null
+        var hdr: String? = null
+        var bitDepth: Int? = null
+        var audioMime: String? = null
+        var sampleRate: Int? = null
+        var channels: Int? = null
+        var audioBitrate: Int? = null
+        var trackDurationUs = 0L
+        val extractor = MediaExtractor()
+        try {
+            extractor.setDataSource(context, uri, null)
+            for (index in 0 until extractor.trackCount) {
+                val track = extractor.getTrackFormat(index)
+                val mime = track.getString(AndroidMediaFormat.KEY_MIME) ?: continue
+                track.longOrNull(AndroidMediaFormat.KEY_DURATION)?.let { trackDurationUs = max(trackDurationUs, it) }
+                if (mime.startsWith("video/") && videoMime == null) {
+                    videoMime = mime
+                    width = track.intOrNull(AndroidMediaFormat.KEY_WIDTH)
+                    height = track.intOrNull(AndroidMediaFormat.KEY_HEIGHT)
+                    frameRate = track.numberOrNull(AndroidMediaFormat.KEY_FRAME_RATE)
+                    videoBitrate = track.intOrNull(AndroidMediaFormat.KEY_BIT_RATE)
+                    when (track.intOrNull(AndroidMediaFormat.KEY_COLOR_TRANSFER)) {
+                        AndroidMediaFormat.COLOR_TRANSFER_HLG -> hdr = "HLG"
+                        AndroidMediaFormat.COLOR_TRANSFER_ST2084 -> hdr = "HDR10"
+                    }
+                    val profile = track.intOrNull(AndroidMediaFormat.KEY_PROFILE)
+                    if (mime == AndroidMediaFormat.MIMETYPE_VIDEO_HEVC && profile != null) {
+                        when (profile) {
+                            MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10 -> bitDepth = 10
+                            MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10HDR10 -> { bitDepth = 10; hdr = hdr ?: "HDR10" }
+                            MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10HDR10Plus -> { bitDepth = 10; hdr = "HDR10+" }
+                        }
+                    }
+                } else if (mime.startsWith("audio/") && audioMime == null) {
+                    audioMime = mime
+                    sampleRate = track.intOrNull(AndroidMediaFormat.KEY_SAMPLE_RATE)
+                    channels = track.intOrNull(AndroidMediaFormat.KEY_CHANNEL_COUNT)
+                    audioBitrate = track.intOrNull(AndroidMediaFormat.KEY_BIT_RATE)
+                }
+            }
+        } finally {
+            extractor.release()
+        }
+        if (videoMime == null && audioMime == null) return null
+
+        var durationMs: Long? = null
+        var rotation = 0
+        var containerBitrate: Int? = null
+        var frameCount: Long? = null
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(context, uri)
+            durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+            rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+            containerBitrate = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toIntOrNull()
+            if (Build.VERSION.SDK_INT >= 28 && videoMime != null) {
+                frameCount = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT)?.toLongOrNull()
+            }
+            if (Build.VERSION.SDK_INT >= 30 && hdr == null) {
+                when (retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_COLOR_TRANSFER)?.toIntOrNull()) {
+                    AndroidMediaFormat.COLOR_TRANSFER_HLG -> hdr = "HLG"
+                    AndroidMediaFormat.COLOR_TRANSFER_ST2084 -> hdr = "HDR10"
+                }
+            }
+            if (width == null) width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()
+            if (height == null) height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull()
+        } catch (e: RuntimeException) {
+            // Container, die der Retriever nicht kennt: Extractor-Daten reichen
+        } finally {
+            runCatching { retriever.release() }
+        }
+        val durationUs = durationMs?.takeIf { it > 0 }?.times(1_000) ?: trackDurationUs
+        // Bildrate fehlt oder ist ungenau (variable Bildrate): aus Bildanzahl und Dauer
+        if (videoMime != null && frameRate == null && frameCount != null && durationUs > 0) frameRate = frameCount * 1_000_000f / durationUs
+        // Gesamtbitrate fehlt: aus Dateigröße und Dauer
+        if (containerBitrate == null && meta.size != null && durationUs > 0) containerBitrate = (meta.size * 8_000_000.0 / durationUs).toInt()
+        if (rotation == 90 || rotation == 270) {
+            val swap = width
+            width = height
+            height = swap
+        }
+        return SourceDetails(
+            name = fileName.substringBeforeLast('.').ifBlank { fileName },
+            width = width, height = height,
+            frameRate = frameRate?.let { (it * 1000).roundToInt() / 1000f },
+            videoMime = videoMime,
+            videoBitrate = videoBitrate,
+            hdr = hdr,
+            bitDepth = bitDepth,
+            audioMime = audioMime,
+            sampleRate = sampleRate,
+            channels = channels,
+            audioBitrate = audioBitrate,
+            containerBitrate = containerBitrate,
+            durationUs = durationUs,
         )
     }
 

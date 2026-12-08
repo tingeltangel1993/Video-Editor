@@ -50,7 +50,7 @@ object SharedMedia {
         when (intent.action) {
             Intent.ACTION_SEND -> stream(intent)?.let(found::add)
             Intent.ACTION_SEND_MULTIPLE -> found += streams(intent)
-            Intent.ACTION_VIEW -> intent.data?.let(found::add)
+            Intent.ACTION_VIEW, Intent.ACTION_EDIT -> intent.data?.let(found::add)
             else -> return emptyList()
         }
         intent.clipData?.let { clip -> for (i in 0 until clip.itemCount) clip.getItemAt(i).uri?.let(found::add) }

@@ -75,6 +75,17 @@ interface ProjectMediaImporter {
     /** Liest die Medien nur (ohne Import), z. B. um das Format eines neuen Projekts zu wählen. */
     suspend fun probe(uris: List<String>): List<MediaAsset>
 
+    /**
+     * Sichert den Zugriff auf die Dateien (dauerhafte Berechtigung, Mediathek-Verweis oder Kopie)
+     * und liest sie ein, ohne ein Projekt zu ändern. [known]: bereits vorhandene URIs (Duplikate).
+     * Für den Import ins gerade geöffnete Projekt, das der Editor selbst fortschreibt.
+     */
+    suspend fun prepare(
+        uris: List<String>,
+        known: Set<String> = emptySet(),
+        onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
+    ): MediaImportReport
+
     suspend fun importInto(
         projectId: String,
         uris: List<String>,
@@ -94,11 +105,46 @@ class IncomingMedia {
     private val state = MutableStateFlow<List<String>>(emptyList())
     val pending: StateFlow<List<String>> = state.asStateFlow()
 
+    /** Projekt, das beim Teilen im Editor offen war – wird im Zielfenster vorgewählt. */
+    @Volatile var preferredProjectId: String? = null
+
     fun offer(uris: List<String>) {
         if (uris.isNotEmpty()) state.update { (it + uris).distinct() }
     }
 
     fun clear() {
         state.value = emptyList()
+        preferredProjectId = null
     }
+}
+
+/**
+ * Merkt sich dauerhaft, welches Projekt gerade im Editor offen ist. Steht der Eintrag beim
+ * nächsten App-Start noch da, wurde die App mitten in der Bearbeitung beendet (Absturz, vom System
+ * beendet, aus den letzten Apps entfernt) – die Startseite bietet dann „Weiter bearbeiten“ an.
+ */
+interface EditorSessions {
+    fun opened(projectId: String)
+    fun closed(projectId: String)
+
+    /** Projekt, dessen Bearbeitung beim letzten Lauf unterbrochen wurde – nur einmal, danach null. */
+    fun takeInterrupted(): String?
+
+    /** Gerade im Editor offenes Projekt (auch aus einem anderen Fenster der App), sonst null. */
+    fun current(): String? = null
+}
+
+class InMemoryEditorSessions(private var interrupted: String? = null) : EditorSessions {
+    private var open: String? = null
+    override fun opened(projectId: String) {
+        open = projectId
+    }
+
+    override fun closed(projectId: String) {
+        if (open == projectId) open = null
+    }
+
+    override fun takeInterrupted(): String? = interrupted.also { interrupted = null }
+
+    override fun current(): String? = open
 }

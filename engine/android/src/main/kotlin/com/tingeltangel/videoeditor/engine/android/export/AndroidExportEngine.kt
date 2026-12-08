@@ -238,7 +238,7 @@ object EncoderSelector {
         val encoders = VideoCodec.entries.flatMap { codec ->
             candidates(codec).mapNotNull { info ->
                 val caps = videoCaps(info, codec) ?: return@mapNotNull null
-                EncoderInfo(codec, info.name, isHardware(info), caps.supportedWidths.upper, caps.supportedHeights.upper)
+                EncoderInfo(codec, info.name, isHardware(info), caps.supportedWidths.upper, caps.supportedHeights.upper, runCatching { caps.bitrateRange.upper }.getOrDefault(0))
             }
         }
         val audio = list.firstOrNull { info -> info.supportedTypes.any { it.equals(MediaFormat.MIMETYPE_AUDIO_AAC, ignoreCase = true) } }?.name
@@ -322,9 +322,10 @@ private class ExportJob(
         val totalFrames = ExportPlan.frameCount(project.timeline.durationUs, fps)
         val videoDurationUs = ExportPlan.frameTimeUs(totalFrames, fps)
         val rate = AudioConformer.MIX_SAMPLE_RATE
-        // Ton der Datei nach den Projekteinstellungen (Abtastrate, Kanäle); gemischt wird mit 48 kHz Stereo
-        val outRate = project.settings.audio.sampleRate.takeIf { it == 44_100 || it == 48_000 } ?: rate
-        val outChannels = project.settings.audio.channels.count.coerceIn(1, 2)
+        // Ton der Datei nach den Export-Einstellungen (z. B. von der Originalquelle) bzw. den
+        // Projekteinstellungen (Abtastrate, Kanäle); gemischt wird mit 48 kHz Stereo
+        val outRate = settings.audioSampleRateFor(project.settings.audio).takeIf { it == 44_100 || it == 48_000 } ?: rate
+        val outChannels = settings.audioChannelsFor(project.settings.audio).count.coerceIn(1, 2)
         val audioTotal = ExportPlan.audioFrames(videoDurationUs, outRate)
 
         var video: MediaCodec? = null

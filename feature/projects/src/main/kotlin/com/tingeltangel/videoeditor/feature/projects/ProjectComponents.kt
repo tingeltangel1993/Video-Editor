@@ -365,8 +365,10 @@ fun ImportTargetDialog(
     suggestedName: String,
     onConfirm: (ImportTarget) -> Unit,
     onDismiss: () -> Unit,
+    /** Vorgewähltes Projekt (z. B. das beim Teilen geöffnete); null = neues Projekt. */
+    initialProjectId: String? = null,
 ) {
-    var target by remember { mutableStateOf<String?>(null) } // null = neues Projekt
+    var target by remember { mutableStateOf(initialProjectId?.takeIf { id -> projects.any { it.id == id } }) } // null = neues Projekt
     var name by remember { mutableStateOf(suggestedName) }
     val valid = target != null || ProjectNames.clean(name) != null
     AlertDialog(

@@ -32,6 +32,9 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -62,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tingeltangel.videoeditor.core.designsystem.EmptyState
+import com.tingeltangel.videoeditor.core.designsystem.rememberMediaImportLauncher
 import com.tingeltangel.videoeditor.core.designsystem.SectionHeader
 import com.tingeltangel.videoeditor.core.designsystem.VeColors
 import com.tingeltangel.videoeditor.core.model.Project
@@ -86,6 +90,8 @@ class HomeCallbacks(
     val onDeleteProject: (Project) -> Unit = {},
     val onResetPoster: (String) -> Unit = {},
     val onOpenSfxLibrary: () -> Unit = {},
+    val onResume: () -> Unit = {},
+    val onDismissResume: () -> Unit = {},
 )
 
 private sealed interface HomeDialog {
@@ -107,8 +113,8 @@ fun HomeScreen(
     var dialog by remember { mutableStateOf<HomeDialog?>(null) }
     val context = LocalContext.current
 
-    // Android-Dateiauswahl (Galerie, Downloads, Cloud …): ein oder mehrere Videos, Bilder, Audiodateien
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
+    // Galerie-App, Android-Fotoauswahl oder Dateimanager: ein oder mehrere Videos, Bilder, Audiodateien
+    val importLauncher = rememberMediaImportLauncher { uris: List<Uri> ->
         viewModel.offerMedia(uris.map { it.toString() })
     }
     // Aus der Galerie geteilte Medien: mit Leseberechtigung bleibt der Verweis gültig, sonst wird kopiert
@@ -142,7 +148,7 @@ fun HomeScreen(
         snackbarHostState = snackbar,
         callbacks = HomeCallbacks(
             onCreateProject = { dialog = HomeDialog.NewProject },
-            onImportMedia = { picker.launch(HomeImportMimeTypes) },
+            onImportMedia = importLauncher::open,
             onBrowseProjects = onBrowseProjects,
             onOpenProject = onOpenProject,
             onRenameProject = { dialog = HomeDialog.Rename(it) },
@@ -150,6 +156,8 @@ fun HomeScreen(
             onDeleteProject = { dialog = HomeDialog.Delete(it) },
             onResetPoster = viewModel::resetPoster,
             onOpenSfxLibrary = onOpenSfxLibrary,
+            onResume = viewModel::resumeProject,
+            onDismissResume = viewModel::dismissResume,
         ),
     )
 
@@ -186,7 +194,11 @@ fun HomeScreen(
         val suggested = remember(state.pendingMedia) { "Import " + SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.GERMANY).format(Date()) }
         ImportTargetDialog(
             count = state.pendingMedia.size,
-            projects = state.projects.take(5),
+            projects = state.projects.take(5).let { recent ->
+                val preferred = state.projects.firstOrNull { it.id == state.preferredTarget }
+                if (preferred != null && preferred !in recent) listOf(preferred) + recent.take(4) else recent
+            },
+            initialProjectId = state.preferredTarget,
             suggestedName = suggested,
             onConfirm = viewModel::importPending,
             onDismiss = viewModel::dismissMedia,
@@ -217,6 +229,7 @@ fun HomeContent(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 fullWidthItem { HomeHeader() }
+                state.resume?.let { resume -> fullWidthItem { ResumeCard(resume, callbacks.onResume, callbacks.onDismissResume) } }
                 fullWidthItem { QuickActions(onCreateProject = callbacks.onCreateProject, onImportMedia = callbacks.onImportMedia) }
                 fullWidthItem { SfxLibraryTile(callbacks.onOpenSfxLibrary) }
                 fullWidthItem {
@@ -270,6 +283,35 @@ fun HomeContent(
             }
             state.importProgress?.let { progress -> ImportProgressCard(progress, Modifier.align(Alignment.Center)) }
         }
+    }
+}
+
+/** Nach Absturz oder Neustart mitten in der Bearbeitung: „Weiter bearbeiten“ mit dem gespeicherten Stand. */
+@Composable
+private fun ResumeCard(resume: ResumeInfo, onResume: () -> Unit, onDismiss: () -> Unit) {
+    val time = remember(resume.savedAt) { SimpleDateFormat("dd.MM. HH:mm:ss", Locale.GERMANY).format(Date(resume.savedAt)) }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.large)
+            .background(VeColors.AccentMuted)
+            .clickable(onClick = onResume)
+            .padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 4.dp)
+            .testTag("resume_card"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.Restore, contentDescription = null, tint = VeColors.OnAccentMuted)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Weiter bearbeiten: ${resume.name}", style = MaterialTheme.typography.titleSmall, color = VeColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                (if (resume.fromBackup) "Aus der Sicherung wiederhergestellt · " else "Die App wurde beim Bearbeiten beendet · ") + "gespeichert $time",
+                style = MaterialTheme.typography.bodySmall,
+                color = VeColors.OnAccentMuted,
+            )
+        }
+        TextButton(onClick = onResume) { Text("Öffnen") }
+        IconButton(onClick = onDismiss) { Icon(Icons.Rounded.Close, contentDescription = "Hinweis schließen", tint = VeColors.OnAccentMuted) }
     }
 }
 

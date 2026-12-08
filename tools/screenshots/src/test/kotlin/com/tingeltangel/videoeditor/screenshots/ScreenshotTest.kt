@@ -20,6 +20,11 @@ import com.tingeltangel.videoeditor.core.model.VideoEffect
 import com.tingeltangel.videoeditor.core.model.VideoEffectType
 import com.tingeltangel.videoeditor.core.model.WheelValue
 import com.tingeltangel.videoeditor.feature.editor.ColorTab
+import com.tingeltangel.videoeditor.core.model.OriginalSource
+import com.tingeltangel.videoeditor.core.model.SourceDetails
+import com.tingeltangel.videoeditor.feature.editor.SaveStatus
+import com.tingeltangel.videoeditor.feature.projects.ResumeInfo
+import com.tingeltangel.videoeditor.core.designsystem.MediaSourceDialog
 import com.tingeltangel.videoeditor.feature.editor.CompareView
 import com.tingeltangel.videoeditor.feature.editor.LookStudioState
 import com.tingeltangel.videoeditor.feature.editor.StudioTab
@@ -538,6 +543,70 @@ class ScreenshotTest {
     fun export_options() = snap(PORTRAIT, "export_options") {
         ExportPanel(SampleData.multitrack, SampleData.exportState(), ExportState.Idle, ExportActions(), Modifier.padding(12.dp))
     }
+
+    // region Originalquelle, Speichern, fehlende Medien, Medienquellen (1.5.0)
+
+    private fun originalState(details: SourceDetails, hevc: Boolean = true): EditorUiState {
+        val base = SampleData.exportState()
+        val result = OriginalSource.apply(
+            details, "größter Anteil an der Timeline (41,8 s von 52,0 s)", base.exportSettings, SampleData.multitrack.settings.audio,
+            codecAvailable = { it == VideoCodec.H264 || hevc },
+        )
+        return base.copy(exportSettings = result.settings, exportOriginal = result)
+    }
+
+    @Test
+    fun export_original_source() = snap(PORTRAIT, "export_original_source") {
+        val details = SourceDetails(
+            "20261208_143512", 3840, 2160, 29.97f, "video/hevc", videoBitrate = 42_000_000,
+            audioMime = "audio/mp4a-latm", sampleRate = 48_000, channels = 2, audioBitrate = 256_000,
+        )
+        ExportPanel(SampleData.multitrack, originalState(details), ExportState.Idle, ExportActions(), Modifier.padding(12.dp))
+    }
+
+    @Test
+    fun export_original_source_adjusted() = snap(PORTRAIT, "export_original_source_adjusted") {
+        val details = SourceDetails(
+            "Zeitlupe_8K", 7680, 4320, 120f, "video/av01", videoBitrate = 80_000_000, hdr = "HDR10+", bitDepth = 10,
+            audioMime = "audio/opus", sampleRate = 32_000, channels = 6, audioBitrate = 110_000,
+        )
+        ExportPanel(SampleData.multitrack, originalState(details, hevc = false), ExportState.Idle, ExportActions(), Modifier.padding(12.dp))
+    }
+
+    @Test
+    fun editor_missing_media() = editorSnap(
+        PORTRAIT, "editor_missing_media",
+        SampleData.editorState().let { s -> s.copy(missingMedia = s.project!!.mediaPool.take(2), saveStatus = SaveStatus(lastSavedAt = 1_765_200_000_000L, unsaved = true)) },
+    )
+
+    @Test
+    fun editor_missing_media_dialog() = editorSnap(
+        PORTRAIT, "editor_missing_media_dialog",
+        SampleData.editorState().let { s -> s.copy(missingMedia = s.project!!.mediaPool.take(2), missingMediaDialog = true) },
+    )
+
+    @Test
+    fun editor_save_error_landscape() = editorSnap(
+        LANDSCAPE, "editor_save_error_landscape",
+        SampleData.editorState().copy(saveStatus = SaveStatus(error = "Kein Speicherplatz", unsaved = true), importStatus = "Übernehme 2 von 3 …"),
+    )
+
+    @Test
+    fun home_resume_card() = snap(PORTRAIT, "home_resume_card") {
+        HomeContent(
+            HomeUiState(
+                isLoading = false, projects = SampleData.projects,
+                resume = ResumeInfo(SampleData.projects.first().id, SampleData.projects.first().name, 1_765_200_000_000L),
+            ),
+        )
+    }
+
+    @Test
+    fun media_source_dialog() = snap(PORTRAIT, "media_source_dialog") {
+        MediaSourceDialog(onPick = {}, onDismiss = {})
+    }
+
+    // endregion
 
     @Test
     fun export_options_custom() = snap(PORTRAIT, "export_options_custom") {

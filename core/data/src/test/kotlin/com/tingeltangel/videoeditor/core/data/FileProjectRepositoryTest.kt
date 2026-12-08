@@ -6,7 +6,9 @@ import com.tingeltangel.videoeditor.core.model.Resolution
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -41,5 +43,76 @@ class FileProjectRepositoryTest {
 
         reloaded.deleteProject(first.id)
         assertNull(FileProjectRepository(dir).getProject(first.id))
+    }
+
+    @Test
+    fun everySaveKeepsTheProjectReadableAndABackupOfThePreviousState() = runBlocking {
+        val dir = folder.newFolder("safe")
+        val repo = FileProjectRepository(dir)
+        val project = repo.createProject("Sicher", ProjectSettings())
+        repo.saveProject(project.copy(name = "Stand 2").revised())
+        repo.saveProject(project.copy(name = "Stand 3").revised())
+        val main = java.io.File(dir, "${project.id}.vep.json")
+        val backup = java.io.File(dir, "${project.id}.vep.json.bak")
+        assertTrue(main.readText().contains("Stand 3"))
+        assertTrue("Sicherung = vorheriger Stand", backup.readText().contains("Stand 2"))
+        assertFalse("keine temporäre Datei übrig", java.io.File(dir, "${project.id}.vep.json.tmp").exists())
+        assertTrue(repo.recoveredFromBackup().isEmpty())
+
+        // Beschädigte Projektdatei (z. B. Absturz mitten im Schreiben ohne sicheres Schreiben): Sicherung wird geladen
+        main.writeText("{\"id\":\"${project.id}\",\"name\":\"kaput")
+        val afterCrash = FileProjectRepository(dir)
+        assertEquals("Stand 2", afterCrash.getProject(project.id)!!.name)
+        assertEquals(setOf(project.id), afterCrash.recoveredFromBackup())
+
+        // Projektdatei fehlt ganz, nur die Sicherung ist da
+        main.delete()
+        assertEquals("Stand 2", FileProjectRepository(dir).getProject(project.id)!!.name)
+
+        // Weiterarbeiten: der nächste Speichervorgang stellt eine gültige Projektdatei her
+        afterCrash.saveProject(project.copy(name = "Stand 4").revised())
+        assertEquals("Stand 4", FileProjectRepository(dir).getProject(project.id)!!.name)
+
+        // Löschen entfernt auch die Sicherung
+        afterCrash.deleteProject(project.id)
+        assertFalse(backup.exists())
+        assertNull(FileProjectRepository(dir).getProject(project.id))
+    }
+
+    @Test
+    fun theWholeProjectStateRoundTrips() = runBlocking {
+        val dir = folder.newFolder("full")
+        val repo = FileProjectRepository(dir)
+        val base = repo.createProject("Komplett", ProjectSettings(frameRate = FrameRate.FPS_25))
+        val video = com.tingeltangel.videoeditor.core.model.MediaAsset(
+            "v", "content://media/external/video/media/7", "Strand", com.tingeltangel.videoeditor.core.model.MediaType.VIDEO, 5_000_000,
+            width = 1920, height = 1080, hasAudio = true,
+        )
+        var t = com.tingeltangel.videoeditor.core.model.TimelineOps.appendAsset(base.timeline, video) { "c" + java.util.UUID.randomUUID() }
+        val clip = t.track("V1")!!.clips.first()
+        val look = com.tingeltangel.videoeditor.core.model.ClipLook(
+            adjust = com.tingeltangel.videoeditor.core.model.ColorAdjustments().with(com.tingeltangel.videoeditor.core.model.ColorParam.CONTRAST, 25f),
+            lut = com.tingeltangel.videoeditor.core.model.LutSelection("builtin:teal-orange", "Teal & Orange", 0.7f),
+            effects = listOf(com.tingeltangel.videoeditor.core.model.VideoEffect("g", com.tingeltangel.videoeditor.core.model.VideoEffectType.GLOW)),
+        )
+        t = com.tingeltangel.videoeditor.core.model.TimelineOps.updateTrack(t, "V1") { tr ->
+            tr.copy(clips = tr.clips.map {
+                it.copy(
+                    look = look,
+                    transitionIn = com.tingeltangel.videoeditor.core.model.Transition(com.tingeltangel.videoeditor.core.model.TransitionType.FADE_IN, 400_000),
+                    keyframes = mapOf("scale" to listOf(com.tingeltangel.videoeditor.core.model.Keyframe(0, 0.5f), com.tingeltangel.videoeditor.core.model.Keyframe(1_000_000, 1f))),
+                )
+            })
+        }
+        t = com.tingeltangel.videoeditor.core.model.TimelineOps.updateTrack(t, "A1") { it.copy(volume = 0.6f, pan = -0.3f, isMuted = true) }
+        val full = base.copy(
+            timeline = t, mediaPool = listOf(video),
+            view = com.tingeltangel.videoeditor.core.model.ProjectView(playheadUs = 2_400_000, pixelsPerSecond = 180f, scrollUs = 1_000_000, snapping = false, selectedClipIds = listOf(clip.id)),
+        ).revised()
+        repo.saveProject(full)
+        val loaded = FileProjectRepository(dir).getProject(base.id)!!
+        assertEquals(full, loaded)
+        assertEquals("Mediendateien als Verweis, nicht kopiert", "content://media/external/video/media/7", loaded.mediaPool.single().uri)
+        assertTrue(dir.listFiles()!!.all { it.length() < 64_000 })
     }
 }

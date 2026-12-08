@@ -38,6 +38,11 @@ import com.tingeltangel.videoeditor.engine.api.video.VideoPreviewStats
 import com.tingeltangel.videoeditor.core.data.PresetRepository
 import com.tingeltangel.videoeditor.core.data.SfxRepository
 import com.tingeltangel.videoeditor.core.data.ProjectThumbnails
+import com.tingeltangel.videoeditor.core.data.ProjectMediaImporter
+import com.tingeltangel.videoeditor.core.model.OriginalSource
+import com.tingeltangel.videoeditor.core.model.OriginalSourceResult
+import com.tingeltangel.videoeditor.core.model.ProjectView
+import com.tingeltangel.videoeditor.core.model.SourceDetails
 import com.tingeltangel.videoeditor.core.model.SfxLibrary
 import com.tingeltangel.videoeditor.core.model.SfxPlacement
 import com.tingeltangel.videoeditor.feature.sfx.SfxPreview
@@ -144,6 +149,18 @@ data class EditorUiState(
     val exportProblem: String? = null,
     /** Vorschau-Editor für Farbe und Effekte (Großansicht), null = geschlossen. */
     val studio: LookStudioState? = null,
+    /** Speicherstand: zuletzt gespeichert, läuft gerade, Fehler, ungespeicherte Änderungen. */
+    val saveStatus: SaveStatus = SaveStatus(),
+    /** Mediendateien des Projekts, die nicht mehr lesbar sind (gelöscht, verschoben, Zugriff entzogen). */
+    val missingMedia: List<MediaAsset> = emptyList(),
+    val missingMediaDialog: Boolean = false,
+    /** Beim Öffnen gespeicherte Ansicht (Zoom/Bildlauf der Timeline wiederherstellen). */
+    val initialView: ProjectView? = null,
+    /** Export: von der Originalquelle übernommene Werte (Anzeige), null = nicht benutzt. */
+    val exportOriginal: OriginalSourceResult? = null,
+    val exportOriginalBusy: Boolean = false,
+    /** Import ins geöffnete Projekt: „2 von 5“ usw., null = kein Import. */
+    val importStatus: String? = null,
 ) {
     /** Ziel des Keyframe-Editors: der erste Bildclip und der erste Tonclip der Auswahl. */
     val keyframeClips: List<Clip>
@@ -198,6 +215,15 @@ enum class FxTab(val label: String) { EFFECTS("Effekte"), TRANSITIONS("Übergän
 /** Reiter des Audio-Bereichs. */
 enum class AudioTab(val label: String) { CLIP("Clip"), MIXER("Mixer"), EFFECTS("Effekte"), SFX("SFX") }
 
+/** Speicherstand des Projekts für die Anzeige am Speichern-Knopf. */
+data class SaveStatus(
+    val lastSavedAt: Long? = null,
+    val saving: Boolean = false,
+    val error: String? = null,
+    /** Es gibt Änderungen, die noch nicht auf dem Datenträger sind. */
+    val unsaved: Boolean = false,
+)
+
 sealed interface EditorEvent {
     data class Message(val text: String) : EditorEvent
 }
@@ -215,6 +241,7 @@ class EditorViewModel(
     private val lutRepository: LutRepository? = null,
     private val sfx: SfxRepository? = null,
     private val thumbnails: ProjectThumbnails? = null,
+    private val importer: ProjectMediaImporter? = null,
 ) : ViewModel() {
 
     /** Zustand der GPU-Vorschau (Renderer, Bildrate, Rechenzeit). */
@@ -232,16 +259,93 @@ class EditorViewModel(
     val audioStatus: StateFlow<AudioStatus> = engine.audio.status
 
     private val pendingSave = java.util.concurrent.atomic.AtomicReference<Project?>(null)
+    private val manualSave = java.util.concurrent.atomic.AtomicBoolean(false)
     private val saveSignal = Channel<Unit>(Channel.CONFLATED)
 
-    /** Eigener Bereich: ein letzter Speichervorgang läuft auch nach dem Schließen des Editors zu Ende. */
+    /** Revision des zuletzt erfolgreich gespeicherten Stands und die dabei gespeicherte Ansicht. */
+    @Volatile private var savedRevision = -1L
+    @Volatile private var savedView: ProjectView? = null
+
+    /** Zoom und Bildlauf der Timeline (von der Oberfläche gemeldet), für die gespeicherte Ansicht. */
+    @Volatile private var viewportPps = 0f
+    @Volatile private var viewportScrollUs = 0L
+
+    /**
+     * Eigener Bereich: Speichervorgänge laufen nacheinander im Hintergrund und auch nach dem
+     * Schließen des Editors zu Ende. Mehrere schnelle Änderungen werden zusammengefasst (es wird
+     * immer der neueste Stand geschrieben).
+     */
     private val saveScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO).also { scope ->
         scope.launch {
             for (signal in saveSignal) {
                 val project = pendingSave.getAndSet(null) ?: continue
-                runCatching { repository.saveProject(project) }.onFailure { message("Speichern fehlgeschlagen: ${it.message}") }
+                writeProject(project, manual = manualSave.getAndSet(false))
             }
         }
+    }
+
+    /** Schreibt [project] samt aktueller Ansicht; meldet Erfolg (bei Hand) bzw. Fehler. */
+    private suspend fun writeProject(project: Project, manual: Boolean) {
+        val view = currentView()
+        _uiState.update { it.copy(saveStatus = it.saveStatus.copy(saving = true)) }
+        val result = runCatching { repository.saveProject(project.copy(view = view)) }
+        result.onSuccess {
+            savedRevision = maxOf(savedRevision, project.revision)
+            savedView = view
+            _uiState.update { state ->
+                state.copy(
+                    saveStatus = SaveStatus(
+                        lastSavedAt = System.currentTimeMillis(),
+                        unsaved = (state.project?.revision ?: 0L) > savedRevision,
+                    ),
+                )
+            }
+            if (manual) message("Projekt gespeichert")
+        }.onFailure { error ->
+            val reason = error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
+            _uiState.update { it.copy(saveStatus = it.saveStatus.copy(saving = false, error = reason, unsaved = true)) }
+            message("Speichern fehlgeschlagen: $reason. Deine Änderungen sind noch im Editor – erneut versuchen mit „Speichern“.")
+            // Beim nächsten Intervall automatisch erneut versuchen (sofern nichts Neueres wartet)
+            pendingSave.compareAndSet(null, project)
+        }
+    }
+
+    private fun currentView(): ProjectView {
+        val state = _uiState.value
+        return ProjectView(
+            playheadUs = playback.value.positionUs,
+            pixelsPerSecond = viewportPps,
+            scrollUs = viewportScrollUs,
+            snapping = state.snapping,
+            linkedSelection = state.linkedSelection,
+            selectedClipIds = state.selectedClipIds.toList(),
+        )
+    }
+
+    /** „Speichern“: schreibt den aktuellen Stand sofort und bestätigt es. */
+    fun saveNow() {
+        val state = _uiState.value
+        val project = state.project ?: return
+        if (state.studio != null) return message("Erst „Übernehmen“ oder „Abbrechen“ im Vorschau-Editor")
+        pendingSave.set(project)
+        manualSave.set(true)
+        saveSignal.trySend(Unit)
+    }
+
+    /** Ungespeicherte Änderungen oder geänderte Ansicht sofort schreiben (App geht in den Hintergrund, Intervall). */
+    fun flushSave() {
+        val state = _uiState.value
+        val project = state.project ?: return
+        if (state.studio != null) return
+        if (project.revision <= savedRevision && currentView() == savedView && pendingSave.get() == null) return
+        pendingSave.compareAndSet(null, project)
+        saveSignal.trySend(Unit)
+    }
+
+    /** Die Timeline meldet Zoom und Bildlauf (gespeichert mit dem nächsten Speichervorgang). */
+    fun reportViewport(pxPerSecond: Float, scrollUs: Long) {
+        viewportPps = pxPerSecond
+        viewportScrollUs = scrollUs
     }
 
     private val _events = Channel<EditorEvent>(Channel.BUFFERED)
@@ -266,14 +370,32 @@ class EditorViewModel(
                     stored == null && current == null -> _uiState.update { it.copy(isLoading = false) }
                     stored == null -> Unit
                     current == null -> {
-                        _uiState.update { it.copy(isLoading = false, project = stored) }
+                        val view = stored.view
+                        savedRevision = stored.revision
+                        savedView = view
+                        _uiState.update {
+                            it.copy(
+                                isLoading = false,
+                                project = stored,
+                                initialView = view,
+                                snapping = view?.snapping ?: it.snapping,
+                                linkedSelection = view?.linkedSelection ?: it.linkedSelection,
+                                selectedClipIds = view?.selectedClipIds.orEmpty().filterTo(mutableSetOf()) { id -> stored.timeline.findClip(id) != null },
+                                saveStatus = SaveStatus(lastSavedAt = stored.modifiedAt),
+                            )
+                        }
                         syncEngine(stored)
+                        // Dort weitermachen, wo zuletzt gespeichert wurde
+                        view?.playheadUs?.takeIf { it > 0 }?.let { engine.playback.seekTo(it.coerceAtMost(stored.durationUs)) }
+                        checkMedia()
                     }
 
                     // Eigene Speicherungen kommen mit gleicher oder älterer Revision zurück und werden
                     // ignoriert. Neuere Revisionen stammen aus anderen Bildschirmen (Medienpool,
                     // Einstellungen) und werden übernommen – Timeline-Änderungen bleiben rückgängig machbar.
                     stored.revision > current.revision -> {
+                        savedRevision = maxOf(savedRevision, stored.revision)
+                        if (stored.mediaPool != current.mediaPool) checkMedia()
                         if (stored.timeline != current.timeline) pushHistory(current.timeline)
                         _uiState.update { state ->
                             state.copy(
@@ -292,6 +414,105 @@ class EditorViewModel(
             }
         }
     }
+
+    init {
+        // Automatisch speichern in regelmäßigen Abständen (zusätzlich zum Speichern nach jeder Änderung):
+        // fehlgeschlagene Versuche werden wiederholt, Abspielposition und Zoom kommen mit
+        viewModelScope.launch {
+            while (true) {
+                delay(AUTOSAVE_INTERVAL_MS)
+                flushSave()
+            }
+        }
+    }
+
+    // region Medien prüfen, neu zuordnen, importieren
+
+    /** Prüft im Hintergrund, ob alle Mediendateien des Projekts noch lesbar sind. */
+    fun checkMedia() {
+        val project = _uiState.value.project ?: return
+        viewModelScope.launch {
+            val missing = withContext(Dispatchers.IO) {
+                project.mediaPool.filterNot { asset -> runCatching { media.probe.isAvailable(asset.uri) }.getOrDefault(false) }
+            }
+            _uiState.update { state ->
+                val pool = state.project?.mediaPool.orEmpty().associateBy { it.id }
+                // Nur, was noch im Projekt und noch derselbe Verweis ist
+                val stillMissing = missing.filter { pool[it.id]?.uri == it.uri }
+                state.copy(missingMedia = stillMissing, missingMediaDialog = state.missingMediaDialog && stillMissing.isNotEmpty())
+            }
+        }
+    }
+
+    fun showMissingMedia(show: Boolean) = _uiState.update { it.copy(missingMediaDialog = show && it.missingMedia.isNotEmpty()) }
+
+    /**
+     * Fehlende Datei [assetId] durch [uri] ersetzen: gleiche Art (Video/Bild/Audio), dauerhafter
+     * Zugriff; alle Clips behalten Lage, Länge und Einstellungen.
+     */
+    fun relinkMedia(assetId: String, uri: String) {
+        val project = _uiState.value.project ?: return
+        val old = project.asset(assetId) ?: return
+        viewModelScope.launch {
+            val prepared = withContext(Dispatchers.IO) {
+                if (importer != null) {
+                    importer.prepare(listOf(uri)).imported.firstOrNull()
+                } else {
+                    media.probe.retainAccess(uri)
+                    (media.probe.probe(uri) as? com.tingeltangel.videoeditor.engine.api.ProbeResult.Success)?.asset
+                }
+            }
+            if (prepared == null) return@launch message("Die gewählte Datei kann nicht gelesen werden")
+            if (prepared.type != old.type) return@launch message("„${prepared.name}“ ist ${typeLabel(prepared.type)} – für „${old.name}“ wird ${typeLabel(old.type)} gebraucht")
+            val current = _uiState.value.project ?: return@launch
+            val used = current.timeline.tracks.flatMap { it.clips }.filter { it.assetId == assetId }
+            val needed = used.maxOfOrNull { it.sourceInUs + it.durationUs } ?: 0L
+            val replacement = prepared.copy(id = old.id)
+            commit(current.copy(mediaPool = current.mediaPool.map { if (it.id == assetId) replacement else it }))
+            checkMedia()
+            message(
+                if (old.type != MediaType.IMAGE && replacement.durationUs + 40_000 < needed) {
+                    "„${old.name}“ neu zugeordnet – die neue Datei ist kürzer als im Projekt verwendet"
+                } else {
+                    "„${old.name}“ neu zugeordnet: ${used.size} Clip${if (used.size == 1) "" else "s"} wieder verbunden"
+                },
+            )
+        }
+    }
+
+    private fun typeLabel(type: MediaType) = when (type) {
+        MediaType.VIDEO -> "ein Video"
+        MediaType.IMAGE -> "ein Bild"
+        MediaType.AUDIO -> "eine Audiodatei"
+    }
+
+    /**
+     * Medien (Galerie, Fotoauswahl, Dateien) ins geöffnete Projekt übernehmen und an die Timeline
+     * anhängen – ein Undo-Schritt. Zugriff wie beim Import von der Startseite (dauerhaft oder Kopie).
+     */
+    fun importMedia(uris: List<String>) {
+        if (uris.isEmpty()) return
+        val imp = importer ?: return message("Import ist hier nicht verfügbar")
+        if (_uiState.value.studio != null) return
+        _uiState.update { it.copy(importStatus = "Medien werden übernommen …") }
+        viewModelScope.launch {
+            val known = _uiState.value.project?.mediaPool?.mapTo(HashSet()) { it.uri }.orEmpty()
+            val report = withContext(Dispatchers.IO) {
+                imp.prepare(uris, known) { done, total -> _uiState.update { it.copy(importStatus = "Übernehme ${minOf(done + 1, total)} von $total …") } }
+            }
+            val current = _uiState.value.project
+            if (current != null && report.imported.isNotEmpty()) {
+                var timeline = current.timeline
+                report.imported.forEach { asset -> timeline = TimelineOps.appendAsset(timeline, asset) { newId() } }
+                pushHistory(current.timeline)
+                commit(current.copy(mediaPool = current.mediaPool + report.imported, timeline = timeline))
+            }
+            _uiState.update { it.copy(importStatus = null) }
+            message(if (report.imported.isNotEmpty()) report.summary + " – an die Timeline angehängt" else report.summary)
+        }
+    }
+
+    // endregion
 
     // region Transport
 
@@ -1559,6 +1780,46 @@ class EditorViewModel(
 
     fun closeExport() = _uiState.update { it.copy(exportOpen = false) }
 
+    /**
+     * Export-Einstellung „Originalquelle“: Hauptvideo bestimmen, seine Datei auslesen und die
+     * Werte in die Export-Einstellungen übernehmen (nächstbeste unterstützte Einstellung, wo nötig).
+     */
+    fun applyOriginalSource() {
+        val project = _uiState.value.project ?: return
+        val pick = OriginalSource.primary(project) ?: return message(OriginalSource.explainMissing(project))
+        _uiState.update { it.copy(exportOriginalBusy = true) }
+        viewModelScope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.Default) {
+                    val read = runCatching { media.probe.inspect(pick.asset.uri) }.getOrNull()
+                    val details = read ?: SourceDetails.fromAsset(pick.asset)
+                    val caps = _uiState.value.exportCapabilities.takeIf { it.encoders.isNotEmpty() } ?: engine.exporter.capabilities()
+                    OriginalSource.apply(
+                        details = details,
+                        reason = pick.reason + if (read == null) " · Datei nicht lesbar, beim Import gespeicherte Angaben" else "",
+                        current = _uiState.value.exportSettings,
+                        projectAudio = project.settings.audio,
+                        codecAvailable = { codec -> caps.encoders.isEmpty() || caps.supports(codec) },
+                        maxVideoBitrate = { codec -> caps.best(codec)?.maxBitrate?.takeIf { it > 0 } },
+                        check = { engine.exporter.check(it) },
+                    )
+                }
+            }
+            result.onSuccess { r ->
+                lastExportSettings = r.settings
+                _uiState.update { it.copy(exportSettings = r.settings, exportOriginal = r, exportOriginalBusy = false, exportProblem = r.settings.validate()) }
+                val problem = withContext(Dispatchers.Default) { engine.exporter.check(r.settings) }
+                _uiState.update { if (it.exportSettings == r.settings) it.copy(exportProblem = problem) else it }
+                message(
+                    if (r.adjusted.isEmpty()) "Originalquelle „${r.sourceName}“ übernommen" else "Originalquelle „${r.sourceName}“ übernommen – ${r.adjusted.size} Wert(e) angepasst",
+                )
+            }.onFailure { e ->
+                _uiState.update { it.copy(exportOriginalBusy = false) }
+                message("Originalquelle konnte nicht gelesen werden: ${e.message ?: e.javaClass.simpleName}")
+            }
+        }
+    }
+
     fun updateExportSettings(transform: (ExportSettings) -> ExportSettings) {
         val settings = transform(_uiState.value.exportSettings)
         lastExportSettings = settings
@@ -1640,6 +1901,7 @@ class EditorViewModel(
             _uiState.update { it.copy(studio = it.studio?.copy(dirty = dirty)) }
         }
         syncEngine(updated)
+        _uiState.update { it.copy(saveStatus = it.saveStatus.copy(unsaved = updated.revision > savedRevision)) }
         // Im Vorschau-Editor wird erst beim Übernehmen gespeichert
         if (_uiState.value.studio != null) return
         // Speichern zusammenfassen: bei schnellen Änderungen (Reglerzug) wird nur der jeweils neueste
@@ -1665,6 +1927,10 @@ class EditorViewModel(
     private fun newId(): String = UUID.randomUUID().toString()
 
     override fun onCleared() {
+        // Letzter Stand samt Ansicht (nicht im offenen Vorschau-Editor: dort gilt Abbrechen)
+        val state = _uiState.value
+        if (state.studio == null && state.project != null) pendingSave.compareAndSet(null, state.project)
+        saveSignal.trySend(Unit)
         sfxPreview?.release()
         saveSignal.close() // ausstehenden Stand noch schreiben, dann endet die Speicher-Schleife
         engine.release()
@@ -1676,6 +1942,9 @@ class EditorViewModel(
 
         /** Ohne weitere Reglerbewegung so lange, bis die Vorschau wieder in voller Qualität rechnet. */
         private const val DRAFT_IDLE_MS = 450L
+
+        /** Automatisch speichern alle 20 s (wenn sich etwas geändert hat). */
+        private const val AUTOSAVE_INTERVAL_MS = 20_000L
         private const val DRAFT_RELEASE_MS = 200L
     }
 }

@@ -3,6 +3,7 @@ package com.tingeltangel.videoeditor.feature.projects
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.tingeltangel.videoeditor.core.data.IncomingMedia
+import com.tingeltangel.videoeditor.core.data.EditorSessions
 import com.tingeltangel.videoeditor.core.data.NoProjectThumbnails
 import com.tingeltangel.videoeditor.core.data.ProjectMediaImporter
 import com.tingeltangel.videoeditor.core.data.ProjectRepository
@@ -46,7 +47,14 @@ data class HomeUiState(
     /** Gewählte oder aus der Galerie geteilte Medien, die noch einem Projekt zugeordnet werden. */
     val pendingMedia: List<String> = emptyList(),
     val importProgress: ImportProgress? = null,
+    /** Beim Teilen im Editor offenes Projekt (im Zielfenster vorgewählt). */
+    val preferredTarget: String? = null,
+    /** Die App wurde mitten in der Bearbeitung beendet: „Weiter bearbeiten“ anbieten. */
+    val resume: ResumeInfo? = null,
 )
+
+/** Unterbrochene Bearbeitung (Absturz oder Neustart) mit dem zuletzt gespeicherten Stand. */
+data class ResumeInfo(val projectId: String, val name: String, val savedAt: Long, val fromBackup: Boolean = false)
 
 /**
  * Hält die Vorschaubilder einer Projektliste aktuell: erzeugt fehlende bzw. veraltete im Hintergrund
@@ -81,6 +89,7 @@ class HomeViewModel(
     private val thumbnails: ProjectThumbnails = NoProjectThumbnails,
     private val importer: ProjectMediaImporter? = null,
     private val incoming: IncomingMedia? = null,
+    private val sessions: EditorSessions? = null,
 ) : ViewModel() {
 
     private val tracker = PosterTracker(thumbnails, viewModelScope)
@@ -102,9 +111,32 @@ class HomeViewModel(
     init {
         incoming?.let { inbox ->
             viewModelScope.launch {
-                inbox.pending.collect { uris -> if (uris.isNotEmpty()) local.update { it.copy(pendingMedia = (it.pendingMedia + uris).distinct()) } }
+                inbox.pending.collect { uris ->
+                    if (uris.isNotEmpty()) local.update { it.copy(pendingMedia = (it.pendingMedia + uris).distinct(), preferredTarget = inbox.preferredProjectId ?: sessions?.current() ?: it.preferredTarget) }
+                }
             }
         }
+        viewModelScope.launch {
+            val recovered = runCatching { repository.recoveredFromBackup() }.getOrDefault(emptySet())
+            val interrupted = sessions?.takeInterrupted()
+            val project = interrupted?.let { repository.getProject(it) }
+            if (project != null) {
+                local.update { it.copy(resume = ResumeInfo(project.id, project.name, project.modifiedAt, project.id in recovered)) }
+            }
+            val others = recovered - setOfNotNull(project?.id)
+            if (others.isNotEmpty()) {
+                val names = others.mapNotNull { repository.getProject(it)?.name }
+                message("Beschädigte Projektdatei – aus der Sicherung wiederhergestellt: ${names.joinToString()}")
+            }
+        }
+    }
+
+    fun dismissResume() = local.update { it.copy(resume = null) }
+
+    fun resumeProject() {
+        val id = local.value.resume?.projectId ?: return
+        local.update { it.copy(resume = null) }
+        viewModelScope.launch { _events.send(HomeEvent.OpenProject(id)) }
     }
 
     /** Neues, leeres Projekt mit Namen (leere Namen werden abgelehnt). */
@@ -142,7 +174,7 @@ class HomeViewModel(
 
     fun dismissMedia() {
         incoming?.clear()
-        local.update { it.copy(pendingMedia = emptyList()) }
+        local.update { it.copy(pendingMedia = emptyList(), preferredTarget = null) }
     }
 
     /** Medien übernehmen und das Zielprojekt öffnen. */
@@ -167,7 +199,7 @@ class HomeViewModel(
                 local.update { it.copy(importProgress = ImportProgress(done.coerceAtMost(total - 1), total)) }
             }
             incoming?.clear()
-            local.update { it.copy(pendingMedia = emptyList(), importProgress = null) }
+            local.update { it.copy(pendingMedia = emptyList(), importProgress = null, preferredTarget = null) }
             message(report.summary)
             if (report.imported.isNotEmpty() || target is ImportTarget.NewProject) _events.send(HomeEvent.OpenProject(projectId))
         }

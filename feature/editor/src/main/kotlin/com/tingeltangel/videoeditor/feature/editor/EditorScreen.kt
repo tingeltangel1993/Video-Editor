@@ -63,6 +63,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.foundation.layout.Arrangement
+import com.tingeltangel.videoeditor.core.designsystem.rememberMediaImportLauncher
+import com.tingeltangel.videoeditor.core.model.MediaAsset
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -250,6 +258,12 @@ class EditorActions(
     val onStudioDismissConfirm: () -> Unit = {},
     /** Regler losgelassen (Vorschau wieder in voller Qualität). */
     val onLookInteractionEnd: () -> Unit = {},
+    // Speichern und Medien
+    val onSave: () -> Unit = {},
+    val onShowMissingMedia: (Boolean) -> Unit = {},
+    val onRelinkMedia: (MediaAsset) -> Unit = {},
+    /** Zoom (Pixel je Sekunde) und linker Rand (µs) der Timeline – für die gespeicherte Ansicht. */
+    val onViewportChanged: (Float, Long) -> Unit = { _, _ -> },
 )
 
 @Composable
@@ -275,7 +289,21 @@ fun EditorScreen(
         }
     }
 
-    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { viewModel.pause() }
+    // In den Hintergrund: anhalten und den aktuellen Stand sofort sichern; zurück: Medien erneut prüfen
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
+        viewModel.pause()
+        viewModel.flushSave()
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.checkMedia() }
+    // Fehlende Datei neu zuordnen: Dateiauswahl mit dauerhafter Freigabe
+    var relinkTarget by remember { mutableStateOf<MediaAsset?>(null) }
+    val relinkPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val target = relinkTarget
+        relinkTarget = null
+        if (uri != null && target != null) viewModel.relinkMedia(target.id, uri.toString())
+    }
+    // Medien ins geöffnete Projekt: Galerie, Fotoauswahl oder Dateien
+    val importLauncher = rememberMediaImportLauncher { uris -> viewModel.importMedia(uris.map { it.toString() }) }
     val audioFeeds = remember(viewModel) { AudioFeeds(viewModel.mixerMeters, viewModel.audioStatus) }
     val sfxFeeds = remember(viewModel) { SfxFeeds(viewModel.sfxLibrary, viewModel.sfxWaveforms, viewModel.sfxPreviewState) }
 
@@ -328,7 +356,11 @@ fun EditorScreen(
             onSelectAll = viewModel::selectAll,
             onClearSelection = viewModel::clearSelection,
             onToolClick = { tool ->
-                if (tool == EditorTool.MEDIA) onOpenMediaPool() else viewModel.onToolSelected(tool)
+                when (tool) {
+                    EditorTool.MEDIA -> onOpenMediaPool()
+                    EditorTool.IMPORT -> importLauncher.open()
+                    else -> viewModel.onToolSelected(tool)
+                }
             },
             onCategoryClick = viewModel::selectCategory,
             onToggleSafeAreas = viewModel::toggleSafeAreas,
@@ -416,6 +448,21 @@ fun EditorScreen(
             onStudioCancel = { viewModel.finishStudio(apply = false) },
             onStudioDismissConfirm = viewModel::dismissStudioConfirm,
             onLookInteractionEnd = viewModel::endLookInteraction,
+            onSave = viewModel::saveNow,
+            onShowMissingMedia = viewModel::showMissingMedia,
+            onRelinkMedia = { asset ->
+                relinkTarget = asset
+                relinkPicker.launch(
+                    arrayOf(
+                        when (asset.type) {
+                            MediaType.VIDEO -> "video/*"
+                            MediaType.IMAGE -> "image/*"
+                            MediaType.AUDIO -> "audio/*"
+                        },
+                    ),
+                )
+            },
+            onViewportChanged = viewModel::reportViewport,
         )
     }
 
@@ -467,6 +514,7 @@ fun EditorScreen(
             },
             onCancel = viewModel::cancelExport,
             onAcknowledge = viewModel::acknowledgeExport,
+            onOriginalSource = viewModel::applyOriginalSource,
         )
     }
 
@@ -646,6 +694,25 @@ private fun EditorScaffold(
         val overviewViewport = rememberTimelineViewport()
         val focusViewport = rememberTimelineViewport()
         val viewports = remember(overviewViewport, focusViewport) { TimelineViewports(overviewViewport, focusViewport) }
+        // Gespeicherte Ansicht wiederherstellen (Zoom, Abspielposition im Blick), sobald die Timeline vermessen ist
+        val initialView = state.initialView
+        LaunchedEffect(initialView) {
+            val view = initialView ?: return@LaunchedEffect
+            repeat(60) {
+                if (overviewViewport.viewportWidth > 0f) {
+                    if (view.pixelsPerSecond > 0f) overviewViewport.zoomTo(view.pixelsPerSecond, 0f)
+                    overviewViewport.centerOn(view.playheadUs)
+                    return@LaunchedEffect
+                }
+                delay(50)
+            }
+        }
+        val onViewport by rememberUpdatedState(actions.onViewportChanged)
+        LaunchedEffect(overviewViewport) {
+            snapshotFlow { overviewViewport.pxPerSecond to overviewViewport.scrollX }.collect { (pps, scrollX) ->
+                if (pps > 0f) onViewport(pps, (scrollX.coerceAtLeast(0f) / pps * 1_000_000f).toLong())
+            }
+        }
         Box(
             Modifier
                 .fillMaxSize()
@@ -675,6 +742,18 @@ private fun EditorScaffold(
                         else -> PortraitEditor(project, state, playback, actions, media, viewports)
                     }
                 }
+            }
+            if (state.studio == null && project != null) {
+                Column(
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 52.dp, start = 8.dp, end = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (state.missingMedia.isNotEmpty()) MissingMediaBanner(state.missingMedia, actions)
+                    state.importStatus?.let { ImportStatusBanner(it) }
+                }
+                if (state.missingMediaDialog) MissingMediaDialog(project, state.missingMedia, actions)
             }
             // Meldungen oben unter der Kopfzeile: Werkzeuge und Timeline (Daumenbereich) bleiben frei.
             SnackbarHost(
@@ -889,6 +968,7 @@ private fun EditorTopBar(project: Project, state: EditorUiState, actions: Editor
         IconButton(onClick = actions.onRedo, enabled = state.canRedo, modifier = Modifier.size(40.dp)) {
             Icon(Icons.AutoMirrored.Rounded.Redo, contentDescription = "Wiederholen")
         }
+        SaveButton(state.saveStatus, actions.onSave)
         IconButton(onClick = onFullscreen, modifier = Modifier.size(40.dp)) {
             Icon(Icons.Rounded.Fullscreen, contentDescription = "Vollbild-Schnittmodus")
         }

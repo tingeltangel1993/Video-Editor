@@ -63,14 +63,12 @@ class AndroidProjectMediaImporter(
 
     override suspend fun settingsFor(uris: List<String>): ProjectSettings = ImportedProjectSettings.forMedia(probe(uris.take(6)))
 
-    override suspend fun importInto(
-        projectId: String,
+    override suspend fun prepare(
         uris: List<String>,
-        addToTimeline: Boolean,
+        known: Set<String>,
         onProgress: (done: Int, total: Int) -> Unit,
     ): MediaImportReport = withContext(NonCancellable + Dispatchers.IO) {
-        val project = repository.getProject(projectId) ?: return@withContext MediaImportReport(unreadable = listOf("Projekt nicht gefunden"))
-        val known = project.mediaPool.mapTo(HashSet()) { it.uri }
+        val seen = HashSet(known)
         val imported = ArrayList<MediaAsset>()
         val unsupported = ArrayList<String>()
         val unreadable = ArrayList<String>()
@@ -78,7 +76,7 @@ class AndroidProjectMediaImporter(
         var copied = 0
         uris.forEachIndexed { index, raw ->
             onProgress(index, uris.size)
-            if (raw in known) {
+            if (raw in seen) {
                 duplicates++
                 return@forEachIndexed
             }
@@ -99,8 +97,8 @@ class AndroidProjectMediaImporter(
                 is ProbeResult.Success -> {
                     val base = name.substringBeforeLast('.').ifBlank { name }
                     imported += result.asset.copy(name = base)
-                    known += raw
-                    known += durable
+                    seen += raw
+                    seen += durable
                     if (isCopy) copied++
                 }
                 is ProbeResult.Unsupported -> {
@@ -114,13 +112,24 @@ class AndroidProjectMediaImporter(
             }
         }
         onProgress(uris.size, uris.size)
-        if (imported.isNotEmpty()) {
+        MediaImportReport(imported, duplicates, unsupported, unreadable, copied)
+    }
+
+    override suspend fun importInto(
+        projectId: String,
+        uris: List<String>,
+        addToTimeline: Boolean,
+        onProgress: (done: Int, total: Int) -> Unit,
+    ): MediaImportReport = withContext(NonCancellable + Dispatchers.IO) {
+        val project = repository.getProject(projectId) ?: return@withContext MediaImportReport(unreadable = listOf("Projekt nicht gefunden"))
+        val report = prepare(uris, project.mediaPool.mapTo(HashSet()) { it.uri }, onProgress)
+        if (report.imported.isNotEmpty()) {
             val latest = repository.getProject(projectId) ?: project
             var timeline = latest.timeline
-            if (addToTimeline) imported.forEach { timeline = TimelineOps.appendAsset(timeline, it) { UUID.randomUUID().toString() } }
-            repository.saveProject(latest.copy(mediaPool = latest.mediaPool + imported, timeline = timeline).revised())
+            if (addToTimeline) report.imported.forEach { timeline = TimelineOps.appendAsset(timeline, it) { UUID.randomUUID().toString() } }
+            repository.saveProject(latest.copy(mediaPool = latest.mediaPool + report.imported, timeline = timeline).revised())
         }
-        MediaImportReport(imported, duplicates, unsupported, unreadable, copied)
+        report
     }
 
     private fun durableUri(raw: String, uri: Uri, name: String, mime: String?): Pair<String, Boolean> {

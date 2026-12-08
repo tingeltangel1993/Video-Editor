@@ -358,6 +358,7 @@ private fun FullscreenHeader(
         Spacer(Modifier.weight(1f))
         HeaderIcon(Icons.AutoMirrored.Rounded.Undo, "Rückgängig", enabled = state.canUndo, onClick = actions.onUndo)
         if (narrow) HeaderIcon(Icons.AutoMirrored.Rounded.Redo, "Wiederholen", enabled = state.canRedo, onClick = actions.onRedo)
+        if (narrow) SaveButton(state.saveStatus, actions.onSave, size = 36.dp)
         if (wide) {
             HeaderIcon(Icons.Rounded.GridOn, "Hilfslinien", tint = if (state.showSafeAreas) VeColors.Accent else VeColors.TextSecondary, onClick = actions.onToggleSafeAreas)
             HeaderIcon(Icons.Rounded.Settings, "Projekteinstellungen", onClick = actions.onOpenSettings)
@@ -380,6 +381,7 @@ private fun FullscreenHeader(
                         onClick = { menu = false; actions.onToggleSafeAreas() },
                     )
                     DropdownMenuItem(text = { Text("Projekteinstellungen") }, onClick = { menu = false; actions.onOpenSettings() })
+                    if (!narrow) DropdownMenuItem(text = { Text("Speichern") }, onClick = { menu = false; actions.onSave() })
                 }
             }
         }

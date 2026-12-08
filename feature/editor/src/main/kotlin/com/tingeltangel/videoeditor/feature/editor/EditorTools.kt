@@ -4,6 +4,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.LastPage
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Animation
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.CenterFocusStrong
@@ -61,6 +62,8 @@ enum class EditorTool(
     val available: Boolean,
 ) {
     MEDIA("Medien", Icons.Rounded.VideoLibrary, ToolCategory.EDIT, true),
+    /** Galerie, Fotoauswahl oder Dateien → ins geöffnete Projekt und an die Timeline. */
+    IMPORT("Importieren", Icons.Rounded.AddPhotoAlternate, ToolCategory.EDIT, true),
     SPLIT("Teilen", Icons.Rounded.ContentCut, ToolCategory.EDIT, true),
     DELETE("Löschen", Icons.Rounded.Delete, ToolCategory.EDIT, true),
     RIPPLE_DELETE("Ripple-Löschen", Icons.Rounded.DeleteSweep, ToolCategory.EDIT, true),

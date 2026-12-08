@@ -5,6 +5,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -55,6 +58,10 @@ fun VideoEditorNavHost(
     LaunchedEffect(incoming) {
         if (incoming.isEmpty()) return@LaunchedEffect
         val current = navController.currentDestination ?: return@LaunchedEffect
+        // Im Editor geteilt: dieses Projekt im Zielfenster vorwählen
+        navController.currentBackStackEntry?.takeIf { current.hasRoute(Destination.Editor::class) }?.let { entry ->
+            container.incomingMedia.preferredProjectId = runCatching { entry.toRoute<Destination.Editor>().projectId }.getOrNull()
+        }
         if (!current.hasRoute(Destination.Home::class)) {
             navController.navigate(Destination.Home) {
                 popUpTo(Destination.Home) { inclusive = true }
@@ -73,7 +80,7 @@ fun VideoEditorNavHost(
     ) {
         composable<Destination.Home> {
             HomeScreen(
-                viewModel = viewModel { HomeViewModel(repository, container.projectThumbnails, container.mediaImporter, container.incomingMedia) },
+                viewModel = viewModel { HomeViewModel(repository, container.projectThumbnails, container.mediaImporter, container.incomingMedia, container.editorSessions) },
                 onBrowseProjects = { navController.navigate(Destination.ProjectBrowser) },
                 onOpenProject = { id -> navController.navigate(Destination.Editor(id)) },
                 onOpenProjectSettings = { id -> navController.navigate(Destination.ProjectSettings(id)) },
@@ -99,9 +106,21 @@ fun VideoEditorNavHost(
 
         composable<Destination.Editor> { entry ->
             val route = entry.toRoute<Destination.Editor>()
+            // Offenes Projekt merken: bleibt der Eintrag nach einem Absturz stehen, bietet die Startseite „Weiter bearbeiten“ an
+            // (Erst wenn der Editor wirklich geschlossen wird – nicht beim Drehen oder im Medienpool – wird der Eintrag gelöscht.)
+            DisposableEffect(entry) {
+                container.editorSessions.opened(route.projectId)
+                entry.lifecycle.addObserver(
+                    LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_DESTROY) container.editorSessions.closed(route.projectId) },
+                )
+                onDispose { }
+            }
             EditorScreen(
                 viewModel = viewModel {
-                    EditorViewModel(route.projectId, repository, container.engineFactory.create(), container.mediaServices, container.presetRepository, container.lutRepository, container.sfxRepository, container.projectThumbnails)
+                    EditorViewModel(
+                        route.projectId, repository, container.engineFactory.create(), container.mediaServices, container.presetRepository,
+                        container.lutRepository, container.sfxRepository, container.projectThumbnails, container.mediaImporter,
+                    )
                 },
                 onBack = { navController.popBackStack() },
                 onOpenSettings = { navController.navigate(Destination.ProjectSettings(route.projectId)) },

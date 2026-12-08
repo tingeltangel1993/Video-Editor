@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -51,6 +52,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.tingeltangel.videoeditor.core.designsystem.VeColors
 import com.tingeltangel.videoeditor.core.model.AspectRatioPreset
+import com.tingeltangel.videoeditor.core.model.AudioChannels
+import com.tingeltangel.videoeditor.core.model.OriginalSourceResult
 import com.tingeltangel.videoeditor.core.model.ExportQuality
 import com.tingeltangel.videoeditor.core.model.ExportResolution
 import com.tingeltangel.videoeditor.core.model.ExportSettings
@@ -68,6 +71,8 @@ class ExportActions(
     val onStart: () -> Unit = {},
     val onCancel: () -> Unit = {},
     val onAcknowledge: () -> Unit = {},
+    /** Export-Einstellungen von der Originalquelle (Hauptvideo) übernehmen. */
+    val onOriginalSource: () -> Unit = {},
 )
 
 fun formatDuration(ms: Long): String {
@@ -118,7 +123,10 @@ fun ExportPanel(
             when (exportState) {
                 is ExportState.Running -> ProgressSection(exportState, actions)
                 is ExportState.Done -> ResultSection(exportState.result, actions)
-                ExportState.Idle -> OptionsSection(project, state.exportSettings, state.exportCapabilities, state.exportProblem, actions)
+                ExportState.Idle -> {
+                    OriginalSourceSection(state.exportSettings, state.exportOriginal, state.exportOriginalBusy, actions)
+                    OptionsSection(project, state.exportSettings, state.exportCapabilities, state.exportProblem, actions)
+                }
             }
             Spacer(Modifier.height(16.dp))
         }
@@ -191,7 +199,8 @@ private fun OptionsSection(project: Project, settings: ExportSettings, caps: Exp
     }
     Choices("Bildrate") {
         ExportSettings.FRAME_RATES.forEach { f ->
-            Choice("${f.nominalFps}", "Bildrate ${f.label}", settings.frameRate == f, detail = "fps") { update { it.copy(frameRate = f) } }
+            val label = if (f.denominator == 1) "${f.numerator}" else String.format(Locale.GERMANY, "%.3f", f.fps).trimEnd('0')
+            Choice(label, "Bildrate ${f.label}", settings.frameRate == f, detail = "fps") { update { it.copy(frameRate = f) } }
         }
     }
     Choices("Videoformat") {
@@ -213,12 +222,28 @@ private fun OptionsSection(project: Project, settings: ExportSettings, caps: Exp
         }
     }
     Choices("Qualität") {
+        // Feste Bitrate (z. B. von der Originalquelle): eigene Wahl; eine Stufe antippen ersetzt sie
+        settings.videoBitrateKbps?.let { kbps ->
+            Choice("Wie Quelle", "Qualität wie Quelle", true, detail = mbit(kbps * 1000)) { }
+        }
         ExportQuality.entries.forEach { q ->
-            Choice(q.label, "Qualität ${q.label}", settings.quality == q, detail = mbit(settings.copy(quality = q).videoBitrate)) { update { it.copy(quality = q) } }
+            Choice(q.label, "Qualität ${q.label}", settings.videoBitrateKbps == null && settings.quality == q, detail = mbit(settings.copy(quality = q, videoBitrateKbps = null).videoBitrate)) {
+                update { it.copy(quality = q, videoBitrateKbps = null) }
+            }
         }
     }
     val audio = project.settings.audio
-    Choices("Audio · AAC ${audio.channels.label} ${if (audio.sampleRate == 44_100) "44,1" else "${audio.sampleRate / 1000}"} kHz (Projekteinstellung)") {
+    val rate = settings.audioSampleRateFor(audio)
+    val channels = settings.audioChannelsFor(audio)
+    Choices("Audio · AAC · Abtastrate") {
+        ExportSettings.AUDIO_SAMPLE_RATES.forEach { r ->
+            Choice(if (r == 44_100) "44,1" else "${r / 1000}", if (r == 44_100) "Abtastrate 44,1 kHz" else "Abtastrate ${r / 1000} kHz", rate == r, detail = "kHz") { update { it.copy(audioSampleRate = r) } }
+        }
+        AudioChannels.entries.forEach { c ->
+            Choice(c.label, "Audiokanäle ${c.label}", channels == c) { update { it.copy(audioChannels = c) } }
+        }
+    }
+    Choices("Audio-Bitrate") {
         ExportSettings.AUDIO_BITRATES.forEach { b ->
             Choice("$b", "Audio $b kbit/s", settings.audioBitrateKbps == b, detail = "kbit/s") { update { it.copy(audioBitrateKbps = b) } }
         }
@@ -241,7 +266,7 @@ private fun OptionsSection(project: Project, settings: ExportSettings, caps: Exp
     ) {
         Text("${size.width} × ${size.height} · ${settings.frameRate.label} · ${settings.codec.label} ${mbit(settings.videoBitrate)}", style = MaterialTheme.typography.bodyMedium, color = VeColors.TextPrimary, modifier = Modifier.testTag("export_summary"))
         Text(
-            "AAC ${settings.audioBitrateKbps} kbit/s · Länge ${formatDuration(duration / 1000)} · ca. ${formatBytes(settings.estimatedBytes(duration))}",
+            "AAC ${settings.audioBitrateKbps} kbit/s ${if (rate == 44_100) "44,1" else "${rate / 1000}"} kHz ${channels.label} · Länge ${formatDuration(duration / 1000)} · ca. ${formatBytes(settings.estimatedBytes(duration))}",
             style = MaterialTheme.typography.bodySmall,
             color = VeColors.TextSecondary,
         )
@@ -268,6 +293,69 @@ private fun OptionsSection(project: Project, settings: ExportSettings, caps: Exp
         Icon(Icons.Rounded.FileUpload, contentDescription = null)
         Spacer(Modifier.width(8.dp))
         Text("Exportieren")
+    }
+}
+
+/**
+ * „Originalquelle“: ganz oben, gut sichtbar. Darunter, was übernommen wurde – exakt (✓) oder als
+ * nächstbeste unterstützte Einstellung (≈ mit Begründung).
+ */
+@Composable
+private fun OriginalSourceSection(settings: ExportSettings, result: OriginalSourceResult?, busy: Boolean, actions: ExportActions) {
+    Button(
+        onClick = actions.onOriginalSource,
+        enabled = !busy,
+        colors = ButtonDefaults.buttonColors(containerColor = VeColors.AccentMuted, contentColor = VeColors.OnAccentMuted),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp)
+            .height(48.dp)
+            .semantics { contentDescription = "Originalquelle" },
+    ) {
+        Icon(Icons.Rounded.Movie, contentDescription = null)
+        Spacer(Modifier.width(8.dp))
+        Text(if (busy) "Quelle wird gelesen …" else "Originalquelle", style = MaterialTheme.typography.titleSmall)
+    }
+    if (result == null) {
+        Text(
+            "Übernimmt Auflösung, Bildrate, Codec, Bitrate und Ton der Datei des Hauptvideos.",
+            style = MaterialTheme.typography.labelSmall,
+            color = VeColors.TextTertiary,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+        return
+    }
+    val changed = settings != result.settings
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(VeColors.SurfaceRaised)
+            .padding(12.dp)
+            .testTag("export_original"),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text("Quelle: ${result.sourceName}", style = MaterialTheme.typography.labelLarge, color = VeColors.TextPrimary, modifier = Modifier.testTag("export_original_source"))
+        Text(result.reason + if (changed) " · danach von Hand geändert" else "", style = MaterialTheme.typography.labelSmall, color = VeColors.TextTertiary)
+        result.items.forEach { item ->
+            Row(verticalAlignment = Alignment.Top, modifier = Modifier.semantics(mergeDescendants = true) {}.testTag("export_original_${item.label}")) {
+                Text(
+                    if (item.exact) "✓" else "≈",
+                    color = if (item.exact) VeColors.Success else WarningColor,
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.width(18.dp),
+                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "${item.label}: ${item.source}" + if (item.exact) "" else " → ${item.export}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VeColors.TextPrimary,
+                    )
+                    item.note?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = VeColors.TextTertiary) }
+                }
+            }
+        }
     }
 }
 

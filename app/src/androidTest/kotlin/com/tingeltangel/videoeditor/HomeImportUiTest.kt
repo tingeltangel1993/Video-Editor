@@ -217,6 +217,9 @@ class HomeImportUiTest {
             // „Videos importieren“ öffnet die Android-Dateiauswahl (fremde Oberfläche: nur Bildschirmfoto)
             compose.onNodeWithTag("home_grid").performScrollToNode(hasText("Videos importieren"))
             compose.onNode(hasText("Videos importieren") and hasClickAction()).performClick()
+            // Quelle wählen (Galerie, Fotoauswahl, Dateien) → Dateien: Android-Dateiauswahl
+            compose.waitUntil(5_000) { compose.onAllNodes(hasContentDescription("Importieren aus Dateien"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithContentDescription("Importieren aus Dateien").performClick()
             Thread.sleep(2_500)
             TestMedia.screenshot("57_dateiauswahl")
             // Die Dateiauswahl gehört einer anderen App: Zurück über die Shell statt per Instrumentation
