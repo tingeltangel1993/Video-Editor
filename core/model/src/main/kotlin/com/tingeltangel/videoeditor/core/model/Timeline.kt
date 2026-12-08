@@ -79,14 +79,16 @@ enum class TrackType { VIDEO, AUDIO }
 data class VolumeKeyframe(val sourceUs: Long, val gainDb: Float)
 
 /**
- * Master-Audiospur: Über sie laufen alle Audiospuren. [gainDb] wirkt auf die Summe, [limiter]
- * verhindert Übersteuerung der Ausgabe.
+ * Master-Audiospur: Über sie laufen alle Audiospuren. Signalweg: Summe → [gainDb] (Master-Fader)
+ * → [effects] (Master-Kette: EQ, Compressor, Limiter …) → Ausgangsschutz [limiter] (−0,3 dBFS).
  */
 @Serializable
 data class MasterBus(
     val gainDb: Float = 0f,
     val isMuted: Boolean = false,
+    /** Ausgangsschutz: verhindert digitale Übersteuerung am Ende der Kette. */
     val limiter: Boolean = true,
+    val effects: List<AudioEffect> = AudioEffect.DEFAULT_MASTER_CHAIN,
 )
 
 @Serializable
@@ -103,6 +105,8 @@ data class Track(
     val volume: Float = 1f,
     /** Stereo-Position −1 (links) … 0 (Mitte) … +1 (rechts), nur Audiospuren. */
     val pan: Float = 0f,
+    /** Effektkette (Insert, vor Lautstärke und Panorama), in Signalreihenfolge. Nur Audiospuren. */
+    val effects: List<AudioEffect> = AudioEffect.DEFAULT_TRACK_CHAIN,
 ) {
     val endUs: Long get() = clips.maxOfOrNull { it.endUs } ?: 0L
 

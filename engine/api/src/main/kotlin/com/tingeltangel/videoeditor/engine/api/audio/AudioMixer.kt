@@ -1,6 +1,8 @@
 package com.tingeltangel.videoeditor.engine.api.audio
 
+import com.tingeltangel.videoeditor.core.model.EffectTargets
 import com.tingeltangel.videoeditor.core.model.gainAt
+import com.tingeltangel.videoeditor.engine.api.audio.fx.EffectChain
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.log10
@@ -22,17 +24,24 @@ data class ChannelMeter(val peakLeftDb: Float = SILENCE_DB, val peakRightDb: Flo
 }
 
 /**
- * Pegelanzeige des Mixers: je Spur (nach Lautstärke und Panorama), Master (nach Master-Gain und
- * Limiter), Pegelreduktion des Limiters und ob seit dem letzten Wert übersteuert wurde.
+ * Pegelanzeige des Mixers: je Spur (nach Lautstärke und Panorama), Master (nach Master-Gain,
+ * Master-Effekten und Limiter), Pegelreduktion des Ausgangs-Limiters, ob seit dem letzten Wert
+ * übersteuert wurde, und die Pegelreduktion jedes Dynamik-Effekts (Schlüssel [effectKey]).
  */
 data class MixerMeters(
     val tracks: Map<String, ChannelMeter> = emptyMap(),
     val master: ChannelMeter = ChannelMeter.Silent,
     val gainReductionDb: Float = 0f,
     val clipped: Boolean = false,
+    val effectReductionDb: Map<String, Float> = emptyMap(),
 ) {
+    fun effectReduction(target: String, effectId: String): Float = effectReductionDb[effectKey(target, effectId)] ?: 0f
+
     companion object {
         val Silent = MixerMeters()
+
+        /** Ziel (Spur-ID oder [EffectTargets.MASTER]) + Effekt-ID. */
+        fun effectKey(target: String, effectId: String) = "$target/$effectId"
     }
 }
 
@@ -40,8 +49,14 @@ data class MixerMeters(
  * Echtzeit-Mixer. Rechnet blockweise (typisch 5–10 ms) aus allen Spuren eines [MixPlan] die
  * Stereosumme:
  *
- * Clip (Lautstärke · Keyframe-Hüllkurve · Fades) → Spur (Lautstärke · stumm/solo · Panorama)
- * → Master-Bus (Master-Gain, stumm) → Limiter → Ausgabe.
+ * Clip (Lautstärke · Keyframe-Hüllkurve · Fades) → Spur-Effektkette → Spur (Lautstärke ·
+ * stumm/solo · Panorama) → Master-Bus (Master-Gain, stumm) → Master-Effektkette → Ausgangs-Limiter
+ * → Ausgabe.
+ *
+ * Latenzausgleich: Effekte mit Vorausschau (Limiter, Rauschminderung) verzögern das Signal. Jede
+ * Spur liest ihre Quellen um die Latenz ihrer Kette plus die der Master-Kette früher, sodass die
+ * Ausgabe wieder exakt zur Timeline-Position (und damit zum Bild) passt. Hall und Echo klingen
+ * nach dem letzten Clip bis zu [TAIL_SECONDS] aus.
  *
  * Sauberer Klang: Verstärkungsänderungen werden über einen Block geglättet (kein „Zipper“-Rauschen
  * beim Ziehen eines Reglers), Start und Sprünge beginnen mit einer 5-ms-Einblendung, Stopp endet
@@ -53,13 +68,19 @@ data class MixerMeters(
  */
 class AudioMixer(val sampleRate: Int, val maxBlockFrames: Int = 2048) {
 
-    private class TrackState {
+    private inner class TrackState {
         var gainLeft = 0f
         var gainRight = 0f
         var initialized = false
         var peakLeft = 0f
         var peakRight = 0f
+        val chain = EffectChain(sampleRate)
+        var tailRemaining = 0L
     }
+
+    private val masterChain = EffectChain(sampleRate)
+    private var chainsNeedReset = false
+    private val tailFrames = (TAIL_SECONDS * sampleRate).toLong()
 
     private val trackBuffer = FloatArray(maxBlockFrames * 2)
     private val readBuffer = FloatArray(maxBlockFrames * 2)
@@ -88,6 +109,7 @@ class AudioMixer(val sampleRate: Int, val maxBlockFrames: Int = 2048) {
     fun rampIn() {
         rampInRemaining = rampFrames
         rampOutRemaining = -1
+        chainsNeedReset = true // Hall/Echo der alten Position nicht mitnehmen
     }
 
     /** Weiche Ausblendung über die nächsten 5 ms; danach Stille. */
@@ -98,13 +120,20 @@ class AudioMixer(val sampleRate: Int, val maxBlockFrames: Int = 2048) {
     /** true, sobald eine angeforderte Ausblendung vollständig ist. */
     val isSilencedAfterRampOut: Boolean get() = rampOutRemaining == 0
 
-    /** Setzt Glättung und Limiter zurück (z. B. nach längerer Pause). */
+    /**
+     * Setzt Glättung, Effektzustände und Limiter zurück (Start). Die Effekt-Prozessoren selbst
+     * bleiben erhalten – keine Speicheranforderung im Audio-Thread beim nächsten Start.
+     */
     fun reset() {
-        states.clear()
+        for (state in states.values) state.initialized = false
+        chainsNeedReset = true
         masterGain = -1f
         limiterEnvelope = 1f
         rampOutRemaining = -1
     }
+
+    /** Gesamte Effektlatenz einer Spur (Spurkette + Masterkette) im zuletzt gerenderten Block. */
+    fun latencyFrames(trackId: String): Int = (states[trackId]?.chain?.latencyFrames ?: 0) + masterChain.latencyFrames
 
     /**
      * Mischt [frames] Stereo-Frames ab Timeline-Frame [startFrame] nach [out] (verschachtelt L/R).
@@ -113,10 +142,22 @@ class AudioMixer(val sampleRate: Int, val maxBlockFrames: Int = 2048) {
         require(frames <= maxBlockFrames) { "Block zu groß: $frames > $maxBlockFrames" }
         val samples = frames * 2
         java.util.Arrays.fill(out, 0, samples, 0f)
-        val endFrame = startFrame + frames
+        masterChain.update(plan.masterEffects)
+        if (chainsNeedReset) {
+            chainsNeedReset = false
+            masterChain.reset()
+            for (state in states.values) {
+                state.chain.reset()
+                state.tailRemaining = 0
+            }
+        }
 
         for (track in plan.tracks) {
             val state = states.getOrPut(track.id) { TrackState() }
+            state.chain.update(track.effects)
+            // Latenzausgleich: Quellen früher lesen
+            val readStart = startFrame + state.chain.latencyFrames + masterChain.latencyFrames
+            val endFrame = readStart + frames
             val targetLeft = track.gain * track.panLeft
             val targetRight = track.gain * track.panRight
             if (!state.initialized) {
@@ -129,13 +170,13 @@ class AudioMixer(val sampleRate: Int, val maxBlockFrames: Int = 2048) {
             if (!silent) {
                 java.util.Arrays.fill(trackBuffer, 0, samples, 0f)
                 for (planClip in track.clips) {
-                    if (planClip.endFrame <= startFrame || planClip.startFrame >= endFrame) continue
+                    if (planClip.endFrame <= readStart || planClip.startFrame >= endFrame) continue
                     val source = sources.source(planClip.clip.assetId) ?: continue
-                    val from = max(startFrame, planClip.startFrame)
+                    val from = max(readStart, planClip.startFrame)
                     val to = min(endFrame, planClip.endFrame)
                     val count = (to - from).toInt()
                     if (count <= 0) continue
-                    val offset = (from - startFrame).toInt()
+                    val offset = (from - readStart).toInt()
                     source.read(planClip.sourceStartFrame + (from - planClip.startFrame), readBuffer, 0, count)
                     // Clip-Verstärkung an Anfang und Ende des Teilstücks, dazwischen linear
                     val g0 = planClip.clip.gainAt(plan.framesToUs(from))
@@ -149,6 +190,17 @@ class AudioMixer(val sampleRate: Int, val maxBlockFrames: Int = 2048) {
                         g += step
                     }
                     hasSignal = true
+                }
+                // Effektkette (vor dem Fader). Nach dem letzten Clip läuft sie weiter, bis Hall,
+                // Echo und Vorausschau-Puffer ausgeklungen sind.
+                if (!state.chain.isEmpty) {
+                    if (hasSignal) {
+                        state.tailRemaining = if (state.chain.hasTail) tailFrames else state.chain.latencyFrames.toLong() + frames
+                    } else if (state.tailRemaining > 0) {
+                        state.tailRemaining -= frames
+                        hasSignal = true
+                    }
+                    if (hasSignal) state.chain.process(trackBuffer, frames)
                 }
             }
             // Spur-Verstärkung und Panorama, über den Block geglättet
@@ -188,12 +240,20 @@ class AudioMixer(val sampleRate: Int, val maxBlockFrames: Int = 2048) {
         if (masterGain < 0f) masterGain = target
         val step = (target - masterGain) / frames
         var gain = masterGain
+        for (i in 0 until frames) {
+            gain += step
+            out[i * 2] *= gain
+            out[i * 2 + 1] *= gain
+        }
+        masterGain = target
+        if (!masterChain.isEmpty) masterChain.process(out, frames)
+
         var envelope = limiterEnvelope
         var peakLeft = masterPeakLeft
         var peakRight = masterPeakRight
         var minGain = minLimiterGain
         for (i in 0 until frames) {
-            gain += step
+            // Ein-/Ausblendung nach den Master-Effekten: auch Hallfahnen enden beim Stopp weich
             var ramp = 1f
             if (rampInRemaining > 0) {
                 ramp = 1f - rampInRemaining.toFloat() / rampFrames
@@ -203,8 +263,8 @@ class AudioMixer(val sampleRate: Int, val maxBlockFrames: Int = 2048) {
                 ramp *= rampOutRemaining.toFloat() / rampFrames
                 if (rampOutRemaining > 0) rampOutRemaining--
             }
-            var l = out[i * 2] * gain * ramp
-            var r = out[i * 2 + 1] * gain * ramp
+            var l = out[i * 2] * ramp
+            var r = out[i * 2 + 1] * ramp
             if (plan.limiter) {
                 val peak = max(abs(l), abs(r))
                 val needed = if (peak * envelope > LIMITER_CEILING) LIMITER_CEILING / peak else 1f
@@ -224,7 +284,6 @@ class AudioMixer(val sampleRate: Int, val maxBlockFrames: Int = 2048) {
             if (al > peakLeft) peakLeft = al
             if (ar > peakRight) peakRight = ar
         }
-        masterGain = target
         limiterEnvelope = envelope
         masterPeakLeft = peakLeft
         masterPeakRight = peakRight
@@ -233,17 +292,21 @@ class AudioMixer(val sampleRate: Int, val maxBlockFrames: Int = 2048) {
 
     private fun publishMeters(plan: MixPlan) {
         val tracks = HashMap<String, ChannelMeter>(plan.tracks.size * 2)
+        val reductions = HashMap<String, Float>()
         for (track in plan.tracks) {
             val state = states[track.id] ?: continue
             tracks[track.id] = ChannelMeter.ofLinear(state.peakLeft, state.peakRight)
             state.peakLeft = 0f
             state.peakRight = 0f
+            state.chain.collectReductions(track.id + "/", reductions)
         }
+        masterChain.collectReductions(EffectTargets.MASTER + "/", reductions)
         meters = MixerMeters(
             tracks = tracks,
             master = ChannelMeter.ofLinear(masterPeakLeft, masterPeakRight),
             gainReductionDb = if (minLimiterGain >= 1f) 0f else ChannelMeter.toDb(minLimiterGain),
             clipped = clipped,
+            effectReductionDb = reductions,
         )
         masterPeakLeft = 0f
         masterPeakRight = 0f
@@ -261,5 +324,8 @@ class AudioMixer(val sampleRate: Int, val maxBlockFrames: Int = 2048) {
         /** −0,3 dBFS */
         const val LIMITER_CEILING = 0.966f
         const val LIMITER_RELEASE_S = 0.08
+
+        /** Wie lange Hall/Echo nach dem letzten Clip einer Spur weiterberechnet werden. */
+        const val TAIL_SECONDS = 10.0
     }
 }

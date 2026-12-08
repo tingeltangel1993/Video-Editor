@@ -72,6 +72,7 @@ import com.tingeltangel.videoeditor.core.model.AudioEdits
 import com.tingeltangel.videoeditor.core.model.AudioMath
 import com.tingeltangel.videoeditor.core.model.Clip
 import com.tingeltangel.videoeditor.core.model.ClipEdits
+import com.tingeltangel.videoeditor.core.model.EffectTargets
 import com.tingeltangel.videoeditor.core.model.MediaType
 import com.tingeltangel.videoeditor.core.model.Project
 import com.tingeltangel.videoeditor.core.model.Track
@@ -96,13 +97,12 @@ class AudioFeeds(val meters: StateFlow<MixerMeters>, val status: StateFlow<Audio
 /** Pegel nur dort lesen, wo sie gezeichnet werden – die übrige Oberfläche bleibt ruhig. */
 val LocalAudioFeeds = staticCompositionLocalOf { AudioFeeds.Idle }
 
-private enum class AudioTab(val label: String) { CLIP("Clip"), MIXER("Mixer") }
-
 /**
  * Audio-Bereich der Werkzeugleiste:
  * - „Clip“: Lautstärke, Fade In/Out und Lautstärke-Keyframes der ausgewählten Audioclips
  * - „Mixer“: Kanalzüge aller Audiospuren (Pegel, Fader, Panorama, stumm, solo) und Master-Bus
  *   (Fader, stumm, Limiter, Pegelreduktion, Übersteuerungsanzeige)
+ * - „Effekte“: Effektkette je Spur und Master (Reihenfolge, an/aus, hinzufügen, entfernen)
  * Alle Regler wirken sofort und in Echtzeit auf die laufende Wiedergabe.
  */
 @Composable
@@ -115,7 +115,7 @@ fun AudioPanel(
     scrollable: Boolean = false,
 ) {
     val audioClips = selectedAudioClips(project, state)
-    val tab = if (state.audioMixerTab) AudioTab.MIXER else AudioTab.CLIP
+    val tab = state.audioTab
     Column(modifier.background(VeColors.Surface)) {
         Row(
             Modifier
@@ -132,7 +132,7 @@ fun AudioPanel(
                         .height(28.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .background(if (selected) VeColors.Accent.copy(alpha = 0.18f) else VeColors.SurfaceHigh)
-                        .clickable { actions.onShowAudioMixer(entry == AudioTab.MIXER) }
+                        .clickable { actions.onShowAudioTab(entry) }
                         .semantics { contentDescription = "Audio ${entry.label}" }
                         .padding(horizontal = 14.dp),
                     contentAlignment = Alignment.Center,
@@ -150,6 +150,7 @@ fun AudioPanel(
         when (tab) {
             AudioTab.CLIP -> ClipAudioEditor(project, audioClips, state, playback, actions, content)
             AudioTab.MIXER -> MixerStrips(project, actions, content)
+            AudioTab.EFFECTS -> EffectChainPanel(project, state, actions, content)
         }
     }
 }
@@ -359,11 +360,15 @@ private fun ChannelStrip(track: Track, project: Project, actions: EditorActions)
             .testTag("mixer_strip_${track.id}"),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(
-            track.name,
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-            color = if (audible) VeColors.TrackAudioLabel else VeColors.TextTertiary,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                track.name,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                color = if (audible) VeColors.TrackAudioLabel else VeColors.TextTertiary,
+            )
+            Spacer(Modifier.width(4.dp))
+            FxChip(active = track.effects.any { it.isAudible }, description = "Effekte ${track.name}") { actions.onSelectEffectTarget(track.id) }
+        }
         Row(Modifier.height(FaderHeight), verticalAlignment = Alignment.CenterVertically) {
             StereoMeter(trackId = track.id, modifier = Modifier.fillMaxHeight().width(12.dp))
             Spacer(Modifier.width(5.dp))
@@ -409,7 +414,9 @@ private fun MasterStrip(project: Project, actions: EditorActions) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Master", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = VeColors.TextPrimary)
-            Spacer(Modifier.width(4.dp))
+            Spacer(Modifier.width(3.dp))
+            FxChip(active = master.effects.any { it.isAudible }, description = "Effekte Master") { actions.onSelectEffectTarget(EffectTargets.MASTER) }
+            Spacer(Modifier.width(3.dp))
             // Übersteuerungs-LED
             Box(
                 Modifier
@@ -444,7 +451,23 @@ private fun MasterStrip(project: Project, actions: EditorActions) {
     }
 }
 
-private val MonoSmall = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+internal val MonoSmall = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+
+/** „FX“-Knopf im Kanalzug: öffnet die Effektkette; leuchtet, wenn Effekte das Signal verändern. */
+@Composable
+private fun FxChip(active: Boolean, description: String, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(width = 24.dp, height = 18.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .background(if (active) VeColors.Accent.copy(alpha = 0.85f) else VeColors.Surface)
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text("FX", style = MonoSmall.copy(fontWeight = FontWeight.Bold), color = if (active) Color.Black else VeColors.TextSecondary)
+    }
+}
 
 @Composable
 private fun StripToggle(label: String, description: String, active: Boolean, activeColor: Color, onClick: () -> Unit) {
@@ -507,7 +530,7 @@ private fun PanControl(pan: Float, description: String, onChange: (Float) -> Uni
 }
 
 // Fader-Skala: unten −∞, 0 dB bei 75 % der Höhe, oben +6 dB
-private fun dbToPosition(db: Float, maxDb: Float): Float = when {
+internal fun dbToPosition(db: Float, maxDb: Float): Float = when {
     db <= AudioMath.MIN_DB -> 0f
     db <= 0f -> 0.75f * (db - AudioMath.MIN_DB) / -AudioMath.MIN_DB
     else -> 0.75f + 0.25f * (db / maxDb).coerceAtMost(1f)
@@ -611,7 +634,7 @@ private fun meterBrush(horizontal: Boolean, length: Float): Brush {
 // endregion
 
 @Composable
-private fun PanelIcon(icon: ImageVector, description: String, enabled: Boolean = true, size: Dp = 34.dp, onClick: () -> Unit) {
+internal fun PanelIcon(icon: ImageVector, description: String, enabled: Boolean = true, size: Dp = 34.dp, onClick: () -> Unit) {
     Box(
         Modifier
             .size(size)
@@ -658,4 +681,4 @@ fun formatPan(pan: Float): String {
     }
 }
 
-private val WarningColor = Color(0xFFFFB020)
+internal val WarningColor = Color(0xFFFFB020)

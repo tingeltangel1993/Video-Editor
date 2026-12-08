@@ -39,6 +39,7 @@ import kotlin.math.sqrt
  * im fertigen Signal nachweisen und jede Einstellung (stumm, solo, Lautstärke, Panorama, Fades,
  * Keyframes, Master) am echten Ausgangssignal prüfen. Dazu Echtzeit-Wiedergabe: Master-Uhr,
  * Synchronisation, Pegel, Latenz, Änderungen und Sprünge während der Wiedergabe.
+ * Der Master läuft hier ohne Effektkette (reiner Mischpfad); Effekte: [AudioEffectsDeviceTest].
  */
 @RunWith(AndroidJUnit4::class)
 class AudioEngineDeviceTest {
@@ -63,7 +64,7 @@ class AudioEngineDeviceTest {
 
     private fun project(
         clips: Map<String, Clip> = freqs.keys.associateWith { clip(it) },
-        master: MasterBus = MasterBus(),
+        master: MasterBus = MasterBus(effects = emptyList()),
         tracks: (Timeline) -> Timeline = { it },
     ): Project {
         var t = Timeline.default().copy(master = master)
@@ -169,7 +170,7 @@ class AudioEngineDeviceTest {
             near("A2 rechts unverändert", reference.getValue("A2"), right.getValue("A2"))
 
             // Master: −6 dB auf alles, stumm = Stille
-            val master = levels(project(master = MasterBus(gainDb = -6f)))
+            val master = levels(project(master = MasterBus(gainDb = -6f, effects = emptyList())))
             freqs.keys.forEach { near("Master −6 dB $it", reference.getValue(it) - 6, master.getValue(it), 0.3) }
             val silent = mixer.renderOffline(project(master = MasterBus(isMuted = true)), 0, 1_000_000)
             assertTrue("Master stumm", silent.all { it == 0f })

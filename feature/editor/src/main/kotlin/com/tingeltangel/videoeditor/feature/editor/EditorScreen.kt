@@ -57,6 +57,10 @@ import com.tingeltangel.videoeditor.core.designsystem.EmptyState
 import com.tingeltangel.videoeditor.core.designsystem.VeColors
 import android.graphics.BitmapFactory
 import androidx.compose.ui.graphics.asImageBitmap
+import com.tingeltangel.videoeditor.core.model.EffectPreset
+import com.tingeltangel.videoeditor.core.model.EffectTargets
+import com.tingeltangel.videoeditor.core.model.EffectType
+import com.tingeltangel.videoeditor.core.model.EqBand
 import com.tingeltangel.videoeditor.core.model.MediaType
 import com.tingeltangel.videoeditor.core.model.Project
 import com.tingeltangel.videoeditor.core.model.TrackType
@@ -126,7 +130,19 @@ class EditorActions(
     val onSetMasterGain: (Float) -> Unit = {},
     val onToggleMasterMute: () -> Unit = {},
     val onToggleLimiter: () -> Unit = {},
-    val onShowAudioMixer: (Boolean) -> Unit = {},
+    val onShowAudioTab: (AudioTab) -> Unit = {},
+    val onSelectEffectTarget: (String) -> Unit = {},
+    val onOpenEffect: (target: String, effectId: String) -> Unit = { _, _ -> },
+    val onCloseEffect: () -> Unit = {},
+    val onAddEffect: (target: String, EffectType) -> Unit = { _, _ -> },
+    val onRemoveEffect: (target: String, effectId: String) -> Unit = { _, _ -> },
+    val onMoveEffect: (target: String, effectId: String, delta: Int) -> Unit = { _, _, _ -> },
+    val onToggleEffect: (target: String, effectId: String) -> Unit = { _, _ -> },
+    val onSetEffectParam: (target: String, effectId: String, key: String, value: Float) -> Unit = { _, _, _, _ -> },
+    val onSetEqBand: (target: String, effectId: String, index: Int, band: EqBand) -> Unit = { _, _, _, _ -> },
+    val onApplyPreset: (target: String, effectId: String, EffectPreset) -> Unit = { _, _, _ -> },
+    val onSavePreset: (target: String, effectId: String, name: String) -> Unit = { _, _, _ -> },
+    val onDeletePreset: (EffectPreset) -> Unit = {},
 )
 
 @Composable
@@ -156,6 +172,7 @@ fun EditorScreen(
 
     // System-Zurück (Taste oder Wischgeste vom Rand) verlässt zuerst die Einzelspur-Ansicht.
     BackHandler(enabled = state.focusedTrackId != null) { viewModel.exitFocus() }
+    BackHandler(enabled = state.openEffectId != null) { viewModel.closeEffect() }
 
     val actions = remember(viewModel) {
         EditorActions(
@@ -207,7 +224,19 @@ fun EditorScreen(
             onSetMasterGain = viewModel::setMasterGain,
             onToggleMasterMute = viewModel::toggleMasterMute,
             onToggleLimiter = viewModel::toggleLimiter,
-            onShowAudioMixer = viewModel::showAudioMixer,
+            onShowAudioTab = viewModel::showAudioTab,
+            onSelectEffectTarget = viewModel::selectEffectTarget,
+            onOpenEffect = viewModel::openEffect,
+            onCloseEffect = viewModel::closeEffect,
+            onAddEffect = viewModel::addEffect,
+            onRemoveEffect = viewModel::removeEffect,
+            onMoveEffect = viewModel::moveEffect,
+            onToggleEffect = viewModel::toggleEffect,
+            onSetEffectParam = viewModel::setEffectParam,
+            onSetEqBand = viewModel::setEqBand,
+            onApplyPreset = viewModel::applyPreset,
+            onSavePreset = viewModel::savePreset,
+            onDeletePreset = viewModel::deletePreset,
         )
     }
 
@@ -327,6 +356,7 @@ private fun PortraitEditor(
     viewports: TimelineViewports,
 ) {
     val focused = state.focusedTrackId?.let { project.timeline.track(it) }
+    val effect = state.openEffect
     Column(Modifier.fillMaxSize()) {
         EditorTopBar(project, state, actions, compact = false)
         PreviewPane(
@@ -336,11 +366,23 @@ private fun PortraitEditor(
             media = media,
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(if (focused != null) 0.5f else 0.75f),
+                .weight(if (focused != null || effect != null) 0.5f else 0.75f),
         )
         TransportBar(playback, project.settings.frameRate, state.showSafeAreas, actions, compact = false)
         HorizontalDivider(color = VeColors.Outline)
-        if (focused != null) {
+        if (effect != null) {
+            EffectEditorPane(
+                project = project,
+                target = state.resolvedEffectTarget ?: EffectTargets.MASTER,
+                effect = effect,
+                userPresets = state.userPresets,
+                actions = actions,
+                compact = false,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+            )
+        } else if (focused != null) {
             FocusTrackPane(
                 project = project,
                 track = focused,
@@ -387,12 +429,13 @@ private fun LandscapeEditor(
     viewports: TimelineViewports,
 ) {
     val focused = state.focusedTrackId?.let { project.timeline.track(it) }
+    val effect = state.openEffect
     Column(Modifier.fillMaxSize()) {
         EditorTopBar(project, state, actions, compact = true)
         Row(
             Modifier
                 .fillMaxWidth()
-                .weight(if (focused != null) 0.3f else 0.5f),
+                .weight(if (effect != null) 0.38f else if (focused != null) 0.3f else 0.5f),
         ) {
             Column(
                 Modifier
@@ -422,7 +465,19 @@ private fun LandscapeEditor(
             )
         }
         HorizontalDivider(color = VeColors.Outline)
-        if (focused != null) {
+        if (effect != null) {
+            EffectEditorPane(
+                project = project,
+                target = state.resolvedEffectTarget ?: EffectTargets.MASTER,
+                effect = effect,
+                userPresets = state.userPresets,
+                actions = actions,
+                compact = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(0.62f),
+            )
+        } else if (focused != null) {
             FocusTrackPane(
                 project = project,
                 track = focused,

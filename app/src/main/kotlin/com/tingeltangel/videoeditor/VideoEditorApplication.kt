@@ -2,7 +2,9 @@ package com.tingeltangel.videoeditor
 
 import android.app.Application
 import android.content.Context
+import com.tingeltangel.videoeditor.core.data.FilePresetRepository
 import com.tingeltangel.videoeditor.core.data.FileProjectRepository
+import com.tingeltangel.videoeditor.core.data.PresetRepository
 import com.tingeltangel.videoeditor.core.data.ProjectRepository
 import com.tingeltangel.videoeditor.engine.android.AndroidEditorEngineFactory
 import com.tingeltangel.videoeditor.engine.android.AndroidMediaServices
@@ -27,6 +29,10 @@ class VideoEditorApplication : Application() {
 class AppContainer(context: Context) {
     val projectRepository: ProjectRepository =
         FileProjectRepository(File(context.filesDir, "projects"))
+
+    /** Eigene Effekt-Presets, projektübergreifend. */
+    val presetRepository: PresetRepository =
+        FilePresetRepository(File(context.filesDir, "presets/effects.json"))
 
     val engineFactory: EditorEngineFactory =
         AndroidEditorEngineFactory(context)

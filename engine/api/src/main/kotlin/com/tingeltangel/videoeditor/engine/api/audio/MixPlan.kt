@@ -1,5 +1,6 @@
 package com.tingeltangel.videoeditor.engine.api.audio
 
+import com.tingeltangel.videoeditor.core.model.AudioEffect
 import com.tingeltangel.videoeditor.core.model.AudioMath
 import com.tingeltangel.videoeditor.core.model.Clip
 import com.tingeltangel.videoeditor.core.model.Project
@@ -46,13 +47,17 @@ class PlanClip(
     val sourceStartFrame: Long,
 )
 
-/** Eine Audiospur: Verstärkung (Lautstärke, 0 wenn stumm/nicht solo) und Panorama. */
+/**
+ * Eine Audiospur: Effektkette (vor dem Fader), Verstärkung (Lautstärke, 0 wenn stumm/nicht solo)
+ * und Panorama.
+ */
 class PlanTrack(
     val id: String,
     val gain: Float,
     val panLeft: Float,
     val panRight: Float,
     val clips: List<PlanClip>,
+    val effects: List<AudioEffect> = emptyList(),
 )
 
 /**
@@ -65,6 +70,7 @@ class MixPlan(
     val masterGain: Float,
     val limiter: Boolean,
     val durationFrames: Long,
+    val masterEffects: List<AudioEffect> = emptyList(),
 ) {
     fun framesToUs(frames: Long): Long = frames * 1_000_000L / sampleRate
 
@@ -90,6 +96,7 @@ class MixPlan(
                             sourceStartFrame = usToFrames(clip.sourceInUs, sampleRate),
                         )
                     },
+                    effects = track.effects,
                 )
             }
             val master = timeline.master
@@ -99,6 +106,7 @@ class MixPlan(
                 masterGain = if (master.isMuted) 0f else AudioMath.dbToGain(master.gainDb),
                 limiter = master.limiter,
                 durationFrames = usToFrames(timeline.durationUs, sampleRate),
+                masterEffects = master.effects,
             )
         }
     }

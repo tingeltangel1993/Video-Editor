@@ -2,8 +2,16 @@ package com.tingeltangel.videoeditor.feature.editor
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.tingeltangel.videoeditor.core.data.InMemoryPresetRepository
+import com.tingeltangel.videoeditor.core.data.PresetRepository
 import com.tingeltangel.videoeditor.core.data.ProjectRepository
 import com.tingeltangel.videoeditor.core.model.AudioEdits
+import com.tingeltangel.videoeditor.core.model.AudioEffect
+import com.tingeltangel.videoeditor.core.model.AudioEffectEdits
+import com.tingeltangel.videoeditor.core.model.EffectPreset
+import com.tingeltangel.videoeditor.core.model.EffectTargets
+import com.tingeltangel.videoeditor.core.model.EffectType
+import com.tingeltangel.videoeditor.core.model.EqBand
 import com.tingeltangel.videoeditor.core.model.Clip
 import com.tingeltangel.videoeditor.core.model.ClipEdits
 import com.tingeltangel.videoeditor.core.model.MediaType
@@ -54,16 +62,44 @@ data class EditorUiState(
     val hasClipboard: Boolean = false,
     /** Einzelspur-Ansicht: ID der vergrößerten Spur, null = Gesamtübersicht. */
     val focusedTrackId: String? = null,
-    /** Audio-Bereich: Mixer statt Clip-Einstellungen anzeigen. */
-    val audioMixerTab: Boolean = false,
+    /** Audio-Bereich: Clip, Mixer oder Effekte. */
+    val audioTab: AudioTab = AudioTab.CLIP,
+    /** Spur-ID oder [EffectTargets.MASTER], deren Effektkette im Effekte-Reiter gezeigt wird. */
+    val effectTarget: String? = null,
+    /** Geöffneter Effekt (Editor statt Timeline), null = keiner. */
+    val openEffectId: String? = null,
+    /** Eigene, gespeicherte Presets (alle Effekttypen). */
+    val userPresets: List<EffectPreset> = emptyList(),
 ) {
     val notFound: Boolean get() = !isLoading && project == null
     val hasSelection: Boolean get() = selectedClipIds.isNotEmpty()
+
+    /** Ziel der Effektkette: gewählte Spur, sonst erste Audiospur. */
+    val resolvedEffectTarget: String?
+        get() {
+            val timeline = project?.timeline ?: return null
+            val target = effectTarget
+            if (target == EffectTargets.MASTER) return target
+            if (target != null && timeline.track(target)?.type == TrackType.AUDIO) return target
+            return timeline.tracks.firstOrNull { it.type == TrackType.AUDIO }?.id ?: EffectTargets.MASTER
+        }
+
+    /** Geöffneter Effekt samt Ziel, falls noch vorhanden. */
+    val openEffect: AudioEffect?
+        get() {
+            val timeline = project?.timeline ?: return null
+            val id = openEffectId ?: return null
+            val target = resolvedEffectTarget ?: return null
+            return AudioEffectEdits.chain(timeline, target)?.firstOrNull { it.id == id }
+        }
 
     /** true, wenn mindestens ein ausgewählter Clip mit einem anderen verknüpft ist. */
     val selectionHasLink: Boolean
         get() = project?.timeline?.let { timeline -> selectedClipIds.any { timeline.findClip(it)?.linkId != null } } == true
 }
+
+/** Reiter des Audio-Bereichs. */
+enum class AudioTab(val label: String) { CLIP("Clip"), MIXER("Mixer"), EFFECTS("Effekte") }
 
 sealed interface EditorEvent {
     data class Message(val text: String) : EditorEvent
@@ -78,6 +114,7 @@ class EditorViewModel(
     private val repository: ProjectRepository,
     private val engine: EditorEngine,
     private val media: MediaServices,
+    private val presets: PresetRepository = InMemoryPresetRepository(),
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(EditorUiState(engineName = engine.capabilities.name))
@@ -98,6 +135,9 @@ class EditorViewModel(
     private val redoStack = ArrayDeque<Timeline>()
 
     init {
+        viewModelScope.launch {
+            presets.presets.collect { list -> _uiState.update { it.copy(userPresets = list) } }
+        }
         viewModelScope.launch {
             repository.observeProject(projectId).collect { stored ->
                 val current = _uiState.value.project
@@ -204,12 +244,101 @@ class EditorViewModel(
     fun focusTrack(trackId: String) {
         val timeline = _uiState.value.project?.timeline ?: return
         if (timeline.track(trackId) == null) return
-        _uiState.update { it.copy(focusedTrackId = trackId) }
+        _uiState.update { it.copy(focusedTrackId = trackId, openEffectId = null) }
     }
 
     fun exitFocus() = _uiState.update { it.copy(focusedTrackId = null) }
 
-    fun showAudioMixer(mixer: Boolean) = _uiState.update { it.copy(audioMixerTab = mixer) }
+    fun showAudioTab(tab: AudioTab) = _uiState.update { it.copy(audioTab = tab) }
+
+    // region Effekte
+
+    /** Effektkette einer Spur oder des Masters zeigen (Effekte-Reiter). */
+    fun selectEffectTarget(target: String) = _uiState.update {
+        it.copy(effectTarget = target, audioTab = AudioTab.EFFECTS, openEffectId = it.openEffectId.takeIf { _ -> it.effectTarget == target })
+    }
+
+    /** Effekt-Editor öffnen (ersetzt die Timeline, Wiedergabe bleibt hörbar). */
+    fun openEffect(target: String, effectId: String) = _uiState.update {
+        it.copy(effectTarget = target, openEffectId = effectId, audioTab = AudioTab.EFFECTS, focusedTrackId = null)
+    }
+
+    fun closeEffect() = _uiState.update { it.copy(openEffectId = null) }
+
+    fun addEffect(target: String, type: EffectType) {
+        val project = _uiState.value.project ?: return
+        val id = "fx-" + newId().take(8)
+        val result = AudioEffectEdits.add(project.timeline, target, type, id) ?: run {
+            message("Diese Spur ist gesperrt")
+            return
+        }
+        applyTimeline(result)
+        openEffect(target, id)
+    }
+
+    fun removeEffect(target: String, effectId: String) {
+        val project = _uiState.value.project ?: return
+        AudioEffectEdits.remove(project.timeline, target, effectId)?.let { applyTimeline(it) }
+        if (_uiState.value.openEffectId == effectId) closeEffect()
+    }
+
+    /** Effekt in der Kette verschieben: −1 = früher im Signalweg, +1 = später. */
+    fun moveEffect(target: String, effectId: String, delta: Int) {
+        val project = _uiState.value.project ?: return
+        AudioEffectEdits.move(project.timeline, target, effectId, delta)?.let { applyTimeline(it) }
+    }
+
+    fun toggleEffect(target: String, effectId: String) {
+        val project = _uiState.value.project ?: return
+        val effect = AudioEffectEdits.chain(project.timeline, target)?.firstOrNull { it.id == effectId } ?: return
+        AudioEffectEdits.setEnabled(project.timeline, target, effectId, !effect.enabled)?.let { applyTimeline(it) }
+    }
+
+    fun setEffectParam(target: String, effectId: String, key: String, value: Float) {
+        val project = _uiState.value.project ?: return
+        AudioEffectEdits.setParam(project.timeline, target, effectId, key, value)?.let {
+            applyTimeline(it, coalesce = "fx:$target:$effectId:$key")
+        }
+    }
+
+    fun setEqBand(target: String, effectId: String, index: Int, band: EqBand) {
+        val project = _uiState.value.project ?: return
+        AudioEffectEdits.setBand(project.timeline, target, effectId, index, band)?.let {
+            applyTimeline(it, coalesce = "eq:$target:$effectId:$index")
+        }
+    }
+
+    fun applyPreset(target: String, effectId: String, preset: EffectPreset) {
+        val project = _uiState.value.project ?: return
+        val result = AudioEffectEdits.applyPreset(project.timeline, target, effectId, preset)
+        if (result != null) applyTimeline(result)
+        message("Preset „${preset.name}“ geladen")
+    }
+
+    /** Aktuelle Einstellung des Effekts als eigenes Preset speichern (gleicher Name ersetzt). */
+    fun savePreset(target: String, effectId: String, name: String) {
+        val project = _uiState.value.project ?: return
+        val effect = AudioEffectEdits.chain(project.timeline, target)?.firstOrNull { it.id == effectId } ?: return
+        val clean = name.trim()
+        if (clean.isEmpty()) {
+            message("Bitte einen Namen eingeben")
+            return
+        }
+        viewModelScope.launch {
+            presets.save(AudioEffectEdits.toPreset(effect, clean))
+            message("Preset „$clean“ gespeichert")
+        }
+    }
+
+    fun deletePreset(preset: EffectPreset) {
+        if (preset.builtIn) return
+        viewModelScope.launch {
+            presets.delete(preset.type, preset.name)
+            message("Preset „${preset.name}“ gelöscht")
+        }
+    }
+
+    // endregion
 
     /** Wechselt in der Einzelspur-Ansicht zur Spur darüber (-1) oder darunter (+1). */
     fun focusStep(direction: Int) {
@@ -639,7 +768,7 @@ class EditorViewModel(
                 selectedClipIds = state.selectedClipIds.filterTo(mutableSetOf()) { updated.timeline.findClip(it) != null },
                 // Wird die vergrößerte Spur gelöscht (z. B. durch Rückgängig), zurück zur Übersicht.
                 focusedTrackId = state.focusedTrackId?.takeIf { updated.timeline.track(it) != null },
-            )
+            ).let { next -> if (next.openEffectId != null && next.openEffect == null) next.copy(openEffectId = null) else next }
         }
         syncEngine(updated)
         viewModelScope.launch { repository.saveProject(updated) }

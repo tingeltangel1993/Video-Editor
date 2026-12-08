@@ -30,10 +30,14 @@ class AudioMixerTest {
     private fun sine(freq: Double, amplitude: Float, seconds: Double = 4.0) =
         FloatArrayPcmSource(FloatArray((rate * seconds).toInt() * 2) { i -> (amplitude * sin(2 * PI * freq * (i / 2) / rate)).toFloat() })
 
+    /** Master ohne Effektkette: prüft den reinen Mischpfad (Effekte: MixerEffectsTest). */
+    private fun plainBus(gainDb: Float = 0f, isMuted: Boolean = false, limiter: Boolean = true) =
+        MasterBus(gainDb, isMuted, limiter, effects = emptyList())
+
     private fun clip(id: String, asset: String, startUs: Long = 0, durationUs: Long = 3_000_000, configure: (Clip) -> Clip = { it }) =
         configure(Clip(id, asset, id, MediaType.AUDIO, startUs, durationUs))
 
-    private fun project(master: MasterBus = MasterBus(), vararg tracks: Pair<String, List<Clip>>, trackConfig: (Track) -> Track = { it }): Project {
+    private fun project(master: MasterBus = plainBus(), vararg tracks: Pair<String, List<Clip>>, trackConfig: (Track) -> Track = { it }): Project {
         var t = Timeline.default().copy(master = master)
         for ((id, clips) in tracks) t = TimelineOps.updateTrack(t, id) { trackConfig(it.copy(clips = clips)) }
         return Project("p", "Test", 0, 0, ProjectSettings(), t, emptyList())
@@ -59,38 +63,38 @@ class AudioMixerTest {
 
     @Test
     fun tracksAreSummed() {
-        val p = project(MasterBus(), "A1" to listOf(clip("c1", "a")), "A2" to listOf(clip("c2", "b")))
+        val p = project(plainBus(), "A1" to listOf(clip("c1", "a")), "A2" to listOf(clip("c2", "b")))
         val out = render(AudioMixer(rate), MixPlan.build(p, rate), mapOf("a" to dc(0.3f), "b" to dc(0.2f)), 0.5)
         near(0.5f, out[1000]); near(0.5f, out[1001])
     }
 
     @Test
     fun clipGainTrackVolumeAndMasterGainMultiply() {
-        val p = project(MasterBus(gainDb = -6.0206f), "A1" to listOf(clip("c", "a") { it.copy(gainDb = -6.0206f) })) { it.copy(volume = 0.5f) }
+        val p = project(plainBus(gainDb = -6.0206f), "A1" to listOf(clip("c", "a") { it.copy(gainDb = -6.0206f) })) { it.copy(volume = 0.5f) }
         val out = render(AudioMixer(rate), MixPlan.build(p, rate), mapOf("a" to dc(0.8f)), 0.2)
         near(0.8f * 0.5f * 0.5f * 0.5f, out[2000])
     }
 
     @Test
     fun muteAndSolo() {
-        val muted = project(MasterBus(), "A1" to listOf(clip("c", "a"))) { it.copy(isMuted = true) }
+        val muted = project(plainBus(), "A1" to listOf(clip("c", "a"))) { it.copy(isMuted = true) }
         assertTrue(render(AudioMixer(rate), MixPlan.build(muted, rate), mapOf("a" to dc(0.5f)), 0.1).all { it == 0f })
 
-        var t = project(MasterBus(), "A1" to listOf(clip("c1", "a")), "A2" to listOf(clip("c2", "b"))).timeline
+        var t = project(plainBus(), "A1" to listOf(clip("c1", "a")), "A2" to listOf(clip("c2", "b"))).timeline
         t = TimelineOps.updateTrack(t, "A2") { it.copy(isSolo = true) }
         val solo = Project("p", "Solo", 0, 0, ProjectSettings(), t, emptyList())
         val out = render(AudioMixer(rate), MixPlan.build(solo, rate), mapOf("a" to dc(0.3f), "b" to dc(0.2f)), 0.1)
         near(0.2f, out[500], what = "nur Solo-Spur")
-        val masterMuted = project(MasterBus(isMuted = true), "A1" to listOf(clip("c", "a")))
+        val masterMuted = project(plainBus(isMuted = true), "A1" to listOf(clip("c", "a")))
         assertTrue(render(AudioMixer(rate), MixPlan.build(masterMuted, rate), mapOf("a" to dc(0.5f)), 0.1).all { it == 0f })
     }
 
     @Test
     fun panning() {
-        val left = project(MasterBus(), "A1" to listOf(clip("c", "a"))) { it.copy(pan = -1f) }
+        val left = project(plainBus(), "A1" to listOf(clip("c", "a"))) { it.copy(pan = -1f) }
         val out = render(AudioMixer(rate), MixPlan.build(left, rate), mapOf("a" to dc(0.5f)), 0.1)
         near(0.5f, out[1000], what = "links"); near(0f, out[1001], what = "rechts")
-        val right = project(MasterBus(), "A1" to listOf(clip("c", "a"))) { it.copy(pan = 1f) }
+        val right = project(plainBus(), "A1" to listOf(clip("c", "a"))) { it.copy(pan = 1f) }
         val outR = render(AudioMixer(rate), MixPlan.build(right, rate), mapOf("a" to dc(0.5f)), 0.1)
         near(0f, outR[1000]); near(0.5f, outR[1001])
     }
@@ -100,7 +104,7 @@ class AudioMixerTest {
         // Clip beginnt bei Frame 1234 (Mitte eines Blocks)
         val startUs = 1234L * 1_000_000 / rate + 1
         assertEquals(1234L, MixPlan.usToFrames(startUs, rate))
-        val p = project(MasterBus(), "A1" to listOf(clip("c", "a", startUs = startUs)))
+        val p = project(plainBus(), "A1" to listOf(clip("c", "a", startUs = startUs)))
         val out = render(AudioMixer(rate), MixPlan.build(p, rate), mapOf("a" to dc(0.5f)), 0.1)
         assertEquals(0f, out[1233 * 2])
         near(0.5f, out[1234 * 2])
@@ -110,14 +114,14 @@ class AudioMixerTest {
     fun sourceOffsetFollowsTrimmedInPoint() {
         // Quelle: Rampe, damit die Position eindeutig ist
         val ramp = FloatArrayPcmSource(FloatArray(rate * 2 * 2) { i -> (i / 2) / (rate * 2f) })
-        val p = project(MasterBus(), "A1" to listOf(clip("c", "a", durationUs = 1_000_000) { it.copy(sourceInUs = 500_000) }))
+        val p = project(plainBus(), "A1" to listOf(clip("c", "a", durationUs = 1_000_000) { it.copy(sourceInUs = 500_000) }))
         val out = render(AudioMixer(rate), MixPlan.build(p, rate), mapOf("a" to ramp), 0.01)
         near(0.25f, out[0], 0.001f, "Quellzeit 0,5 s von 2 s")
     }
 
     @Test
     fun fadesAndKeyframes() {
-        val fadeClip = project(MasterBus(), "A1" to listOf(clip("c", "a", durationUs = 2_000_000) { it.copy(fadeInUs = 1_000_000, fadeOutUs = 500_000) }))
+        val fadeClip = project(plainBus(), "A1" to listOf(clip("c", "a", durationUs = 2_000_000) { it.copy(fadeInUs = 1_000_000, fadeOutUs = 500_000) }))
         val out = render(AudioMixer(rate), MixPlan.build(fadeClip, rate), mapOf("a" to dc(0.5f)), 2.0)
         near(0f, out[0], 0.01f, "Anfang")
         near(0.5f * 0.7071f, out[rate / 2 * 2], 0.005f, "halb eingeblendet")
@@ -125,7 +129,7 @@ class AudioMixerTest {
         near(0.5f * 0.7071f, out[(rate * 1.75).toInt() * 2], 0.005f, "halb ausgeblendet")
         assertTrue("Ende still", abs(out[(rate * 2 - 2) * 2]) < 0.01f)
 
-        val keyed = project(MasterBus(), "A1" to listOf(clip("c", "a") { it.copy(volumeKeyframes = listOf(VolumeKeyframe(0, 0f), VolumeKeyframe(2_000_000, -20f))) }))
+        val keyed = project(plainBus(), "A1" to listOf(clip("c", "a") { it.copy(volumeKeyframes = listOf(VolumeKeyframe(0, 0f), VolumeKeyframe(2_000_000, -20f))) }))
         val k = render(AudioMixer(rate), MixPlan.build(keyed, rate), mapOf("a" to dc(0.5f)), 2.5)
         near(0.5f, k[100], 0.005f)
         near(0.5f * 0.3162f, k[rate * 2], 0.005f, "−10 dB bei 1 s")
@@ -135,7 +139,7 @@ class AudioMixerTest {
     @Test
     fun limiterPreventsClippingAndReportsReduction() {
         val clips = (1..4).map { "A$it" to listOf(clip("c$it", "a")) }.toTypedArray()
-        val loud = project(MasterBus(), *clips)
+        val loud = project(plainBus(), *clips)
         val mixer = AudioMixer(rate)
         val out = render(mixer, MixPlan.build(loud, rate), mapOf("a" to sine(440.0, 0.5f)), 0.5)
         val peak = out.maxOf { abs(it) }
@@ -143,7 +147,7 @@ class AudioMixerTest {
         assertTrue("Pegelreduktion angezeigt", mixer.meters.gainReductionDb < -3f)
         assertFalse(mixer.meters.clipped)
 
-        val noLimiter = project(MasterBus(limiter = false), *clips)
+        val noLimiter = project(plainBus(limiter = false), *clips)
         val raw = AudioMixer(rate)
         val clippedOut = render(raw, MixPlan.build(noLimiter, rate), mapOf("a" to sine(440.0, 0.5f)), 0.5)
         assertTrue(clippedOut.maxOf { abs(it) } <= 1f)
@@ -152,11 +156,11 @@ class AudioMixerTest {
 
     @Test
     fun gainChangesAreSmoothedAcrossBlock() {
-        val p = project(MasterBus(), "A1" to listOf(clip("c", "a")))
+        val p = project(plainBus(), "A1" to listOf(clip("c", "a")))
         val mixer = AudioMixer(rate)
         val sources = mapOf<String, PcmSource>("a" to dc(0.5f))
         render(mixer, MixPlan.build(p, rate), sources, 0.05)
-        val quiet = project(MasterBus(), "A1" to listOf(clip("c", "a"))) { it.copy(volume = 0f) }
+        val quiet = project(plainBus(), "A1" to listOf(clip("c", "a"))) { it.copy(volume = 0f) }
         val out = FloatArray(block * 2)
         mixer.render(MixPlan.build(quiet, rate), { sources[it] }, 2400, out, block)
         assertTrue("beginnt fast laut (${out[0]})", out[0] > 0.49f)
@@ -166,7 +170,7 @@ class AudioMixerTest {
 
     @Test
     fun rampInAndOutAvoidClicks() {
-        val p = project(MasterBus(), "A1" to listOf(clip("c", "a")))
+        val p = project(plainBus(), "A1" to listOf(clip("c", "a")))
         val mixer = AudioMixer(rate)
         mixer.rampIn()
         val out = render(mixer, MixPlan.build(p, rate), mapOf("a" to dc(0.5f)), 0.02)
@@ -181,7 +185,7 @@ class AudioMixerTest {
 
     @Test
     fun metersPerTrackAndMaster() {
-        val p = project(MasterBus(), "A1" to listOf(clip("c1", "a")), "A2" to listOf(clip("c2", "b"))) { it }
+        val p = project(plainBus(), "A1" to listOf(clip("c1", "a")), "A2" to listOf(clip("c2", "b"))) { it }
         val mixer = AudioMixer(rate)
         render(mixer, MixPlan.build(p, rate), mapOf("a" to dc(0.5f), "b" to dc(0.25f)), 0.1)
         val m = mixer.meters

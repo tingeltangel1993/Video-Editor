@@ -1,11 +1,17 @@
 package com.tingeltangel.videoeditor.screenshots
 
+import com.tingeltangel.videoeditor.core.model.AudioEffect
+import com.tingeltangel.videoeditor.core.model.BuiltInPresets
+import com.tingeltangel.videoeditor.core.model.EffectPreset
+import com.tingeltangel.videoeditor.core.model.EffectTargets
+import com.tingeltangel.videoeditor.core.model.EffectType
 import com.tingeltangel.videoeditor.core.model.MasterBus
 import com.tingeltangel.videoeditor.core.model.VolumeKeyframe
 import com.tingeltangel.videoeditor.engine.api.AudioStatus
 import com.tingeltangel.videoeditor.engine.api.audio.ChannelMeter
 import com.tingeltangel.videoeditor.engine.api.audio.MixerMeters
 import com.tingeltangel.videoeditor.feature.editor.AudioFeeds
+import com.tingeltangel.videoeditor.feature.editor.AudioTab
 import kotlinx.coroutines.flow.MutableStateFlow
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
@@ -164,17 +170,42 @@ class ScreenshotTest {
 
     @Test
     fun editor_audio_clip() = snap(PORTRAIT, "editor_audio_clip") {
-        EditorContent(SampleData.audioState(mixer = false), SampleData.playback, noopActions, SnackbarHostState(), MediaSamples.timelineMedia(SampleData.multitrack), SampleData.audioFeeds)
+        EditorContent(SampleData.audioState(AudioTab.CLIP), SampleData.playback, noopActions, SnackbarHostState(), MediaSamples.timelineMedia(SampleData.multitrack), SampleData.audioFeeds)
     }
 
     @Test
     fun editor_audio_mixer() = snap(PORTRAIT, "editor_audio_mixer") {
-        EditorContent(SampleData.audioState(mixer = true), SampleData.playback, noopActions, SnackbarHostState(), MediaSamples.timelineMedia(SampleData.multitrack), SampleData.audioFeeds)
+        EditorContent(SampleData.audioState(AudioTab.MIXER), SampleData.playback, noopActions, SnackbarHostState(), MediaSamples.timelineMedia(SampleData.multitrack), SampleData.audioFeeds)
+    }
+
+    @Test
+    fun editor_audio_effects() = snap(PORTRAIT, "editor_audio_effects") {
+        EditorContent(SampleData.audioState(AudioTab.EFFECTS), SampleData.playback, noopActions, SnackbarHostState(), MediaSamples.timelineMedia(SampleData.multitrack), SampleData.audioFeeds)
+    }
+
+    @Test
+    fun editor_effect_eq() = snap(PORTRAIT, "editor_effect_eq") {
+        EditorContent(SampleData.audioState(AudioTab.EFFECTS, openEffect = "eq"), SampleData.playback, noopActions, SnackbarHostState(), MediaSamples.timelineMedia(SampleData.multitrack), SampleData.audioFeeds)
+    }
+
+    @Test
+    fun editor_effect_eq_landscape() = snap(LANDSCAPE, "editor_effect_eq_landscape") {
+        EditorContent(SampleData.audioState(AudioTab.EFFECTS, openEffect = "eq"), SampleData.playback, noopActions, SnackbarHostState(), MediaSamples.timelineMedia(SampleData.multitrack), SampleData.audioFeeds)
+    }
+
+    @Test
+    fun editor_effect_compressor() = snap(PORTRAIT, "editor_effect_compressor") {
+        EditorContent(SampleData.audioState(AudioTab.EFFECTS, openEffect = "fx-comp"), SampleData.playback, noopActions, SnackbarHostState(), MediaSamples.timelineMedia(SampleData.multitrack), SampleData.audioFeeds)
+    }
+
+    @Test
+    fun editor_effect_master() = snap(PORTRAIT, "editor_effect_master") {
+        EditorContent(SampleData.audioState(AudioTab.EFFECTS, target = EffectTargets.MASTER), SampleData.playback, noopActions, SnackbarHostState(), MediaSamples.timelineMedia(SampleData.multitrack), SampleData.audioFeeds)
     }
 
     @Test
     fun editor_audio_mixer_landscape() = snap(LANDSCAPE, "editor_audio_mixer_landscape") {
-        EditorContent(SampleData.audioState(mixer = true), SampleData.playback, noopActions, SnackbarHostState(), MediaSamples.timelineMedia(SampleData.multitrack), SampleData.audioFeeds)
+        EditorContent(SampleData.audioState(AudioTab.MIXER), SampleData.playback, noopActions, SnackbarHostState(), MediaSamples.timelineMedia(SampleData.multitrack), SampleData.audioFeeds)
     }
 
     @Test
@@ -374,7 +405,7 @@ private object SampleData {
     }
 
     /** Audio-Bereich: Sprecher (A3) ausgewählt mit Fades und Keyframes, A1 halb links, Master −1,5 dB. */
-    fun audioState(mixer: Boolean): EditorUiState {
+    fun audioState(tab: AudioTab, openEffect: String? = null, target: String = "A3"): EditorUiState {
         val base = editorState(category = ToolCategory.AUDIO)
         var timeline = base.project!!.timeline
         val voice = timeline.track("A3")!!.clips.first()
@@ -394,11 +425,32 @@ private object SampleData {
             )
         }
         timeline = TimelineOps.updateTrack(timeline, "A1") { it.copy(pan = -0.5f, volume = 0.7f) }
-        timeline = timeline.copy(master = MasterBus(gainDb = -1.5f))
+        // Sprecherkette: EQ „Stimme klar“ → Compressor „Sprache“ → De-Esser → kleiner Raum
+        val voiceEq = BuiltInPresets.equalizer.first { it.name == "Stimme klar" }
+        val speech = BuiltInPresets.others.first { it.name == "Sprache" }
+        val room = BuiltInPresets.others.first { it.name == "Kleiner Raum" }
+        timeline = TimelineOps.updateTrack(timeline, "A3") {
+            it.copy(
+                effects = listOf(
+                    AudioEffect("eq", EffectType.EQUALIZER, eq = voiceEq.eq),
+                    AudioEffect("fx-comp", EffectType.COMPRESSOR, params = EffectType.COMPRESSOR.defaults + speech.params),
+                    AudioEffect("fx-deess", EffectType.DE_ESSER),
+                    AudioEffect("fx-room", EffectType.REVERB, params = EffectType.REVERB.defaults + room.params),
+                ),
+            )
+        }
+        timeline = timeline.copy(
+            master = MasterBus(gainDb = -1.5f).let { master ->
+                master.copy(effects = master.effects.map { if (it.id == "master-comp") it.copy(enabled = true) else it })
+            },
+        )
         return base.copy(
             project = base.project.copy(timeline = timeline),
             selectedClipIds = setOf(voice.id),
-            audioMixerTab = mixer,
+            audioTab = tab,
+            effectTarget = target,
+            openEffectId = openEffect,
+            userPresets = listOf(EffectPreset("Mein Podcast", EffectType.COMPRESSOR, mapOf("ratio" to 3.5f))),
         )
     }
 
@@ -412,7 +464,13 @@ private object SampleData {
                     "A4" to ChannelMeter.Silent,
                 ),
                 master = ChannelMeter(-2.5f, -3.2f),
-                gainReductionDb = -1.2f,
+                gainReductionDb = -0.4f,
+                effectReductionDb = mapOf(
+                    "A3/fx-comp" to -4.6f,
+                    "A3/fx-deess" to -2.1f,
+                    "master/master-comp" to -1.8f,
+                    "master/master-limiter" to -0.9f,
+                ),
             ),
         ),
         MutableStateFlow(AudioStatus(sampleRate = 48_000, outputLatencyMs = 22, running = true)),
