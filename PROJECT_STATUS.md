@@ -10,13 +10,20 @@
 
 | | |
 |---|---|
-| **Release-APK** | GitHub-Release **`v1.0.0`** im Repository `tingeltangel1993/Video-Editor`, Datei **`VideoEditor-1.0.0.apk`** – <https://github.com/tingeltangel1993/Video-Editor/releases/tag/v1.0.0> |
-| **Gebaut von** | CI-Lauf __TAGRUN__ zum Tag `v1.0.0`. Er baut denselben Code wie Build 70 (Commit `6f847e6`) und wiederholt vor dem Veröffentlichen alle Tests und die Installationsprüfung. |
-| **Prüfsumme** | SHA-256 `__SHA256__` |
+| **Release-APK** | Vorab-Release **`build-71`** im Repository `tingeltangel1993/Video-Editor`, Datei **`VideoEditor-71.apk`** (Version 1.0.0) – <https://github.com/tingeltangel1993/Video-Editor/releases/download/build-71/VideoEditor-71.apk> |
+| **Gebaut von** | CI-Lauf 71, Commit `809bd4d` (Code wie Build 70 plus Dokumentation und Release-Workflow); 49 von 49 Gerätetests, Installationsprüfung bestanden |
+| **Prüfsumme** | SHA-256 `60848738e113f11121d10f41588e12072f2aa64b13c4b076b75c56348ed4c3a5` (2 416 923 Byte) |
 | **Paket** | `com.tingeltangel.videoeditor`, versionCode 12, versionName 1.0.0, minSdk 26, targetSdk 35, R8-verkleinert (ca. 2,4 MB) |
 | **Signatur** | APK Signature Scheme v2, öffentlicher Vorschau-Schlüssel `keystore/preview.jks` (nicht für den Play Store) |
 | **Installationsprüfung** | In jedem CI-Lauf automatisch: `apksigner verify` → „Verified using v2 scheme: true“, `adb install -r` → „Success“, Kaltstart der `MainActivity` in 0,8–1,2 s ohne Absturz, Startseite zeigt „VERSION 1.0.0“ (`Release-Pruefung-<Nr>.txt`) |
 | **Tests** | 140 Unit-Tests (JVM), 51 Screenshot-Zustände (Paparazzi), **49 von 49 Gerätetests bestanden** auf dem Emulator (Android 10) |
+
+**Endgültiges Release `v1.0.0`:** Aus der Arbeitssitzung durften weder Releases angelegt noch Tags
+gepusht werden (GitHub antwortete mit 403). Die CI ist vorbereitet: Sobald jemand mit
+Schreibrechten den Tag `v1.0.0` pusht (`git tag v1.0.0 809bd4d && git push origin v1.0.0`),
+werden alle Tests wiederholt und bei Erfolg das Release „Video Editor 1.0.0“ mit
+`VideoEditor-1.0.0.apk` veröffentlicht. Alternativ kann `build-71` auf GitHub von „Pre-release“ auf
+„Latest release“ umgestellt werden.
 
 **Wichtig:** Alle Geräte-Messungen stammen aus dem Android-Emulator (Software-Grafik SwiftShader,
 nur Software-Encoder). Auf echter Hardware ist die App noch nicht gemessen worden – siehe
@@ -781,7 +788,7 @@ jede Sekunde angefordert.
   hinzufügen, Wiedergabe (Timecode läuft von 2 s bis zum Ende, 7 s) und Querformat. Dabei
   entstehen Bildschirmfotos.
 
-Stand Build 70 (Version 1.0.0): **49 von 49 Gerätetests bestanden** auf dem Emulator (Android 10, Pixel-6-Profil).
+Stand Build 71 (Version 1.0.0): **49 von 49 Gerätetests bestanden** (ebenso Build 70; die Messwerte oben stammen aus Build 70) auf dem Emulator (Android 10, Pixel-6-Profil).
 
 - `MediaEngineDeviceTest.probeReadsAllSupportedFormats`: Format, Typ, Dauer (±150 ms),
   Auflösung, Bildrate, Abtastrate, Kanäle und Codecs aller 7 Formate
@@ -822,10 +829,11 @@ Jeder Push auf `main` startet `.github/workflows/android.yml`:
    veröffentlicht. Das Release wird trotzdem
    veröffentlicht, die Ergebnisliste zeigt dann, was nicht bestanden hat.
 
-**Release 1.0.0:** <https://github.com/tingeltangel1993/Video-Editor/releases/tag/v1.0.0>, Datei
-`VideoEditor-1.0.0.apk` (kein Vorab-Release).
+**Version 1.0.0:** `VideoEditor-71.apk` im Vorab-Release `build-71`
+(<https://github.com/tingeltangel1993/Video-Editor/releases/tag/build-71>). Ein Release `v1.0.0` entsteht
+automatisch, sobald der Tag `v1.0.0` gepusht wird (siehe oben).
 
-**Installieren:** `VideoEditor-1.0.0.apk` (oder `VideoEditor-<Nr>.apk` aus einem Vorab-Release) auf dem Gerät öffnen (Installation aus
+**Installieren:** `VideoEditor-71.apk` (oder `VideoEditor-<Nr>.apk` aus einem späteren Release) auf dem Gerät öffnen (Installation aus
 unbekannten Quellen erlauben). Release-Builds sind mit dem öffentlichen Vorschau-Schlüssel
 `keystore/preview.jks` signiert und lassen sich übereinander installieren. Vor einer
 Store-Veröffentlichung ist er durch einen geheimen Schlüssel zu ersetzen.
