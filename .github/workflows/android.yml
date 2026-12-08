@@ -28,7 +28,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Unit-Tests und APKs bauen
-        run: ./gradlew --no-daemon --stacktrace :core:model:test :core:data:test assembleDebug assembleRelease assembleDebugAndroidTest
+        run: ./gradlew --no-daemon --stacktrace :core:model:test :core:data:test :engine:api:test assembleDebug assembleRelease assembleDebugAndroidTest
 
       - name: APKs einsammeln
         run: |
@@ -81,12 +81,13 @@ jobs:
 
       - name: Gerätetests ausführen
         run: |
+          adb logcat -G 16M || true
           adb logcat -c || true
           set -o pipefail
           ./gradlew --no-daemon connectedDebugAndroidTest -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true 2>&1 | tee device-tests.log || touch device-tests-failed
           mkdir -p device-screens
           adb pull /sdcard/Android/data/com.tingeltangel.videoeditor.debug/files/test-screenshots device-screens/ || true
-          adb logcat -d -s DeviceTest:I TestRunner:I Timeline:D AndroidRuntime:E ExoPlayerImpl:E VideoPreview:I Export:I > device-logcat.txt || true
+          adb logcat -d DeviceTest:I TestRunner:I Timeline:D ExoPlayerImpl:E VideoPreview:I Export:I System.err:W "*:E" > device-logcat.txt || true
 
       - name: Release-APK prüfen (Signatur, Installation, Start)
         run: |
@@ -127,7 +128,7 @@ jobs:
                       failed += 1
                   lines.append(("FEHLER " if bad is not None else "OK     ") + case.get("classname").split(".")[-1] + "." + case.get("name"))
                   if bad is not None:
-                      lines.append("       " + (bad.get("message") or "")[:400])
+                      lines.append("       " + " ".join(((bad.get("message") or "") + " " + (bad.text or "")).split())[:600])
           print(f"Gerätetests: {total - failed} von {total} bestanden")
           print("\n".join(lines))
           PY

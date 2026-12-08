@@ -10,7 +10,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.click
-import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -184,7 +185,8 @@ class LongProjectUiTest {
             val x = (timecodeSeconds() * pps - scrollX).toFloat()
             compose.onNodeWithTag("timeline_tracks").performTouchInput { click(Offset(x, (maxOf(lane.top, tracks.top) + minOf(lane.bottom, tracks.bottom)) / 2f - tracks.top - 12f)) }
             compose.waitFor(hasText("1 Clip"))
-            compose.onNode(hasText("Teilen") and hasClickAction()).performClick()
+            compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Teilen"))
+            compose.onNodeWithText("Teilen").performClick()
             compose.waitUntil(5_000) { stored().track("V1")!!.clips.size == before + 1 }
             compose.onNodeWithContentDescription("Rückgängig").performClick()
             compose.waitUntil(5_000) { stored().track("V1")!!.clips.size == before }
