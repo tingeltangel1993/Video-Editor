@@ -167,12 +167,14 @@ class SfxLibraryUiTest {
             compose.waitUntil(5_000) { sfx.library.value.effects.any { it.name == "Stinger kurz" } }
 
             // Anhören und pausieren
+            // (sofort pausieren – der Ton ist nur 3 s lang; danach für das Bildschirmfoto erneut abspielen)
             compose.onNodeWithContentDescription("Ton lang anhören").performClick()
             compose.waitFor(hasContentDescription("Ton lang pausieren"))
-            Thread.sleep(600)
-            TestMedia.screenshot("51_sfx_anhoeren")
             compose.onNodeWithContentDescription("Ton lang pausieren").performClick()
             compose.waitFor(hasContentDescription("Ton lang anhören"))
+            compose.onNodeWithContentDescription("Ton lang anhören").performClick()
+            compose.waitFor(hasContentDescription("Ton lang pausieren"))
+            TestMedia.screenshot("51_sfx_anhoeren")
 
             // Unbenutzten Soundeffekt löschen
             val voice = effect("Stimme Hallo")

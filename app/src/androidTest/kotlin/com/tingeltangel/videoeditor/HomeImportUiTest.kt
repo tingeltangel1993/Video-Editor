@@ -219,7 +219,8 @@ class HomeImportUiTest {
             compose.onNode(hasText("Videos importieren") and hasClickAction()).performClick()
             Thread.sleep(2_500)
             TestMedia.screenshot("57_dateiauswahl")
-            InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            // Die Dateiauswahl gehört einer anderen App: Zurück über die Shell statt per Instrumentation
+            InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("input keyevent KEYCODE_BACK").close()
             Thread.sleep(1_000)
         }
     }
