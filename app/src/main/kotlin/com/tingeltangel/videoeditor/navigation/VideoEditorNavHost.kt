@@ -4,6 +4,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -17,8 +21,6 @@ import com.tingeltangel.videoeditor.feature.media.MediaPlayerScreen
 import com.tingeltangel.videoeditor.feature.media.MediaPlayerViewModel
 import com.tingeltangel.videoeditor.feature.media.MediaPoolScreen
 import com.tingeltangel.videoeditor.feature.media.MediaPoolViewModel
-import com.tingeltangel.videoeditor.feature.newproject.NewProjectScreen
-import com.tingeltangel.videoeditor.feature.newproject.NewProjectViewModel
 import com.tingeltangel.videoeditor.feature.projects.HomeScreen
 import com.tingeltangel.videoeditor.feature.projects.HomeViewModel
 import com.tingeltangel.videoeditor.feature.projects.ProjectBrowserScreen
@@ -34,7 +36,6 @@ import kotlinx.serialization.Serializable
 sealed interface Destination {
     @Serializable data object Home : Destination
     @Serializable data object ProjectBrowser : Destination
-    @Serializable data object NewProject : Destination
     @Serializable data class Editor(val projectId: String) : Destination
     @Serializable data class ProjectSettings(val projectId: String) : Destination
     @Serializable data class MediaPool(val projectId: String) : Destination
@@ -49,6 +50,19 @@ fun VideoEditorNavHost(
 ) {
     val repository = container.projectRepository
 
+    // Aus der Galerie geteilt: zur Startseite, dort wird das Zielprojekt gewählt
+    val incoming by container.incomingMedia.pending.collectAsState()
+    LaunchedEffect(incoming) {
+        if (incoming.isEmpty()) return@LaunchedEffect
+        val current = navController.currentDestination ?: return@LaunchedEffect
+        if (!current.hasRoute(Destination.Home::class)) {
+            navController.navigate(Destination.Home) {
+                popUpTo(Destination.Home) { inclusive = true }
+                launchSingleTop = true
+            }
+        }
+    }
+
     NavHost(
         navController = navController,
         startDestination = Destination.Home,
@@ -59,8 +73,7 @@ fun VideoEditorNavHost(
     ) {
         composable<Destination.Home> {
             HomeScreen(
-                viewModel = viewModel { HomeViewModel(repository) },
-                onCreateProject = { navController.navigate(Destination.NewProject) },
+                viewModel = viewModel { HomeViewModel(repository, container.projectThumbnails, container.mediaImporter, container.incomingMedia) },
                 onBrowseProjects = { navController.navigate(Destination.ProjectBrowser) },
                 onOpenProject = { id -> navController.navigate(Destination.Editor(id)) },
                 onOpenProjectSettings = { id -> navController.navigate(Destination.ProjectSettings(id)) },
@@ -77,23 +90,10 @@ fun VideoEditorNavHost(
 
         composable<Destination.ProjectBrowser> {
             ProjectBrowserScreen(
-                viewModel = viewModel { ProjectBrowserViewModel(repository) },
+                viewModel = viewModel { ProjectBrowserViewModel(repository, container.projectThumbnails) },
                 onBack = { navController.popBackStack() },
-                onCreateProject = { navController.navigate(Destination.NewProject) },
                 onOpenProject = { id -> navController.navigate(Destination.Editor(id)) },
                 onOpenProjectSettings = { id -> navController.navigate(Destination.ProjectSettings(id)) },
-            )
-        }
-
-        composable<Destination.NewProject> {
-            NewProjectScreen(
-                viewModel = viewModel { NewProjectViewModel(repository) },
-                onClose = { navController.popBackStack() },
-                onProjectCreated = { id ->
-                    navController.navigate(Destination.Editor(id)) {
-                        popUpTo(Destination.Home)
-                    }
-                },
             )
         }
 
@@ -101,7 +101,7 @@ fun VideoEditorNavHost(
             val route = entry.toRoute<Destination.Editor>()
             EditorScreen(
                 viewModel = viewModel {
-                    EditorViewModel(route.projectId, repository, container.engineFactory.create(), container.mediaServices, container.presetRepository, container.lutRepository, container.sfxRepository)
+                    EditorViewModel(route.projectId, repository, container.engineFactory.create(), container.mediaServices, container.presetRepository, container.lutRepository, container.sfxRepository, container.projectThumbnails)
                 },
                 onBack = { navController.popBackStack() },
                 onOpenSettings = { navController.navigate(Destination.ProjectSettings(route.projectId)) },

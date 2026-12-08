@@ -37,7 +37,7 @@ import com.tingeltangel.videoeditor.core.model.Project
 import com.tingeltangel.videoeditor.engine.api.PlaybackState
 
 private fun isToolEnabled(tool: EditorTool, project: Project, state: EditorUiState): Boolean = when (tool) {
-    EditorTool.SPLIT, EditorTool.TRIM_START, EditorTool.TRIM_END -> !project.timeline.isEmpty
+    EditorTool.SPLIT, EditorTool.TRIM_START, EditorTool.TRIM_END, EditorTool.POSTER -> !project.timeline.isEmpty
     EditorTool.DELETE, EditorTool.RIPPLE_DELETE, EditorTool.COPY, EditorTool.DUPLICATE,
     EditorTool.NUDGE_BACK, EditorTool.NUDGE_FORWARD, EditorTool.LINK,
     -> state.hasSelection

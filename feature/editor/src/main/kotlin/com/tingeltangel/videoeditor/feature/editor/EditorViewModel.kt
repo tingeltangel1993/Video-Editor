@@ -36,6 +36,7 @@ import com.tingeltangel.videoeditor.engine.api.RenderTarget
 import com.tingeltangel.videoeditor.engine.api.video.VideoPreviewStats
 import com.tingeltangel.videoeditor.core.data.PresetRepository
 import com.tingeltangel.videoeditor.core.data.SfxRepository
+import com.tingeltangel.videoeditor.core.data.ProjectThumbnails
 import com.tingeltangel.videoeditor.core.model.SfxLibrary
 import com.tingeltangel.videoeditor.core.model.SfxPlacement
 import com.tingeltangel.videoeditor.feature.sfx.SfxPreview
@@ -208,6 +209,7 @@ class EditorViewModel(
     private val presets: PresetRepository = InMemoryPresetRepository(),
     private val lutRepository: LutRepository? = null,
     private val sfx: SfxRepository? = null,
+    private val thumbnails: ProjectThumbnails? = null,
 ) : ViewModel() {
 
     /** Zustand der GPU-Vorschau (Renderer, Bildrate, Rechenzeit). */
@@ -342,6 +344,19 @@ class EditorViewModel(
                 else -> "„${effect.name}“ auf $where eingefügt"
             },
         )
+    }
+
+    /** Das Bild am Abspielkopf (mit allen Ebenen und Effekten) wird zum Vorschaubild auf der Startseite. */
+    fun setPosterFromPlayhead() {
+        val project = _uiState.value.project ?: return
+        val store = thumbnails ?: return
+        val ratio = project.settings.resolution.aspectRatio
+        val (w, h) = if (ratio >= 1f) 640 to (640 / ratio).toInt().coerceAtLeast(1) else (640 * ratio).toInt().coerceAtLeast(1) to 640
+        viewModelScope.launch {
+            val snapshot = runCatching { engine.video.snapshot(playheadFrame(), w, h) }.getOrNull()
+            val ok = snapshot != null && store.setCustom(project.id, snapshot.width, snapshot.height, snapshot.argb)
+            message(if (ok) "Aktuelles Bild ist jetzt das Vorschaubild des Projekts" else "Vorschaubild konnte nicht erzeugt werden (keine GPU-Vorschau)")
+        }
     }
 
     fun sfxDropMissed() = message("Zum Einfügen auf eine (nicht gesperrte) Audiospur ziehen")
@@ -787,6 +802,7 @@ class EditorViewModel(
             EditorTool.NUDGE_FORWARD -> nudgeSelection(1)
             EditorTool.LINK -> toggleLink()
             EditorTool.DETACH_AUDIO -> unlinkSelection()
+            EditorTool.POSTER -> setPosterFromPlayhead()
             EditorTool.MEDIA -> Unit // Navigation zum Medienpool übernimmt die UI.
             else -> message("„${tool.label}“ folgt in einer späteren Version")
         }

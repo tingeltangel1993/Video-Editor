@@ -50,6 +50,11 @@ import com.tingeltangel.videoeditor.feature.editor.AudioFeeds
 import com.tingeltangel.videoeditor.feature.editor.LaneKey
 import com.tingeltangel.videoeditor.feature.editor.AudioTab
 import kotlinx.coroutines.flow.MutableStateFlow
+import com.tingeltangel.videoeditor.feature.projects.ProjectPosterRef
+import com.tingeltangel.videoeditor.feature.projects.ProjectNameDialog
+import com.tingeltangel.videoeditor.feature.projects.ImportTargetDialog
+import com.tingeltangel.videoeditor.feature.projects.ImportProgress
+import com.tingeltangel.videoeditor.core.designsystem.ImageMemoryCache
 import com.tingeltangel.videoeditor.core.model.SfxLibrary
 import com.tingeltangel.videoeditor.core.model.SoundEffect
 import com.tingeltangel.videoeditor.feature.editor.SfxFeeds
@@ -134,17 +139,17 @@ class ScreenshotTest {
 
     @Test
     fun home_empty() = snap(PORTRAIT, "home_empty") {
-        HomeContent(HomeUiState(isLoading = false), {}, {}, {}, {}, {})
+        HomeContent(HomeUiState(isLoading = false))
     }
 
     @Test
     fun home_projects_portrait() = snap(PORTRAIT, "home_projects_portrait") {
-        HomeContent(HomeUiState(isLoading = false, projects = SampleData.projects), {}, {}, {}, {}, {})
+        HomeContent(posterState())
     }
 
     @Test
     fun home_projects_landscape() = snap(LANDSCAPE, "home_projects_landscape") {
-        HomeContent(HomeUiState(isLoading = false, projects = SampleData.projects), {}, {}, {}, {}, {})
+        HomeContent(posterState())
     }
 
     @Test
@@ -179,6 +184,62 @@ class ScreenshotTest {
     fun editor_landscape() = snap(LANDSCAPE, "editor_landscape") {
         EditorContent(SampleData.editorState(), SampleData.playback, noopActions, SnackbarHostState(), MediaSamples.timelineMedia(SampleData.multitrack))
     }
+
+    // region Startseite: Vorschaubilder, Neues Projekt, Medien übernehmen
+
+    /** Vorschaubilder der ersten Projekte (aus Testbildern), das leere Projekt mit Platzhalter. */
+    private fun posterState(): HomeUiState {
+        val files = listOf("thumb_video.jpg", "thumb_portrait.jpg", "thumb_photo.jpg")
+        val posters = SampleData.projects.filter { it.clipCount > 0 }.zip(files).associate { (project, file) ->
+            val path = "res:$file"
+            val ref = ProjectPosterRef(path, 1)
+            ImageMemoryCache.put("poster:${project.id}:${ref.version}:${path.hashCode()}", MediaSamples.resourceImage(file))
+            project.id to ref
+        }
+        return HomeUiState(isLoading = false, projects = SampleData.projects, posters = posters)
+    }
+
+    @Test
+    fun home_new_project_dialog() = snap(PORTRAIT, "home_new_project_dialog") {
+        HomeContent(posterState())
+        ProjectNameDialog(title = "Neues Projekt erstellen", onConfirm = {}, onDismiss = {})
+    }
+
+    @Test
+    fun home_rename_dialog() = snap(PORTRAIT, "home_rename_dialog") {
+        HomeContent(posterState())
+        ProjectNameDialog(title = "Projekt umbenennen", initial = "Alpen-Roadtrip", onConfirm = {}, onDismiss = {})
+    }
+
+    @Test
+    fun home_import_target() = snap(PORTRAIT, "home_import_target") {
+        HomeContent(posterState())
+        ImportTargetDialog(count = 3, projects = SampleData.projects.take(4), suggestedName = "Import 08.12.2026 22:30", onConfirm = {}, onDismiss = {})
+    }
+
+    @Test
+    fun home_import_progress() = snap(PORTRAIT, "home_import_progress") {
+        HomeContent(posterState().copy(importProgress = ImportProgress(1, 3)))
+    }
+
+    @Test
+    fun home_posters_landscape() = snap(LANDSCAPE, "home_posters_landscape") {
+        HomeContent(posterState())
+    }
+
+    @Test
+    fun project_browser_posters() = snap(PORTRAIT, "project_browser_posters") {
+        val state = posterState()
+        ProjectBrowserContent(
+            state = ProjectBrowserUiState(isLoading = false, projects = state.projects, totalCount = state.projects.size),
+            query = "",
+            onQueryChange = {}, onSortChange = {}, onBack = {}, onCreateProject = {},
+            onOpenProject = {}, onOpenProjectSettings = {}, onDeleteProject = {},
+            posters = state.posters,
+        )
+    }
+
+    // endregion
 
     // region SFX-Bibliothek
 
@@ -243,7 +304,7 @@ class ScreenshotTest {
 
     @Test
     fun home_with_sfx_library() = snap(PORTRAIT, "home_with_sfx_library") {
-        HomeContent(HomeUiState(isLoading = false, projects = SampleData.projects), {}, {}, {}, {}, {}, {})
+        HomeContent(HomeUiState(isLoading = false, projects = SampleData.projects))
     }
 
     // endregion
@@ -902,6 +963,8 @@ private object MediaSamples {
             categories = listOf("Foley", "Übergänge"),
         )
     }
+
+    fun resourceImage(name: String): ImageBitmap = image(name)
 
     fun sfxWaveforms(): SfxWaveforms = SfxWaveforms { null }.also { w ->
         sfxLibrary.effects.forEach { w.put(it.id, syntheticWaveform(it.durationUs, it.name.hashCode())) }

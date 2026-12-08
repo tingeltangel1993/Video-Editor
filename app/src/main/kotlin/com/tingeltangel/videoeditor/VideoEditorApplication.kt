@@ -4,6 +4,9 @@ import android.app.Application
 import android.content.Context
 import android.util.Log
 import com.tingeltangel.videoeditor.core.data.FileSfxRepository
+import com.tingeltangel.videoeditor.core.data.IncomingMedia
+import com.tingeltangel.videoeditor.core.data.ProjectMediaImporter
+import com.tingeltangel.videoeditor.core.data.ProjectThumbnails
 import com.tingeltangel.videoeditor.core.data.SfxImporter
 import com.tingeltangel.videoeditor.core.data.SfxRepository
 import com.tingeltangel.videoeditor.core.model.SfxUsage
@@ -78,4 +81,14 @@ class AppContainer(context: Context) {
     val sfxRepository: SfxRepository = FileSfxRepository(File(context.filesDir, "sfx"))
 
     val sfxImporter: SfxImporter = AndroidSfxImporter(context, sfxRepository, mediaServices.probe)
+
+    /** Dauerhafte Projekt-Vorschaubilder (files/thumbnails/projects). */
+    val projectThumbnails: ProjectThumbnails =
+        AndroidProjectThumbnails(context, File(context.filesDir, "thumbnails/projects"), mediaServices.thumbnails)
+
+    /** Medien in ein Projekt übernehmen (Startseite, Teilen aus der Galerie). */
+    val mediaImporter: ProjectMediaImporter = AndroidProjectMediaImporter(context, projectRepository, mediaServices.probe)
+
+    /** Aus anderen Apps geteilte Medien, bis die Startseite sie einem Projekt zuordnet. */
+    val incomingMedia = IncomingMedia()
 }

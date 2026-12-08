@@ -18,6 +18,7 @@ import androidx.compose.material.icons.rounded.KeyboardDoubleArrowLeft
 import androidx.compose.material.icons.rounded.KeyboardDoubleArrowRight
 import androidx.compose.material.icons.rounded.LibraryAdd
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.FormatColorText
 import androidx.compose.material.icons.rounded.FirstPage
@@ -71,6 +72,8 @@ enum class EditorTool(
     NUDGE_BACK("−1 Bild", Icons.Rounded.KeyboardDoubleArrowLeft, ToolCategory.EDIT, true),
     NUDGE_FORWARD("+1 Bild", Icons.Rounded.KeyboardDoubleArrowRight, ToolCategory.EDIT, true),
     LINK("Verknüpfen", Icons.Rounded.Link, ToolCategory.EDIT, true),
+    /** Bild am Abspielkopf als Projekt-Vorschaubild auf der Startseite. */
+    POSTER("Vorschaubild", Icons.Rounded.Wallpaper, ToolCategory.EDIT, true),
     REPLACE("Ersetzen", Icons.Rounded.SwapHoriz, ToolCategory.EDIT, false),
     SPEED("Tempo", Icons.Rounded.Speed, ToolCategory.EDIT, false),
 

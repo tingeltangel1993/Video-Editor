@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Nur im Debug-Build (Gerätetests): ein FileProvider, über den die Tests Dateien wie eine fremde App
+  teilen – mit nur vorübergehender Leseberechtigung, ohne Mediathek. Im Release-Build nicht enthalten.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.testshare"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/test_share_paths" />
+        </provider>
+    </application>
+</manifest>

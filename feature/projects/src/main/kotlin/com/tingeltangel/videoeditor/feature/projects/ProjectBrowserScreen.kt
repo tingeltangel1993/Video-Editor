@@ -33,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,13 +50,16 @@ import com.tingeltangel.videoeditor.core.model.Project
 fun ProjectBrowserScreen(
     viewModel: ProjectBrowserViewModel,
     onBack: () -> Unit,
-    onCreateProject: () -> Unit,
     onOpenProject: (String) -> Unit,
     onOpenProjectSettings: (String) -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val query by viewModel.query.collectAsStateWithLifecycle()
+    val posters by viewModel.posters.collectAsStateWithLifecycle()
     var pendingDelete by remember { mutableStateOf<Project?>(null) }
+    var renaming by remember { mutableStateOf<Project?>(null) }
+    var creating by remember { mutableStateOf(false) }
+    LaunchedEffect(viewModel) { viewModel.created.collect { onOpenProject(it) } }
 
     ProjectBrowserContent(
         state = state,
@@ -63,10 +67,12 @@ fun ProjectBrowserScreen(
         onQueryChange = viewModel::onQueryChange,
         onSortChange = viewModel::onSortChange,
         onBack = onBack,
-        onCreateProject = onCreateProject,
+        onCreateProject = { creating = true },
         onOpenProject = onOpenProject,
         onOpenProjectSettings = onOpenProjectSettings,
         onDeleteProject = { pendingDelete = it },
+        onRenameProject = { renaming = it },
+        posters = posters,
     )
 
     pendingDelete?.let { project ->
@@ -77,6 +83,21 @@ fun ProjectBrowserScreen(
                 pendingDelete = null
             },
             onDismiss = { pendingDelete = null },
+        )
+    }
+    renaming?.let { project ->
+        ProjectNameDialog(
+            title = "Projekt umbenennen",
+            initial = project.name,
+            onConfirm = { viewModel.renameProject(project.id, it); renaming = null },
+            onDismiss = { renaming = null },
+        )
+    }
+    if (creating) {
+        ProjectNameDialog(
+            title = "Neues Projekt erstellen",
+            onConfirm = { viewModel.createProject(it); creating = false },
+            onDismiss = { creating = false },
         )
     }
 }
@@ -94,6 +115,8 @@ fun ProjectBrowserContent(
     onOpenProject: (String) -> Unit,
     onOpenProjectSettings: (String) -> Unit,
     onDeleteProject: (Project) -> Unit,
+    onRenameProject: (Project) -> Unit = {},
+    posters: Map<String, ProjectPosterRef> = emptyMap(),
 ) {
     Scaffold(
         containerColor = VeColors.Background,
@@ -198,9 +221,13 @@ fun ProjectBrowserContent(
                     items(state.projects, key = { it.id }) { project ->
                         ProjectListRow(
                             project = project,
-                            onOpen = { onOpenProject(project.id) },
-                            onOpenSettings = { onOpenProjectSettings(project.id) },
-                            onDelete = { onDeleteProject(project) },
+                            poster = posters[project.id],
+                            actions = ProjectActions(
+                                onOpen = { onOpenProject(project.id) },
+                                onRename = { onRenameProject(project) },
+                                onOpenSettings = { onOpenProjectSettings(project.id) },
+                                onDelete = { onDeleteProject(project) },
+                            ),
                         )
                     }
                 }
