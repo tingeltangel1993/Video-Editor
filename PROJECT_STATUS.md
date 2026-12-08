@@ -466,6 +466,48 @@ UI (Compose) ──Aktion──▶ ViewModel ──ClipEdits/TimelineOps──�
 
 **Gerätetests im Detail**
 
+- `ExportDeviceTest.multitrackExportMatchesPreviewFrameByFrameAndSound` – Projekt mit **drei
+  Video- und vier Audiospuren** (V1 echtes Video mit Farbkorrektur und LUT → Cross Dissolve → Foto;
+  V2 Logo mit Positions-/Transparenz-Keyframes und Glow; V3 Muster mit Wipe-Einblendung, Rotation
+  und Blur-Intensität per Keyframes; A1 300 Hz mit Lautstärkeverlauf 0 → −12 dB, A2 700 Hz −6 dB
+  mit EQ und Compressor, A3 1100 Hz ganz links mit Fade In, A4 stumm) als 640 × 360 / 30 fps
+  exportiert und die fertige Datei wieder dekodiert:
+  - Datei: H.264 640 × 360, **150 Bilder**, Zeitstempel 0 … 4,967 s, 5 Schlüsselbilder, AAC
+    48 kHz Stereo; Eintrag in der Mediathek (Filme/VideoEditor, nicht mehr ausstehend, Größe stimmt).
+  - **Bild = Vorschau**: mittlere Abweichung je Kanal an 10 Stellen 0,3 / 0,4 / 1,1 / 1,4 / 2,3 /
+    3,4 / 12,0 / 7,3 / 2,4 / 2,0 (von 255; Rest ist H.264-Kompression, am größten mitten in der
+    Überblendung auf einem Schlüsselbild); an jeder Stelle passt das gleichzeitige Vorschaubild
+    besser als das vorige oder nächste (z. B. 3,4 gegen 7,5 / 13,6); Gegenprobe mit falschem Bild 98.
+  - **Ton = Mix der Wiedergabe**: Pegel jeder Spur in vier Zeitfenstern, beide Kanäle, Export
+    gegen Mix ±0,1 dB (z. B. A1 −16,5 → −16,5 dB, Hüllkurve −22,3 / −25,1 / −26,0 dB); A3 rechts
+    stumm, A4 stumm. **Ton und Bild synchron**: Versatz −14 Samples (−0,3 ms) – der gemessene
+    AAC-Vorlauf (2062 Samples) wird ausgeglichen.
+  - Fortschritt steigt bis 100 %, Phasen in Reihenfolge, Restzeit bei 51 % 6,7 s nach 7,0 s
+    (tatsächlich ≈ 6 s). Tempo auf dem Emulator: 12,6 Bilder/s bei 640 × 360.
+- `…everyFrameRateAspectAndCodec` – 24/25/30/50/60 fps: jeweils genau 24/25/30/50/60 Bilder je
+  Sekunde mit richtigem Abstand; 1080p 16:9 (1920 × 1080), **9:16** (1080 × 1920 – der
+  Emulator-Encoder kann nur quer, also quer kodiert mit Drehmarke 90°, Player zeigen 1080 × 1920;
+  Abweichung zur Hochkant-Vorschau 3,7), 1:1 (1080 × 1080). **H.265 und 4K**: der Emulator hat
+  dafür keinen Encoder → klare Meldung („H.265 wird von diesem Gerät nicht unterstützt“,
+  „3840 × 2160 … nicht unterstützt (höchstens 1920 × 1088)“).
+- `…cancelErrorsAndBusyState` – Abbrechen nach 10 Bildern: Ergebnis „abgebrochen“, keine Datei
+  im Cache, kein Eintrag in der Mediathek; Abbruch durch die aufrufende Coroutine ebenso; ein
+  zweiter Export während des ersten wird abgelehnt; Meldungen für leere Timeline, fehlendes Medium
+  („„Verschwunden.mp4“ ist nicht mehr verfügbar …“), 64 × 64 („mindestens 128 × 128“) und
+  4096 × 4096 bei 60 fps („nicht unterstützt (höchstens 1920 × 1088)“); danach wieder exportbereit.
+- `ExportUiTest` (per Touch): Export-Dialog öffnen, 1:1, 25 fps, Qualität Niedrig, AAC
+  128 kbit/s, Dateiname; Exportieren – Fortschritt 0 → 10 → 28 → … → 100 %, Restzeit „ca. …“;
+  „In der Mediathek gespeichert“, Datei 1080 × 1080, 2,005 s, mit Ton; zweiter Export, Dialog
+  schließen → Leiste im Editor, darüber zurück, abbrechen → „Export abgebrochen“. Bildschirmfotos
+  38–41.
+
+**Durch die Export-Tests gefundene und behobene Fehler:** (1) Lag eine Zeit genau auf der Grenze
+zwischen zwei Quellbildern eines Videos, zeigte das Standbild (Sprung) ein anderes Bild als
+fortlaufende Wiedergabe und Export – jetzt gilt überall dieselbe Regel. (2) Der AAC-Encoder schiebt
+gut 40 ms Stille vor den Ton; ohne Ausgleich wäre der Ton in der Datei um diesen Betrag zu spät.
+(3) Der Software-Encoder hält das Schlüsselbild-Intervall nicht ein; Schlüsselbilder werden jetzt
+jede Sekunde angefordert.
+
 - `KeyframesDeviceTest.videoStartsSmallAndGrowsDuringPlayback` – echtes Video (H.264) wächst von
   30 % auf 100 % (Ease In/Out bis 2,5 s), alle 0,25 s offline auf der GPU gerechnet und die
   Bildfläche gemessen: Breite **96 96 104 120 154 208 262 296 312 320 320 320 px** bei Sollwerten aus
@@ -616,7 +658,7 @@ UI (Compose) ──Aktion──▶ ViewModel ──ClipEdits/TimelineOps──�
   hinzufügen, Wiedergabe (Timecode läuft von 2 s bis zum Ende, 7 s) und Querformat. Dabei
   entstehen Bildschirmfotos.
 
-Stand Build 54 (Version 0.10.0): **40 von 40 Gerätetests bestanden** auf dem Emulator (Android 10, Pixel-6-Profil).
+Stand Build 65 (Version 0.11.0): **44 von 44 Gerätetests bestanden** auf dem Emulator (Android 10, Pixel-6-Profil).
 
 - `MediaEngineDeviceTest.probeReadsAllSupportedFormats`: Format, Typ, Dauer (±150 ms),
   Auflösung, Bildrate, Abtastrate, Kanäle und Codecs aller 7 Formate
@@ -679,8 +721,8 @@ Store-Veröffentlichung ist er durch einen geheimen Schlüssel zu ersetzen.
   1920 × 1088, kein H.265, kein 4K). Hardware-Encoder, H.265 und 4K sind eingebaut und werden
   gewählt, wenn das Gerät sie meldet, sind aber auf echter Hardware noch nicht gemessen. Container
   nur MP4; kein HDR/10 Bit, keine konstante Bitrate wählbar, keine Untertitel- oder Kapitelspur.
-  Der Ton läuft mit dem AAC-üblichen Vorlauf von gut 20 ms. Exporte laufen nacheinander, keine
-  Warteschlange. Farbräder ohne Offset-Rad, Kurven ohne Farbton-/Sättigungskurven,
+  Die ersten ~40 ms des Tons (Länge des gemessenen AAC-Vorlaufs) gehen für die genaue Synchronität
+  verloren. Exporte laufen nacheinander, keine Warteschlange. Farbräder ohne Offset-Rad, Kurven ohne Farbton-/Sättigungskurven,
   kein Histogramm/Waveform-Monitor. Farbverarbeitung im sRGB-Bereich (8 Bit je Zwischenschritt), noch
   nicht in einem großen Arbeitsfarbraum oder HDR.
 - Bilder mit Transparenz (PNG) werden vormultipliziert behandelt; die Farbkorrektur rechnet bei
