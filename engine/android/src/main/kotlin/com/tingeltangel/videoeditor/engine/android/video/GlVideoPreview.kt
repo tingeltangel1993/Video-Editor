@@ -10,6 +10,9 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.Surface
 import com.tingeltangel.videoeditor.core.model.Clip
+import com.tingeltangel.videoeditor.core.model.ClipLook
+import com.tingeltangel.videoeditor.core.model.LayerPlan
+import com.tingeltangel.videoeditor.core.model.TransitionLayout
 import com.tingeltangel.videoeditor.core.model.MediaAsset
 import com.tingeltangel.videoeditor.core.model.MediaType
 import com.tingeltangel.videoeditor.core.model.Project
@@ -33,6 +36,7 @@ import java.nio.ByteOrder
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
+import kotlin.math.max
 
 /**
  * GPU-Vorschau der Timeline (OpenGL ES 3 auf eigenem Render-Thread). Setzt alle sichtbaren
@@ -191,7 +195,7 @@ class GlVideoPreview(
             frameCounter++
             _stats.value = VideoPreviewStats(
                 gpu = true, renderer = renderer, width = outW, height = outH,
-                layers = p.timeline.videoLayersAt(positionUs).size, frameMs = ms, fps = if (playing) fps else 0f,
+                layers = TransitionLayout.layersAt(p.timeline, positionUs).size, frameMs = ms, fps = if (playing) fps else 0f,
                 framesRendered = frameCounter,
             )
             // Standbild: weiterdekodieren, bis das genaue Bild da ist
@@ -212,17 +216,34 @@ class GlVideoPreview(
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
         var settled = true
         val tick = ++renderTick
-        // Unterste Ebene zuerst, die oberste liegt vorne
-        for (clip in p.timeline.videoLayersAt(position).asReversed()) {
-            val asset = p.asset(clip.assetId) ?: continue
-            val entry = sourceFor(clip, asset) ?: continue
+        val budget = if (isPlaying) PLAY_BUDGET_MS else STILL_BUDGET_MS
+        val frameIndex = position / 33_333
+
+        /** Quelle eines Clips bereitstellen; null, wenn (noch) kein Bild da ist. */
+        fun prepared(clip: Clip, sourceUs: Long): FrameSource? {
+            val asset = p.asset(clip.assetId) ?: return null
+            val entry = sourceFor(clip, asset) ?: return null
             entry.lastUsed = tick
-            val sourceUs = clip.sourceInUs + (position - clip.startUs)
-            val budget = if (isPlaying) PLAY_BUDGET_MS else STILL_BUDGET_MS
-            val ready = entry.source.prepare(sourceUs, budget)
-            if (!isAt(entry.source, sourceUs)) settled = false
-            if (!ready) continue
-            comp.drawLayer(entry.source, clip.look, width, height, fbo, position / 33_333)
+            // Handles hinter dem Dateiende: letztes Bild halten
+            val us = if (asset.type == MediaType.VIDEO && asset.durationUs > 0) sourceUs.coerceIn(0L, max(0L, asset.durationUs - HOLD_BEFORE_END_US)) else sourceUs
+            val ready = entry.source.prepare(us, budget)
+            if (!isAt(entry.source, us)) settled = false
+            return entry.source.takeIf { ready }
+        }
+
+        // Unterste Ebene zuerst, die oberste liegt vorne; Übergänge mischen zwei Seiten
+        for (plan in TransitionLayout.layersAt(p.timeline, position)) {
+            when (plan) {
+                is LayerPlan.Single -> {
+                    val source = prepared(plan.clip, plan.sourceUs) ?: continue
+                    comp.drawLayer(source, plan.clip.look, width, height, fbo, frameIndex)
+                }
+                is LayerPlan.Blend -> {
+                    val from = VideoCompositor.BlendSide(plan.from?.let { prepared(it, plan.fromSourceUs) }, plan.from?.look ?: ClipLook(), plan.fromBlack)
+                    val to = VideoCompositor.BlendSide(plan.to?.let { prepared(it, plan.toSourceUs) }, plan.to?.look ?: ClipLook(), plan.toBlack)
+                    comp.drawTransition(from, to, plan.resolved, plan.progress, width, height, fbo, frameIndex)
+                }
+            }
         }
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo)
         if (tick % 60 == 0L) releaseUnusedSources(force = false)
@@ -329,5 +350,6 @@ class GlVideoPreview(
         private const val TAG = "VideoPreview"
         private const val PLAY_BUDGET_MS = 30L
         private const val STILL_BUDGET_MS = 400L
+        private const val HOLD_BEFORE_END_US = 20_000L
     }
 }

@@ -71,6 +71,9 @@ import com.tingeltangel.videoeditor.core.model.CurveChannel
 import com.tingeltangel.videoeditor.core.model.CurvePoint
 import com.tingeltangel.videoeditor.core.model.LookSection
 import com.tingeltangel.videoeditor.core.model.TransformParam
+import com.tingeltangel.videoeditor.core.model.TransitionEdge
+import com.tingeltangel.videoeditor.core.model.TransitionRef
+import com.tingeltangel.videoeditor.core.model.TransitionType
 import com.tingeltangel.videoeditor.core.model.VideoEffectType
 import com.tingeltangel.videoeditor.core.model.Wheel
 import com.tingeltangel.videoeditor.core.model.WheelValue
@@ -182,6 +185,12 @@ class EditorActions(
     val onResetLook: (LookSection) -> Unit = {},
     val onCopyLook: () -> Unit = {},
     val onPasteLook: () -> Unit = {},
+    val onSelectTransition: (TransitionRef?) -> Unit = {},
+    val onApplyTransition: (TransitionType, TransitionEdge) -> Unit = { _, _ -> },
+    val onSetTransitionDuration: (TransitionRef, Long) -> Unit = { _, _ -> },
+    val onSetTransitionParam: (TransitionRef, String, Float) -> Unit = { _, _, _ -> },
+    val onRemoveTransition: (TransitionRef) -> Unit = {},
+    val onApplyTransitionToAll: (TransitionRef) -> Unit = {},
 )
 
 @Composable
@@ -305,6 +314,12 @@ fun EditorScreen(
             onResetLook = viewModel::resetLook,
             onCopyLook = viewModel::copyLook,
             onPasteLook = viewModel::pasteLook,
+            onSelectTransition = viewModel::selectTransition,
+            onApplyTransition = viewModel::applyTransition,
+            onSetTransitionDuration = viewModel::setTransitionDuration,
+            onSetTransitionParam = viewModel::setTransitionParam,
+            onRemoveTransition = viewModel::removeTransition,
+            onApplyTransitionToAll = viewModel::applyTransitionToAllCuts,
         )
     }
 

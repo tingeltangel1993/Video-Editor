@@ -116,7 +116,11 @@ import com.tingeltangel.videoeditor.core.model.Timecode
 import com.tingeltangel.videoeditor.core.model.Timeline
 import com.tingeltangel.videoeditor.core.model.TimelineOps
 import com.tingeltangel.videoeditor.core.model.Track
+import com.tingeltangel.videoeditor.core.model.ResolvedTransition
 import com.tingeltangel.videoeditor.core.model.TrackType
+import com.tingeltangel.videoeditor.core.model.TransitionKind
+import com.tingeltangel.videoeditor.core.model.TransitionLayout
+import com.tingeltangel.videoeditor.core.model.TransitionRef
 import com.tingeltangel.videoeditor.engine.api.PlaybackState
 import com.tingeltangel.videoeditor.core.model.AudioEdits
 import com.tingeltangel.videoeditor.core.model.AudioMath
@@ -729,6 +733,21 @@ internal fun TrackArea(
         return track to clip
     }
 
+    /** Übergangsmarke (mittleres Band der Videospur) an einer Position. */
+    fun hitTransition(position: Offset): TransitionRef? {
+        val index = currentLayout.indexAt(position.y + viewport.scrollY)
+        val track = trackAt(position)?.takeIf { it.type == TrackType.VIDEO } ?: return null
+        val top = currentLayout.tops[index] - viewport.scrollY
+        val height = currentLayout.heights[index]
+        val band = transitionBand(top, height, density.density)
+        if (position.y < band.first - 6f || position.y > band.second + 6f) return null
+        val minWidth = with(density) { TRANSITION_MIN_WIDTH.toPx() }
+        return TransitionLayout.resolve(track).firstOrNull { r ->
+            val (left, right) = transitionSpan(r, viewport, minWidth)
+            position.x in left..right
+        }?.ref
+    }
+
     /** Trim-Griffe gibt es an ausgewählten Clips auf nicht gesperrten Spuren. */
     fun hitHandle(position: Offset): HandleHit? {
         val track = trackAt(position) ?: return null
@@ -953,7 +972,13 @@ internal fun TrackArea(
                                     if (swipe != null) swipe() else trackAt(down.position)?.let { currentActions.onFocusTrack(it.id) }
                                 } else {
                                     lastTap = down.uptimeMillis to down.position
-                                    currentActions.onTapClip(hitClip(down.position)?.second?.id)
+                                    val transitionHit = hitTransition(down.position)
+                                    if (transitionHit != null) {
+                                        Log.d(LOG_TAG, "Übergang angetippt: $transitionHit")
+                                        currentActions.onSelectTransition(transitionHit)
+                                    } else {
+                                        currentActions.onTapClip(hitClip(down.position)?.second?.id)
+                                    }
                                 }
                             }
                             decision == Decision.Cancel -> Unit
@@ -1046,6 +1071,11 @@ internal fun TrackArea(
                     )
                     if (clip.id in state.selectedClipIds && !track.isLocked && currentDrag == null) {
                         drawTrimHandles(clip, top, height, viewport, activeEdge = currentTrim?.takeIf { it.anchorId == clip.id }?.edge)
+                    }
+                }
+                if (track.type == TrackType.VIDEO) {
+                    TransitionLayout.resolve(track).forEach { r ->
+                        drawTransitionMarker(r, top, height, viewport, selected = r.ref == state.selectedTransition, textMeasurer = textMeasurer, style = hintStyle)
                     }
                 }
             }
@@ -1388,6 +1418,83 @@ private fun DrawScope.drawAudioEnvelope(clip: Clip, rect: Rect, viewport: Timeli
             drawRoundRect(Color.White, Offset(cx - r, y - r), Size(r * 2, r * 2), CornerRadius(2.dp.toPx()))
             drawRoundRect(Color.Black.copy(alpha = 0.7f), Offset(cx - r, y - r), Size(r * 2, r * 2), CornerRadius(2.dp.toPx()), style = Stroke(1f))
         }
+    }
+}
+
+private val TRANSITION_MIN_WIDTH = 22.dp
+
+/** Senkrechtes Band (oben, unten) der Übergangsmarke in einer Spur. */
+private fun transitionBand(top: Float, height: Float, density: Float): Pair<Float, Float> {
+    val band = min(24f * density, height * 0.5f)
+    val center = top + height / 2f
+    return center - band / 2f to center + band / 2f
+}
+
+/** Waagerechte Ausdehnung der Marke, mindestens [minWidth] (gut antippbar). */
+private fun transitionSpan(r: ResolvedTransition, viewport: TimelineViewport, minWidth: Float): Pair<Float, Float> {
+    var left = viewport.xOf(r.startUs)
+    var right = viewport.xOf(r.endUs)
+    if (right - left < minWidth) {
+        val grow = (minWidth - (right - left)) / 2f
+        when (r.kind) {
+            TransitionKind.CUT -> { left -= grow; right += grow }
+            TransitionKind.IN -> right = left + minWidth
+            TransitionKind.OUT -> left = right - minWidth
+        }
+    }
+    return left to right
+}
+
+/**
+ * Übergangsmarke: Schnittübergang als Fliege (zwei Dreiecke) mittig auf dem Schnitt, Randübergang als
+ * Rampe am Clipanfang/-ende; Name und Dauer, wenn Platz ist.
+ */
+private fun DrawScope.drawTransitionMarker(
+    r: ResolvedTransition,
+    top: Float,
+    height: Float,
+    viewport: TimelineViewport,
+    selected: Boolean,
+    textMeasurer: TextMeasurer,
+    style: TextStyle,
+) {
+    val (left, right) = transitionSpan(r, viewport, TRANSITION_MIN_WIDTH.toPx())
+    if (right < 0f || left > size.width) return
+    val (bandTop, bandBottom) = transitionBand(top, height, density)
+    val rect = Rect(left, bandTop, right, bandBottom)
+    val radius = CornerRadius(4.dp.toPx())
+    drawRoundRect(Color.Black.copy(alpha = 0.62f), rect.topLeft, rect.size, radius)
+    val accent = if (selected) SnapColor else Color.White
+    // Verlauf: von „vorher“ nach „nachher“
+    drawRoundRect(
+        Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.05f), accent.copy(alpha = 0.35f)), startX = rect.left, endX = rect.right),
+        rect.topLeft, rect.size, radius,
+    )
+    drawRoundRect(accent.copy(alpha = if (selected) 1f else 0.75f), rect.topLeft, rect.size, radius, style = Stroke(if (selected) 2.dp.toPx() else 1.dp.toPx()))
+    val glyph = Path()
+    val gh = rect.height * 0.5f
+    val cy = rect.center.y
+    val gw = min(rect.width * 0.4f, gh)
+    val cx = when (r.kind) {
+        TransitionKind.CUT -> rect.center.x
+        TransitionKind.IN -> rect.left + gw / 2 + 4.dp.toPx()
+        TransitionKind.OUT -> rect.right - gw / 2 - 4.dp.toPx()
+    }
+    // Zwei gegeneinander gerichtete Dreiecke (Symbol für Überblendung)
+    glyph.moveTo(cx - gw / 2, cy - gh / 2)
+    glyph.lineTo(cx + gw / 2, cy + gh / 2)
+    glyph.lineTo(cx + gw / 2, cy - gh / 2)
+    glyph.lineTo(cx - gw / 2, cy + gh / 2)
+    glyph.close()
+    drawPath(glyph, accent)
+    if (rect.width > 72.dp.toPx()) {
+        val label = "${r.transition.type.label} ${String.format(java.util.Locale.GERMANY, "%.1f s", r.durationUs / 1e6)}"
+        val text = textMeasurer.measure(label, style.copy(color = Color.White), maxLines = 1)
+        val x = when (r.kind) {
+            TransitionKind.OUT -> rect.left + 4.dp.toPx()
+            else -> cx + gw / 2 + 4.dp.toPx()
+        }
+        if (x + text.size.width < rect.right - 2.dp.toPx()) drawText(text, topLeft = Offset(x, cy - text.size.height / 2f))
     }
 }
 

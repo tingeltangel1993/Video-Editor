@@ -12,6 +12,10 @@ import com.tingeltangel.videoeditor.core.model.Curve
 import com.tingeltangel.videoeditor.core.model.CurvePoint
 import com.tingeltangel.videoeditor.core.model.LutSelection
 import com.tingeltangel.videoeditor.core.model.RgbCurves
+import com.tingeltangel.videoeditor.core.model.TransitionEdge
+import com.tingeltangel.videoeditor.core.model.TransitionEdits
+import com.tingeltangel.videoeditor.core.model.TransitionRef
+import com.tingeltangel.videoeditor.core.model.TransitionType
 import com.tingeltangel.videoeditor.core.model.VideoEffect
 import com.tingeltangel.videoeditor.core.model.VideoEffectType
 import com.tingeltangel.videoeditor.core.model.WheelValue
@@ -252,6 +256,21 @@ class ScreenshotTest {
     @Test
     fun editor_fx_transform() = snap(PORTRAIT, "editor_fx_transform") {
         EditorContent(SampleData.lookState(ToolCategory.EFFECTS, fxTab = FxTab.TRANSFORM), SampleData.playback, noopActions, SnackbarHostState(), MediaSamples.timelineMedia(SampleData.multitrack))
+    }
+
+    @Test
+    fun editor_transitions() = snap(PORTRAIT, "editor_transitions") {
+        EditorContent(SampleData.transitionState(selected = true), SampleData.playback, noopActions, SnackbarHostState(), MediaSamples.timelineMedia(SampleData.multitrack))
+    }
+
+    @Test
+    fun editor_transitions_library() = snap(PORTRAIT, "editor_transitions_library") {
+        EditorContent(SampleData.transitionState(selected = false), SampleData.playback, noopActions, SnackbarHostState(), MediaSamples.timelineMedia(SampleData.multitrack))
+    }
+
+    @Test
+    fun editor_transitions_landscape() = snap(LANDSCAPE, "editor_transitions_landscape") {
+        EditorContent(SampleData.transitionState(selected = true), SampleData.playback, noopActions, SnackbarHostState(), MediaSamples.timelineMedia(SampleData.multitrack))
     }
 
     @Test
@@ -526,6 +545,28 @@ private object SampleData {
         ),
         MutableStateFlow(AudioStatus(sampleRate = 48_000, outputLatencyMs = 22, running = true)),
     )
+
+    /** Übergänge: Schnitte auf V1 mit Cross Dissolve und Wipe, Einblendung auf V2, Fade In am Anfang. */
+    fun transitionState(selected: Boolean): EditorUiState {
+        val base = editorState(category = ToolCategory.EFFECTS)
+        var timeline = base.project!!.timeline
+        val v1 = timeline.track("V1")!!.clips.sortedBy { it.startUs }
+        // Lücken schließen, damit es echte Schnitte gibt
+        var pos = 0L
+        timeline = TimelineOps.updateTrack(timeline, "V1") { t -> t.copy(clips = v1.map { c -> c.copy(startUs = pos).also { pos += c.durationUs } }) }
+        val clips = timeline.track("V1")!!.clips.sortedBy { it.startUs }
+        timeline = TransitionEdits.set(timeline, clips[0].id, TransitionEdge.IN, TransitionType.FADE_IN, 600_000)!!.timeline
+        if (clips.size > 1) timeline = TransitionEdits.set(timeline, clips[0].id, TransitionEdge.OUT, TransitionType.CROSS_DISSOLVE, 1_000_000)!!.timeline
+        if (clips.size > 2) timeline = TransitionEdits.set(timeline, clips[1].id, TransitionEdge.OUT, TransitionType.WIPE, 800_000)!!.timeline
+        timeline.track("V2")!!.clips.firstOrNull()?.let { c -> timeline = TransitionEdits.set(timeline, c.id, TransitionEdge.IN, TransitionType.DIP_TO_WHITE, 700_000)!!.timeline }
+        val ref = TransitionRef(clips.getOrElse(1) { clips[0] }.id, TransitionEdge.IN)
+        return base.copy(
+            project = base.project.copy(timeline = timeline),
+            selectedClipIds = setOf(clips[0].id),
+            fxTab = FxTab.TRANSITIONS,
+            selectedTransition = if (selected) ref else null,
+        )
+    }
 
     /** Farbe/Effekte: erster Clip auf V1 mit vollständigem Look ausgewählt. */
     fun lookState(category: ToolCategory, colorTab: ColorTab = ColorTab.ADJUST, fxTab: FxTab = FxTab.EFFECTS): EditorUiState {

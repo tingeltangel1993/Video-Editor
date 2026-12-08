@@ -13,6 +13,12 @@ import com.tingeltangel.videoeditor.core.model.LookEdits
 import com.tingeltangel.videoeditor.core.model.LookSection
 import com.tingeltangel.videoeditor.core.model.LutSelection
 import com.tingeltangel.videoeditor.core.model.TransformParam
+import com.tingeltangel.videoeditor.core.model.TransitionEdge
+import com.tingeltangel.videoeditor.core.model.TransitionEdits
+import com.tingeltangel.videoeditor.core.model.TransitionKind
+import com.tingeltangel.videoeditor.core.model.TransitionLayout
+import com.tingeltangel.videoeditor.core.model.TransitionRef
+import com.tingeltangel.videoeditor.core.model.TransitionType
 import com.tingeltangel.videoeditor.core.model.VideoEffectType
 import com.tingeltangel.videoeditor.core.model.Wheel
 import com.tingeltangel.videoeditor.core.model.WheelValue
@@ -91,6 +97,8 @@ data class EditorUiState(
     /** Eingebaute und importierte LUTs. */
     val lutLibrary: List<LutInfo> = emptyList(),
     val hasLookClipboard: Boolean = false,
+    /** Ausgewählter Übergang (Bearbeitung in Effekte → Übergänge). */
+    val selectedTransition: TransitionRef? = null,
 ) {
     /** Ausgewählte Video-/Bildclips (Ziel der Farb- und Effektbearbeitung). */
     val selectedVisualClips: List<Clip>
@@ -131,7 +139,7 @@ data class EditorUiState(
 enum class ColorTab(val label: String) { ADJUST("Korrektur"), WHEELS("Farbräder"), CURVES("Kurven"), LUT("LUT") }
 
 /** Reiter der Videoeffekte. */
-enum class FxTab(val label: String) { EFFECTS("Effekte"), TRANSFORM("Transform") }
+enum class FxTab(val label: String) { EFFECTS("Effekte"), TRANSITIONS("Übergänge"), TRANSFORM("Transform") }
 
 /** Reiter des Audio-Bereichs. */
 enum class AudioTab(val label: String) { CLIP("Clip"), MIXER("Mixer"), EFFECTS("Effekte") }
@@ -247,6 +255,7 @@ class EditorViewModel(
         val timeline = state.project?.timeline ?: return
         if (clipId == null || timeline.findClip(clipId) == null) {
             if (!state.multiSelect) clearSelection()
+            _uiState.update { it.copy(selectedTransition = null) }
             return
         }
         val group = group(timeline, clipId)
@@ -255,7 +264,7 @@ class EditorViewModel(
             clipId in state.selectedClipIds -> state.selectedClipIds - group
             else -> state.selectedClipIds + group
         }
-        _uiState.update { it.copy(selectedClipIds = selection) }
+        _uiState.update { it.copy(selectedClipIds = selection, selectedTransition = null) }
     }
 
     /**
@@ -298,6 +307,77 @@ class EditorViewModel(
     fun showColorTab(tab: ColorTab) = _uiState.update { it.copy(colorTab = tab) }
 
     fun showFxTab(tab: FxTab) = _uiState.update { it.copy(fxTab = tab) }
+
+    // region Übergänge
+
+    /** Übergang auswählen (z. B. durch Antippen in der Timeline) und die Bearbeitung öffnen. */
+    fun selectTransition(ref: TransitionRef?) {
+        val timeline = _uiState.value.project?.timeline ?: return
+        if (ref != null && TransitionEdits.get(timeline, ref) == null) return
+        _uiState.update { state ->
+            if (ref == null) {
+                state.copy(selectedTransition = null)
+            } else {
+                state.copy(
+                    selectedTransition = ref,
+                    activeCategory = ToolCategory.EFFECTS,
+                    fxTab = FxTab.TRANSITIONS,
+                    selectedClipIds = if (state.selectedClipIds.isEmpty()) group(timeline, ref.clipId) else state.selectedClipIds,
+                )
+            }
+        }
+    }
+
+    /** Übergang am Anfang oder Ende des ausgewählten Clips setzen bzw. die Art ändern. */
+    fun applyTransition(type: TransitionType, edge: TransitionEdge) {
+        val project = _uiState.value.project ?: return
+        val selected = _uiState.value.selectedTransition
+        val result = if (selected != null && TransitionEdits.get(project.timeline, selected) != null) {
+            TransitionEdits.set(project.timeline, selected.clipId, selected.edge, type)
+        } else {
+            val clip = _uiState.value.selectedVisualClips.firstOrNull() ?: return message("Wähle einen Video- oder Bildclip aus")
+            TransitionEdits.set(project.timeline, clip.id, edge, type)
+        }
+        if (result == null) {
+            message(if (type.edge != null) "„${type.label}“ gibt es nur am Clip${if (type.edge == TransitionEdge.IN) "anfang" else "ende"}" else "Hier ist kein Übergang möglich")
+            return
+        }
+        applyTimeline(result.timeline)
+        _uiState.update { it.copy(selectedTransition = result.ref) }
+    }
+
+    /** Dauer auf ganze Bilder gerundet (mindestens ein Bild). */
+    fun setTransitionDuration(ref: TransitionRef, durationUs: Long) {
+        val project = _uiState.value.project ?: return
+        val fps = project.settings.frameRate
+        val snapped = Timecode.snapToFrame(durationUs, fps).coerceAtLeast(fps.frameDurationUs)
+        TransitionEdits.setDuration(project.timeline, ref, snapped)?.let { applyTimeline(it, coalesce = "tdur:$ref") }
+    }
+
+    fun setTransitionParam(ref: TransitionRef, key: String, value: Float) {
+        val project = _uiState.value.project ?: return
+        TransitionEdits.setParam(project.timeline, ref, key, value)?.let { applyTimeline(it, coalesce = "tpar:$ref:$key") }
+    }
+
+    fun removeTransition(ref: TransitionRef) {
+        val project = _uiState.value.project ?: return
+        TransitionEdits.remove(project.timeline, ref)?.let { applyTimeline(it) }
+        _uiState.update { it.copy(selectedTransition = null) }
+    }
+
+    /** Diesen Übergang an alle Schnitte seiner Spur setzen. */
+    fun applyTransitionToAllCuts(ref: TransitionRef) {
+        val project = _uiState.value.project ?: return
+        val transition = TransitionEdits.get(project.timeline, ref) ?: return
+        val track = project.timeline.trackOf(ref.clipId) ?: return
+        val result = TransitionEdits.applyToAllCuts(project.timeline, track.id, transition)
+        if (result == null) return message("Keine weiteren Schnitte auf ${track.name}")
+        val count = TransitionLayout.resolve(result.track(track.id)!!).count { it.kind == TransitionKind.CUT }
+        applyTimeline(result)
+        message("„${transition.type.label}“ an $count Schnitten auf ${track.name}")
+    }
+
+    // endregion
 
     // region Bild: Farbkorrektur, Effekte, Transformation
 
@@ -910,6 +990,7 @@ class EditorViewModel(
                 // Wird die vergrößerte Spur gelöscht (z. B. durch Rückgängig), zurück zur Übersicht.
                 focusedTrackId = state.focusedTrackId?.takeIf { updated.timeline.track(it) != null },
             ).let { next -> if (next.openEffectId != null && next.openEffect == null) next.copy(openEffectId = null) else next }
+                .let { next -> if (next.selectedTransition != null && TransitionEdits.get(updated.timeline, next.selectedTransition) == null) next.copy(selectedTransition = null) else next }
         }
         syncEngine(updated)
         viewModelScope.launch { repository.saveProject(updated) }

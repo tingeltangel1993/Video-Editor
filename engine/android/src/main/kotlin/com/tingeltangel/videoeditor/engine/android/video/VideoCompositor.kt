@@ -4,6 +4,8 @@ import android.opengl.GLES11Ext
 import android.opengl.GLES30
 import com.tingeltangel.videoeditor.core.model.ClipLook
 import com.tingeltangel.videoeditor.core.model.ColorParam
+import com.tingeltangel.videoeditor.core.model.ResolvedTransition
+import com.tingeltangel.videoeditor.core.model.TransitionType
 import com.tingeltangel.videoeditor.core.model.VideoEffect
 import com.tingeltangel.videoeditor.core.model.VideoEffectType
 import com.tingeltangel.videoeditor.engine.api.video.ColorPipeline
@@ -53,6 +55,7 @@ class VideoCompositor(luts: LutLibrary?) {
     private val sepia = GlProgram(GlShaders.VERTEX, GlShaders.SEPIA)
     private val grain = GlProgram(GlShaders.VERTEX, GlShaders.GRAIN)
     private val composite = GlProgram(GlShaders.VERTEX, GlShaders.COMPOSITE)
+    private val transition = GlProgram(GlShaders.VERTEX, GlShaders.TRANSITION)
 
     /** Anzahl der GPU-Pässe des letzten Bilds (Statistik/Tests). */
     var passes = 0
@@ -163,6 +166,88 @@ class VideoCompositor(luts: LutLibrary?) {
         pool.recycle(current)
     }
 
+    /** Eine Seite eines Übergangs: Quelle mit Look, durchsichtig (null) oder schwarz. */
+    class BlendSide(val source: FrameSource?, val look: ClipLook, val black: Boolean)
+
+    /**
+     * Übergang auf einer Spur: beide Seiten werden vollständig (mit Farbe, Effekten, Transformation)
+     * in je eine durchsichtige Fläche in Ausgabegröße gezeichnet und dann vom Übergangs-Shader
+     * gemischt und über die Ebenen darunter gelegt.
+     */
+    fun drawTransition(
+        from: BlendSide,
+        to: BlendSide,
+        resolved: ResolvedTransition,
+        progress: Float,
+        outW: Int,
+        outH: Int,
+        targetFbo: Int,
+        frameIndex: Long,
+    ) {
+        fun layer(side: BlendSide): Framebuffer? {
+            val source = side.source ?: return null
+            val fb = pool.obtain(outW, outH)
+            fb.bind()
+            GLES30.glClearColor(0f, 0f, 0f, 0f)
+            GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
+            drawLayer(source, side.look, outW, outH, fb.fbo, frameIndex)
+            return fb
+        }
+        val a = layer(from)
+        val b = layer(to)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, targetFbo)
+        GLES30.glViewport(0, 0, outW, outH)
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        val t = resolved.transition
+        val type = t.type
+        val angle = t.value("angle") * PI.toFloat() / 180f
+        transition.use()
+        transition.texture("uA", GLES30.GL_TEXTURE_2D, a?.texture ?: blankTexture(), 0)
+        transition.texture("uB", GLES30.GL_TEXTURE_2D, b?.texture ?: blankTexture(), 1)
+        transition.vec2("uTexel", 1f / outW, 1f / outH)
+        transition.float("uP", progress)
+        transition.int(
+            "uType",
+            when (type) {
+                TransitionType.CROSS_DISSOLVE, TransitionType.FADE_IN, TransitionType.FADE_OUT -> 0
+                TransitionType.DIP_TO_BLACK, TransitionType.DIP_TO_WHITE -> 1
+                TransitionType.WIPE -> 2
+                TransitionType.SLIDE -> 3
+                TransitionType.ZOOM -> 4
+                TransitionType.BLUR -> 5
+            },
+        )
+        transition.vec2("uDir", cos(angle), sin(angle))
+        transition.float("uSoft", t.value("softness") / 100f * 0.25f)
+        transition.float("uPush", t.value("push"))
+        transition.float("uZoom", t.value("strength") / 100f)
+        transition.float("uBlur", t.value("radius") * outH / EffectScale.REFERENCE_HEIGHT)
+        transition.int("uABlack", if (from.black) 1 else 0)
+        transition.int("uBBlack", if (to.black) 1 else 0)
+        transition.int("uAEmpty", if (a == null) 1 else 0)
+        transition.int("uBEmpty", if (b == null) 1 else 0)
+        val white = if (type == TransitionType.DIP_TO_WHITE) 1f else 0f
+        transition.vec3("uDip", white, white, white)
+        draw(fullQuad)
+        GLES30.glDisable(GLES30.GL_BLEND)
+        a?.let { pool.recycle(it) }
+        b?.let { pool.recycle(it) }
+    }
+
+    private var blank = 0
+
+    /** 1×1 durchsichtig – Platzhalter für eine fehlende Seite. */
+    private fun blankTexture(): Int {
+        if (blank == 0) {
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + 14)
+            blank = Gl.createTexture()
+            val buffer = java.nio.ByteBuffer.allocateDirect(4).order(java.nio.ByteOrder.nativeOrder())
+            GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, 1, 1, 0, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, buffer)
+        }
+        return blank
+    }
+
     /** Eckpunkte (unten links, unten rechts, oben links, oben rechts) mit Drehung im Uhrzeigersinn. */
     private fun fillLayerQuad(w: Float, h: Float, rotationDeg: Float, cx: Float, cy: Float, outW: Int, outH: Int) {
         val a = -rotationDeg * PI.toFloat() / 180f
@@ -247,11 +332,12 @@ class VideoCompositor(luts: LutLibrary?) {
     fun trim() = pool.trim()
 
     fun release() {
-        listOf(inputOes, inputBitmap, blur, motion, bright, glowCombine, sharpen, chroma, rgbSplit, blackWhite, sepia, grain, composite).forEach { it.release() }
+        listOf(inputOes, inputBitmap, blur, motion, bright, glowCombine, sharpen, chroma, rgbSplit, blackWhite, sepia, grain, composite, transition).forEach { it.release() }
         gradePrograms.values.forEach { it.release() }
         gradePrograms.clear()
         textures.release()
         pool.release()
+        if (blank != 0) Gl.deleteTexture(blank)
     }
 
     companion object {

@@ -211,7 +211,7 @@ private fun LookHeader(
     onSelect: (Int) -> Unit,
     state: EditorUiState,
     actions: EditorActions,
-    resetSection: LookSection,
+    resetSection: LookSection?,
 ) {
     TabChips(
         tabs, selected, prefix, onSelect,
@@ -243,7 +243,7 @@ private fun LookHeader(
         GpuBadge()
         PanelIcon(Icons.Rounded.ContentCopy, "Look kopieren", enabled = clips.isNotEmpty(), size = 30.dp, onClick = actions.onCopyLook)
         PanelIcon(Icons.Rounded.ContentPaste, "Look einfügen", enabled = state.hasLookClipboard && clips.isNotEmpty(), size = 30.dp, onClick = actions.onPasteLook)
-        PanelIcon(Icons.Rounded.RestartAlt, "Zurücksetzen", enabled = clips.isNotEmpty(), size = 30.dp) { actions.onResetLook(resetSection) }
+        if (resetSection != null) PanelIcon(Icons.Rounded.RestartAlt, "Zurücksetzen", enabled = clips.isNotEmpty(), size = 30.dp) { actions.onResetLook(resetSection) }
     }
 }
 
@@ -596,15 +596,24 @@ fun VideoFxPanel(project: Project, state: EditorUiState, actions: EditorActions,
     Column(modifier.background(VeColors.Surface).testTag("fx_panel")) {
         LookHeader(
             FxTab.entries.map { it.label }, tab.ordinal, "Video", { actions.onShowFxTab(FxTab.entries[it]) }, state, actions,
-            if (tab == FxTab.EFFECTS) LookSection.EFFECTS else LookSection.TRANSFORM,
+            when (tab) {
+                FxTab.EFFECTS -> LookSection.EFFECTS
+                FxTab.TRANSITIONS -> null
+                FxTab.TRANSFORM -> LookSection.TRANSFORM
+            },
         )
+        val content = Modifier.fillMaxWidth().weight(1f)
+        if (tab == FxTab.TRANSITIONS) {
+            TransitionsTab(project, state, actions, content)
+            return@Column
+        }
         val clip = clips.firstOrNull()
         if (clip == null) {
             NoVisualClip(Modifier.fillMaxWidth().weight(1f))
             return@Column
         }
-        val content = Modifier.fillMaxWidth().weight(1f)
         when (tab) {
+            FxTab.TRANSITIONS -> Unit
             FxTab.EFFECTS -> EffectList(clip.look.effects, actions, content)
             FxTab.TRANSFORM -> Column(content.verticalScroll(rememberScrollState()).padding(horizontal = 10.dp)) {
                 TransformParam.entries.forEach { param ->

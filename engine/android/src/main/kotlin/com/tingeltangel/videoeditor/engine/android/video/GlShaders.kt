@@ -206,7 +206,91 @@ void main() {
 }
 """
 
-    fun grade(fragment: String) = fragment
+    /**
+     * Übergang zwischen zwei vollflächigen, vormultiplizierten Ebenen (uA = vorher, uB = nachher).
+     * Fehlt eine Seite, ist sie durchsichtig (Ebenen darunter) oder bei Fades schwarz.
+     */
+    const val TRANSITION = HEADER + """
+uniform sampler2D uA;
+uniform sampler2D uB;
+uniform float uP;
+uniform int uType;
+uniform vec2 uDir;
+uniform float uSoft;
+uniform float uPush;
+uniform float uZoom;
+uniform float uBlur;
+uniform int uABlack;
+uniform int uBBlack;
+uniform int uAEmpty;
+uniform int uBEmpty;
+uniform vec3 uDip;
+
+bool outside(vec2 uv) { return any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))); }
+vec4 sideA(vec2 uv) {
+    if (uABlack == 1) return vec4(0.0, 0.0, 0.0, 1.0);
+    if (uAEmpty == 1 || outside(uv)) return vec4(0.0);
+    return texture(uA, uv);
+}
+vec4 sideB(vec2 uv) {
+    if (uBBlack == 1) return vec4(0.0, 0.0, 0.0, 1.0);
+    if (uBEmpty == 1 || outside(uv)) return vec4(0.0);
+    return texture(uB, uv);
+}
+// Weichzeichnen in einem Pass: Scheibe aus 3 Ringen à 8 Punkten
+vec4 discA(vec2 uv, float r) {
+    vec4 sum = sideA(uv);
+    for (int ring = 1; ring <= 3; ring++) {
+        float rr = r * float(ring) / 3.0;
+        for (int k = 0; k < 8; k++) {
+            float a = (float(k) + float(ring) * 0.37) * 0.785398;
+            sum += sideA(uv + vec2(cos(a), sin(a)) * rr * uTexel);
+        }
+    }
+    return sum / 25.0;
+}
+vec4 discB(vec2 uv, float r) {
+    vec4 sum = sideB(uv);
+    for (int ring = 1; ring <= 3; ring++) {
+        float rr = r * float(ring) / 3.0;
+        for (int k = 0; k < 8; k++) {
+            float a = (float(k) + float(ring) * 0.37) * 0.785398;
+            sum += sideB(uv + vec2(cos(a), sin(a)) * rr * uTexel);
+        }
+    }
+    return sum / 25.0;
+}
+void main() {
+    vec2 uv = vUv;
+    float p = uP;
+    vec4 c;
+    if (uType == 0) {                       // Cross Dissolve, Fade In/Out
+        c = mix(sideA(uv), sideB(uv), p);
+    } else if (uType == 1) {                // Dip to Black/White
+        vec4 dip = vec4(uDip, 1.0);
+        c = p < 0.5 ? mix(sideA(uv), dip, p * 2.0) : mix(dip, sideB(uv), p * 2.0 - 1.0);
+    } else if (uType == 2) {                // Wipe
+        float extent = 0.5 * (abs(uDir.x) + abs(uDir.y));
+        float s = dot(uv - 0.5, uDir) / extent * 0.5 + 0.5;
+        float w = p * (1.0 + 2.0 * uSoft) - uSoft;
+        float m = 1.0 - smoothstep(w - uSoft, w + uSoft + 0.0001, s);
+        c = mix(sideA(uv), sideB(uv), m);
+    } else if (uType == 3) {                // Slide (B gleitet herein, optional schiebt es A hinaus)
+        vec4 b = sideB(uv + uDir * (1.0 - p));
+        vec4 a = uPush > 0.5 ? sideA(uv - uDir * p) : sideA(uv);
+        c = b + a * (1.0 - b.a);
+    } else if (uType == 4) {                // Zoom: A wächst, B kommt aus der Tiefe
+        vec4 a = sideA((uv - 0.5) / (1.0 + uZoom * p) + 0.5);
+        float kb = 1.0 / (1.0 + uZoom * (1.0 - p));
+        vec4 b = sideB((uv - 0.5) / kb + 0.5);
+        c = mix(a, b, smoothstep(0.3, 0.7, p));
+    } else {                                // Blur: unscharf aus, unscharf ein
+        float r = uBlur * (1.0 - abs(2.0 * p - 1.0));
+        c = mix(discA(uv, r), discB(uv, r), smoothstep(0.35, 0.65, p));
+    }
+    fragColor = c;
+}
+"""
 
     /** Fragment-Shader der Farbkorrektur kommt aus der (getesteten) Farb-Pipeline. */
     fun gradeFor(stages: List<com.tingeltangel.videoeditor.engine.api.video.ColorStage>) = ColorPipeline.fragmentShader(stages)

@@ -143,6 +143,9 @@ data class Clip(
     val volumeKeyframes: List<VolumeKeyframe> = emptyList(),
     /** Bild: Farbkorrektur, Kurven, LUT, Effekte und Transformation. Wirkt nur auf Video und Bilder. */
     val look: ClipLook = ClipLook(),
+    /** Übergang am Anfang (bei einem direkt anschließenden Vorgänger: Schnittübergang) und am Ende. */
+    val transitionIn: Transition? = null,
+    val transitionOut: Transition? = null,
 ) {
     val endUs: Long get() = startUs + durationUs
 
