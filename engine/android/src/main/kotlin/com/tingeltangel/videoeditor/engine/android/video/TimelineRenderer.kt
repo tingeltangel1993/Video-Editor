@@ -27,6 +27,13 @@ class TimelineRenderer(private val context: Context, luts: LutLibrary?) {
 
     private class SourceEntry(val source: FrameSource, var lastUsed: Long)
 
+    /**
+     * false, wenn im letzten Bild eine Ebene fehlte, weil ihre Quelle noch kein einziges Bild hatte.
+     * Die Vorschau zeigt so ein Bild nicht an (sonst blitzt kurz Schwarz auf), solange sie nachdekodiert.
+     */
+    var lastFrameComplete = true
+        private set
+
     /** Anzahl GPU-Pässe des letzten Bilds. */
     val passes: Int get() = compositor.passes
 
@@ -42,6 +49,7 @@ class TimelineRenderer(private val context: Context, luts: LutLibrary?) {
         GLES30.glClearColor(0f, 0f, 0f, 1f)
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
         var settled = true
+        lastFrameComplete = true
         val now = ++tick
         // Filmkorn wechselt mit der Zeit, nicht mit der Bildrate der Ausgabe – Vorschau = Export
         val frameIndex = positionUs / 33_333
@@ -55,6 +63,8 @@ class TimelineRenderer(private val context: Context, luts: LutLibrary?) {
             val us = if (asset.type == MediaType.VIDEO && asset.durationUs > 0) sourceUs.coerceIn(0L, max(0L, asset.durationUs - HOLD_BEFORE_END_US)) else sourceUs
             val ready = entry.source.prepare(us, budgetMs)
             if (!isAt(entry.source, us)) settled = false
+            // Noch gar kein Bild dieser Quelle (frisch geöffneter Dekoder): Ebene fehlt in diesem Bild
+            if (!ready) lastFrameComplete = false
             return entry.source.takeIf { ready }
         }
 

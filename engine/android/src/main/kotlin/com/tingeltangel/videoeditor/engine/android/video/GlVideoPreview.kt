@@ -165,8 +165,13 @@ class GlVideoPreview(
         requestRender()
     }
 
-    private fun requestRender() {
+    /**
+     * Neues Bild anfordern. Jede Änderung von außen (Position, Projekt, Fläche) startet die
+     * Nachdekodier-Versuche neu; nur die eigenen Wiederholungen ([retry]) zählen mit.
+     */
+    private fun requestRender(retry: Boolean = false) {
         handler.post {
+            if (!retry) retries = 0
             if (pending) return@post
             pending = true
             handler.post(renderRunnable)
@@ -188,8 +193,11 @@ class GlVideoPreview(
             val h = if (surfaceH > 0) surfaceH else outH
             val started = SystemClock.elapsedRealtimeNanos()
             val settled = render(p, positionUs, playing, w, h, 0)
-            core.swap(surface)
-            if ((w != outW || h != outH) && resizeRetries++ < 10) handler.postDelayed({ requestRender() }, 16) else if (w == outW && h == outH) resizeRetries = 0
+            // Standbild mit fehlender Ebene (Dekoder liefert noch nichts): altes Bild stehen lassen statt
+            // Schwarz zu zeigen – außer nach zu vielen Versuchen oder während der Wiedergabe
+            val complete = timeline?.lastFrameComplete ?: true
+            if (complete || playing || retries >= MAX_STILL_RETRIES - 1) core.swap(surface)
+            if ((w != outW || h != outH) && resizeRetries++ < 10) handler.postDelayed({ requestRender(retry = true) }, 16) else if (w == outW && h == outH) resizeRetries = 0
             val ms = (SystemClock.elapsedRealtimeNanos() - started) / 1e6f
             val now = SystemClock.elapsedRealtime()
             if (lastFrameAt > 0) {
@@ -204,7 +212,7 @@ class GlVideoPreview(
                 framesRendered = frameCounter,
             )
             // Standbild: weiterdekodieren, bis das genaue Bild da ist
-            if (!settled && !playing && retries++ < 20) handler.postDelayed({ requestRender() }, 10) else if (settled) retries = 0
+            if (!settled && !playing && retries++ < MAX_STILL_RETRIES) handler.postDelayed({ requestRender(retry = true) }, 10) else if (settled) retries = 0
         } catch (t: Throwable) {
             Log.e(TAG, "Bild konnte nicht gezeichnet werden", t)
             _stats.value = _stats.value.copy(error = t.message)
@@ -276,5 +284,8 @@ class GlVideoPreview(
         private const val TAG = "VideoPreview"
         private const val PLAY_BUDGET_MS = 30L
         private const val STILL_BUDGET_MS = TimelineRenderer.EXACT_BUDGET_MS
+
+        /** So oft wird ein Standbild nachdekodiert, bis jede Ebene ihr genaues Bild hat. */
+        private const val MAX_STILL_RETRIES = 20
     }
 }

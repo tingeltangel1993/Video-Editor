@@ -2,6 +2,7 @@ package com.tingeltangel.videoeditor
 
 import android.app.Activity
 import android.content.pm.ActivityInfo
+import android.graphics.Bitmap
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
@@ -189,6 +190,7 @@ class LandscapeModeUiTest {
             assertTrue("Auswahl bleibt", compose.exists(hasText("2 Clips")))
             assertTrue("Audio-Bedienfeld bleibt offen", compose.exists(hasTestTag("landscape_inspector")))
             TestMedia.screenshot("43_quer_hochkantprojekt_audio")
+            assertPreviewVisible("9:16 quer")
 
             // Bedienfeld schließen (Kategorie erneut antippen) → Schnittwerkzeuge unter der Timeline; Teilen im Querformat
             compose.onNode(hasContentDescription("Audio") and hasClickAction()).performClick()
@@ -197,6 +199,7 @@ class LandscapeModeUiTest {
             compose.onNode(hasText("Teilen") and hasClickAction()).performClick()
             compose.waitUntil(5_000) { stored("E2E Hochkant").track("V1")!!.clips.size == before + 1 }
             TestMedia.screenshot("44_quer_hochkantprojekt")
+            assertPreviewVisible("9:16 quer nach Teilen")
 
             // Einzelspur im Querformat: Spur links, Vorschau rechts; zurück zur Übersicht
             compose.onNodeWithContentDescription("V1 vergrößern").performClick()
@@ -204,6 +207,7 @@ class LandscapeModeUiTest {
             checkLandscape("9:16 Einzelspur quer", 9f / 16f, tall = true)
             assertEquals("Position bleibt in der Einzelspur", timecode, compose.text("playback_timecode"))
             TestMedia.screenshot("45_quer_einzelspur")
+            assertPreviewVisible("9:16 Einzelspur quer")
 
             // Zurück ins Hochformat: Einzelspur bleibt, Vorschau darüber, Spur groß; Leisten wieder sichtbar
             rotate(scenario, ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)
@@ -217,6 +221,7 @@ class LandscapeModeUiTest {
             assertTrue("System-Leisten wieder sichtbar", !systemBarsHidden(scenario))
             assertEquals("Position bleibt nach zwei Drehungen", timecode, compose.text("playback_timecode"))
             TestMedia.screenshot("46_hoch_einzelspur")
+            assertPreviewVisible("Einzelspur hoch")
             compose.onNodeWithContentDescription("Übersicht anzeigen").performClick()
             compose.waitFor(hasTestTag("track_header_V1"))
 
@@ -244,6 +249,7 @@ class LandscapeModeUiTest {
             assertEquals("Position bleibt", timecode, compose.text("playback_timecode"))
             Thread.sleep(1_500)
             TestMedia.screenshot("47_quer_querformatprojekt")
+            assertPreviewVisible("16:9 quer")
 
             // Werkzeuge unter der Vorschau: Teilen, Wiedergabe in der Kopfzeile
             val before = stored("E2E Quer").track("V1")!!.clips.size
@@ -317,6 +323,34 @@ class LandscapeModeUiTest {
     }
 
     // region Hilfen
+
+    /** Mittlere Helligkeit (0–255) mitten im Vorschaubild laut Bildschirmfoto – schwarz wäre ≈ 0. */
+    private fun previewBrightness(): Double {
+        compose.waitForIdle()
+        Thread.sleep(600)
+        val frame = compose.onNodeWithTag("viewer_frame", useUnmergedTree = true).fetchSemanticsNode().boundsInWindow
+        val shot = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot() ?: return -1.0
+        val bitmap = shot.copy(Bitmap.Config.ARGB_8888, false)
+        shot.recycle()
+        var sum = 0.0
+        var count = 0
+        val y0 = (frame.top + frame.height * 0.45f).toInt()
+        val y1 = (frame.top + frame.height * 0.55f).toInt()
+        for (y in y0..y1 step 3) for (x in (frame.left + frame.width * 0.2f).toInt()..(frame.left + frame.width * 0.8f).toInt() step 3) {
+            if (x !in 0 until bitmap.width || y !in 0 until bitmap.height) continue
+            val c = bitmap.getPixel(x, y)
+            sum += 0.299 * ((c shr 16) and 0xFF) + 0.587 * ((c shr 8) and 0xFF) + 0.114 * (c and 0xFF)
+            count++
+        }
+        bitmap.recycle()
+        return if (count == 0) -1.0 else sum / count
+    }
+
+    private fun assertPreviewVisible(label: String) {
+        val brightness = previewBrightness()
+        log("$label: Helligkeit im Vorschaubild ${"%.0f".format(brightness)}")
+        assertTrue("$label: Vorschau zeigt ein Bild (Helligkeit $brightness)", brightness > 30.0)
+    }
 
     private fun rawTap(at: Offset) {
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
