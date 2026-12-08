@@ -137,6 +137,17 @@ class TransitionsUiTest {
         return Triple((r / n).toInt(), (g / n).toInt(), (bl / n).toInt())
     }
 
+    /** Vorschau messen, bis sie die Erwartung erfüllt (der Emulator rechnet ohne echte GPU langsam). */
+    private fun awaitPreview(fx0: Float, fy0: Float, fx1: Float, fy1: Float, ok: (Triple<Int, Int, Int>) -> Boolean): Triple<Int, Int, Int> {
+        var color = previewColor(fx0, fy0, fx1, fy1)
+        val until = System.currentTimeMillis() + 5_000
+        while (!ok(color) && System.currentTimeMillis() < until) {
+            Thread.sleep(300)
+            color = previewColor(fx0, fy0, fx1, fy1)
+        }
+        return color
+    }
+
     @Test
     fun transitionLibraryTimelineMarkersAndPreview() {
         seed()
@@ -155,7 +166,7 @@ class TransitionsUiTest {
             click("Video Übergänge")
             compose.waitFor(hasTestTag("transitions_tab"))
             // Die Vorschau ist durch das größere Bedienfeld kleiner geworden: Bild füllt sie weiter ganz aus
-            val whole = previewColor(0.03f, 0.2f, 0.97f, 0.97f)
+            val whole = awaitPreview(0.03f, 0.2f, 0.97f, 0.97f) { it.first > 235 && it.second < 20 && it.third < 20 }
             Log.i("DeviceTest", "Übergang-UI: Vorschau nach Größenänderung $whole")
             assertTrue("Bild füllt die verkleinerte Vorschau ($whole)", whole.first > 235 && whole.second < 20 && whole.third < 20)
             TestMedia.screenshot("32_uebergaenge_bibliothek")
@@ -179,8 +190,8 @@ class TransitionsUiTest {
 
             // Vorschau mitten im Übergang: oben noch Rot, unten schon Blau
             seek(2.0)
-            val top = previewColor(0.2f, 0.3f, 0.8f, 0.45f)
-            val bottom = previewColor(0.2f, 0.6f, 0.8f, 0.9f)
+            val top = awaitPreview(0.2f, 0.3f, 0.8f, 0.45f) { it.first > 200 && it.third < 60 }
+            val bottom = awaitPreview(0.2f, 0.6f, 0.8f, 0.9f) { it.third > 200 && it.first < 60 }
             Log.i("DeviceTest", "Übergang-UI: Wipe bei 2,0 s – oben $top, unten $bottom")
             assertTrue("oben Rot ($top)", top.first > 200 && top.third < 60)
             assertTrue("unten Blau ($bottom)", bottom.third > 200 && bottom.first < 60)
@@ -201,7 +212,7 @@ class TransitionsUiTest {
             click("Übergang Cross Dissolve")
             waitStored("Einblendung über V1") { t -> t.findClip("rot")!!.transitionIn?.type == TransitionType.CROSS_DISSOLVE }
             seek(0.5)
-            val mixed = previewColor(0.3f, 0.3f, 0.7f, 0.7f)
+            val mixed = awaitPreview(0.3f, 0.3f, 0.7f, 0.7f) { abs(it.first - 128) < 25 && abs(it.second - 128) < 25 && it.third < 30 }
             Log.i("DeviceTest", "Übergang-UI: Rot blendet über Grün ein bei 0,5 s → $mixed")
             assertTrue("halb Grün, halb Rot ($mixed)", abs(mixed.first - 128) < 25 && abs(mixed.second - 128) < 25 && mixed.third < 30)
 
