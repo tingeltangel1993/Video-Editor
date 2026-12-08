@@ -651,7 +651,7 @@ private object SampleData {
             },
         )
         return base.copy(
-            project = base.project.copy(timeline = timeline),
+            project = base.project!!.copy(timeline = timeline),
             selectedClipIds = setOf(voice.id),
             audioTab = tab,
             effectTarget = target,
@@ -697,7 +697,7 @@ private object SampleData {
         timeline.track("V2")!!.clips.firstOrNull()?.let { c -> timeline = TransitionEdits.set(timeline, c.id, TransitionEdge.IN, TransitionType.DIP_TO_WHITE, 700_000)!!.timeline }
         val ref = TransitionRef(clips.getOrElse(1) { clips[0] }.id, TransitionEdge.IN)
         return base.copy(
-            project = base.project.copy(timeline = timeline),
+            project = base.project!!.copy(timeline = timeline),
             selectedClipIds = setOf(clips[0].id),
             fxTab = FxTab.TRANSITIONS,
             selectedTransition = if (selected) ref else null,
@@ -743,7 +743,7 @@ private object SampleData {
         }
         val lane = if (volume && audio != null) LaneKey(audio.id, AnimTarget.VOLUME.key) else LaneKey(v.id, AnimTarget.SCALE.key)
         return base.copy(
-            project = base.project.copy(timeline = timeline),
+            project = base.project!!.copy(timeline = timeline),
             selectedClipIds = TimelineOps.linkedClipIds(timeline, v.id),
             activeLane = lane,
             selectedKeyframes = if (volume) emptySet() else setOf(KeyframeRef(v.id, AnimTarget.SCALE.key, src(0.7))),
@@ -777,7 +777,7 @@ private object SampleData {
         )
         timeline = TimelineOps.updateTrack(timeline, "V1") { t -> t.copy(clips = t.clips.map { if (it.id == clip.id) it.copy(look = look) else it }) }
         return base.copy(
-            project = base.project.copy(timeline = timeline),
+            project = base.project!!.copy(timeline = timeline),
             selectedClipIds = setOf(clip.id),
             colorTab = colorTab,
             fxTab = fxTab,

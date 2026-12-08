@@ -39,9 +39,8 @@ jobs:
           ls -la dist
 
       - name: Screenshots rendern
-        continue-on-error: true
         run: |
-          ./gradlew --no-daemon :tools:screenshots:recordPaparazziDebug || echo "::warning::Nicht alle Screenshots konnten gerendert werden"
+          ./gradlew --no-daemon :tools:screenshots:recordPaparazziDebug
           cd tools/screenshots/src/test/snapshots/images
           zip -q "$GITHUB_WORKSPACE/dist/Screenshots-${{ github.run_number }}.zip" *.png
 

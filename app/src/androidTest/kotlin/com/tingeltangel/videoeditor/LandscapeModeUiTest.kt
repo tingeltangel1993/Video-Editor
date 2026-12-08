@@ -18,6 +18,8 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeTestRule
@@ -68,7 +70,12 @@ class LandscapeModeUiTest {
     }
 
     /** Zwei Projekte: „E2E Hochkant“ (1080 × 1920) und „E2E Quer“ (1920 × 1080), je Video mit Ton, Hochkant-Video und Musik. */
-    private fun seed() = runBlocking {
+    /** Projektnamen je Test eindeutig (alle Gerätetests teilen sich die App-Daten). */
+    private var suffix = ""
+    private fun n(name: String) = "$name$suffix"
+
+    private fun seed(tag: String) = runBlocking {
+        suffix = " $tag"
         val strand = asset("clip.mp4", "QStrand.mp4")
         val hoch = asset("clip.mov", "QHochkant.mov")
         val musik = asset("song.mp3", "QMusik.mp3")
@@ -79,7 +86,7 @@ class LandscapeModeUiTest {
             t = TimelineOps.appendAsset(t, hoch, id)
             t = TimelineOps.appendAsset(t, musik, id)
             val repository = container.projectRepository
-            val project = repository.createProject(name, ProjectSettings(resolution = resolution))
+            val project = repository.createProject(n(name), ProjectSettings(resolution = resolution))
             repository.saveProject(project.copy(timeline = t, mediaPool = listOf(strand, hoch, musik)).revised())
             ids[name] = project.id
         }
@@ -88,8 +95,10 @@ class LandscapeModeUiTest {
     private fun stored(name: String): Timeline = runBlocking { container.projectRepository.getProject(ids.getValue(name)) }!!.timeline
 
     private fun open(scenario: ActivityScenario<MainActivity>, name: String) {
-        compose.waitFor(hasText(name))
-        compose.onNodeWithText(name).performClick()
+        // Startseite: zuletzt bearbeitete Projekte als (scrollbares) Raster
+        compose.waitFor(hasScrollToNodeAction())
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(n(name)))
+        compose.onNodeWithText(n(name)).performClick()
         compose.waitFor(hasTestTag("timeline_tracks"), 20_000)
         Thread.sleep(800)
     }
@@ -155,7 +164,7 @@ class LandscapeModeUiTest {
 
     @Test
     fun rotationSwitchesLayoutsAndKeepsEverything() {
-        seed()
+        seed("A")
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             open(scenario, "E2E Hochkant")
 
@@ -219,7 +228,7 @@ class LandscapeModeUiTest {
 
     @Test
     fun landscapeProjectAndManualFullscreen() {
-        seed()
+        seed("B")
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             open(scenario, "E2E Quer")
             seek(1.5)
@@ -263,7 +272,7 @@ class LandscapeModeUiTest {
 
     @Test
     fun layoutsOnSmallPhoneAndTablet() {
-        seed()
+        seed("C")
         val sizes = listOf(
             Triple("kleines Handy", "720x1280", 320), // 360 × 640 dp
             Triple("Tablet", "1600x2560", 320), // 800 × 1280 dp
@@ -293,7 +302,7 @@ class LandscapeModeUiTest {
                         assertTrue("$label $name hoch: Vorschau über der Timeline", viewer.bottom <= tracks.top)
                         scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
                         compose.onNodeWithContentDescription("Zurück").performClick()
-                        compose.waitFor(hasText(name))
+                        compose.waitFor(hasText(n(name)))
                     }
                 }
             }
