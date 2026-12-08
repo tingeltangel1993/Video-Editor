@@ -173,8 +173,11 @@ class DecoderFrameSource(context: Context, asset: MediaAsset, private val callba
 
     override fun prepare(sourceUs: Long, budgetMs: Long): Boolean {
         val half = frameDurationUs / 2
-        if (hasFrame && sourceUs >= currentPts - half && sourceUs < currentPts + half) return true
-        if (!hasFrame || sourceUs < currentPts - half || sourceUs > currentPts + SEEK_AHEAD_US) seek(sourceUs)
+        // Gezeigt wird immer das erste Bild mit pts ≥ sourceUs − ½ Bild – beim Springen wie beim
+        // fortlaufenden Dekodieren (Wiedergabe, Export). Das aktuelle Bild ist es also genau dann,
+        // wenn sourceUs in (pts − ½, pts + ½] liegt.
+        if (hasFrame && sourceUs > currentPts - half && sourceUs <= currentPts + half) return true
+        if (!hasFrame || sourceUs <= currentPts - half || sourceUs > currentPts + SEEK_AHEAD_US) seek(sourceUs)
         val deadline = SystemClock.elapsedRealtime() + budgetMs
         while (SystemClock.elapsedRealtime() < deadline) {
             feedInput()
