@@ -177,7 +177,7 @@ class ExportOriginalSourceUiTest {
             assertEquals(2, changed.channels)
         }
 
-        // Hochkant-HEVC 29,97 fps, 44,1 kHz Stereo: H.265, wenn das Gerät es kodieren kann, sonst H.264 mit Hinweis
+        // Hochkant-HEVC 29,97 fps (→ 30 fps), 44,1 kHz Stereo: H.265, wenn das Gerät es kodieren kann, sonst H.264 mit Hinweis
         val hevc = asset("src_hevc_portrait.mp4", "Hochkant_HEVC.mp4")
         seed("E2E Original HEVC", hevc, null)
         val canHevc = container.exporter.capabilities().supports(VideoCodec.H265)
@@ -191,7 +191,8 @@ class ExportOriginalSourceUiTest {
             compose.waitFor(hasTestTag("export_original"), 15_000)
             val summary = compose.text("export_summary")
             log("HEVC: $summary · Codec „${item("Video-Codec")}“ (H.265-Encoder vorhanden: $canHevc) · Bitrate „${item("Videobitrate")}“")
-            assertTrue(summary, summary.startsWith("1080 × 1920 · 29.97 fps"))
+            assertTrue(summary, summary.startsWith("1080 × 1920 · 30 fps"))
+            assertTrue("29,97 → 30 als Anpassung angezeigt: ${item("Bildrate")}", item("Bildrate").startsWith("≈") && item("Bildrate").contains("29,97"))
             if (canHevc) {
                 assertTrue(item("Video-Codec"), item("Video-Codec").startsWith("✓") || compose.exists(hasTestTag("export_original_Gerät")))
             } else {
@@ -202,7 +203,7 @@ class ExportOriginalSourceUiTest {
             log("HEVC-Export gemessen: ${m.width}×${m.height}, ${"%.3f".format(m.fps)} fps, ${m.videoMime}, Ton ${m.sampleRate} Hz ${m.channels} Kanäle")
             assertEquals(1080, m.width)
             assertEquals(1920, m.height)
-            assertTrue("29,97 fps (${m.fps})", abs(m.fps - 29.97) < 0.4)
+            assertTrue("30 fps (${m.fps})", abs(m.fps - 30.0) < 0.4)
             // Schafft der H.265-Encoder die Größe nicht, wählt „Gerät“ die nächstbeste Einstellung (H.264)
             assertEquals(if (summary.contains("H.265")) "video/hevc" else "video/avc", m.videoMime)
             assertEquals(44_100, m.sampleRate)

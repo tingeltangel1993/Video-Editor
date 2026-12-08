@@ -26,8 +26,7 @@ class ExportTest {
     fun validation() {
         assertNull(ExportSettings().validate())
         for (fps in ExportSettings.FRAME_RATES) assertNull(ExportSettings(frameRate = fps).validate())
-        // 23,976 und 29,97 fps werden seit 1.5.0 angeboten (Originalquelle), 48 fps nicht
-        assertNotNull(ExportSettings(frameRate = FrameRate(48)).validate())
+        assertNotNull(ExportSettings(frameRate = FrameRate.FPS_29_97).validate())
         assertNotNull(ExportSettings(audioBitrateKbps = 999).validate())
         assertNotNull(ExportSettings(resolution = ExportResolution.CUSTOM, customWidth = 100, customHeight = 720).validate())
         assertNotNull(ExportSettings(resolution = ExportResolution.CUSTOM, customWidth = 8000, customHeight = 720).validate())
@@ -93,6 +92,6 @@ class ExportTest {
         val cinema = ExportSettings.defaultsFor(project(Resolution(2560, 1080), FrameRate.FPS_29_97))
         assertEquals(ExportResolution.CUSTOM, cinema.resolution)
         assertEquals(Resolution(2560, 1080), cinema.size)
-        assertEquals(FrameRate.FPS_29_97, cinema.frameRate)
+        assertEquals(FrameRate.FPS_30, cinema.frameRate)
     }
 }

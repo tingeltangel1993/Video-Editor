@@ -37,14 +37,14 @@ class OriginalSourceTest {
     @Test
     fun exactSourceIsTakenOverCompletely() {
         val details = SourceDetails(
-            "Clip", 3840, 2160, 29.97f, "video/hevc", videoBitrate = 42_000_000,
+            "Clip", 3840, 2160, 30f, "video/hevc", videoBitrate = 42_000_000,
             audioMime = "audio/mp4a-latm", sampleRate = 48_000, channels = 2, audioBitrate = 256_000,
         )
         val r = OriginalSource.apply(details, "test", ExportSettings(fileName = "Mein Film"), audio)
         val s = r.settings
         assertEquals(Resolution(3840, 2160), s.size)
         assertEquals(ExportResolution.UHD, s.resolution)
-        assertEquals(FrameRate.FPS_29_97, s.frameRate)
+        assertEquals(FrameRate.FPS_30, s.frameRate)
         assertEquals(VideoCodec.H265, s.codec)
         assertEquals(42_000_000, s.videoBitrate)
         assertEquals(48_000, s.audioSampleRate)
@@ -76,6 +76,19 @@ class OriginalSourceTest {
         }
         assertTrue(r.items.first { it.label == "Bildrate" }.note!!.contains("60"))
         assertNull(s.validate())
+    }
+
+    @Test
+    fun fractionalFrameRatesBecomeTheNearestWholeRateAndAreNamed() {
+        val r = OriginalSource.apply(SourceDetails("NTSC", 1920, 1080, 29.97f, "video/avc", videoBitrate = 10_000_000), "t", ExportSettings(), audio)
+        assertEquals(FrameRate.FPS_30, r.settings.frameRate)
+        val item = r.items.first { it.label == "Bildrate" }
+        assertFalse(item.exact)
+        assertEquals("Export nur mit ganzzahligen Bildraten", item.note)
+        // Audiobitrate 122 kbit/s → Stufe 128: als angepasst angezeigt
+        val audio122 = OriginalSource.apply(SourceDetails("A", audioMime = "audio/mp4a-latm", sampleRate = 48_000, channels = 1, audioBitrate = 121_883), "t", ExportSettings(), audio)
+        assertEquals(128, audio122.settings.audioBitrateKbps)
+        assertFalse(audio122.items.first { it.label == "Audiobitrate" }.exact)
     }
 
     @Test

@@ -174,13 +174,14 @@ object OriginalSource {
         val fps = details.frameRate?.takeIf { it > 0f }
         if (fps != null) {
             val nearest = ExportSettings.FRAME_RATES.minBy { abs(it.fps - fps) }
-            val exact = abs(nearest.fps - fps) < 0.05
+            val exact = abs(nearest.fps - fps) < 0.005
             s = s.copy(frameRate = nearest)
             items += OriginalSourceItem(
                 "Bildrate", fpsLabel(fps.toDouble()), fpsLabel(nearest.fps), exact,
                 when {
                     exact -> null
                     fps > 60.5f -> "Export höchstens 60 fps"
+                    abs(nearest.fps - fps) < 0.1 -> "Export nur mit ganzzahligen Bildraten"
                     else -> "nächste angebotene Bildrate"
                 },
             )
@@ -274,7 +275,7 @@ object OriginalSource {
                 val kbps = ab / 1000.0
                 val nearest = ExportSettings.AUDIO_BITRATES.minBy { abs(it - kbps) }
                 s = s.copy(audioBitrateKbps = nearest)
-                val exact = abs(nearest - kbps) <= nearest * 0.05
+                val exact = nearest == kbps.roundToInt()
                 items += OriginalSourceItem("Audiobitrate", "${kbps.roundToInt()} kbit/s", "$nearest kbit/s", exact, if (exact) null else "nächste angebotene Stufe")
             } else {
                 items += OriginalSourceItem("Audiobitrate", "nicht auslesbar", "${s.audioBitrateKbps} kbit/s", false, "bisherige Einstellung bleibt")

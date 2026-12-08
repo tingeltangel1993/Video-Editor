@@ -152,7 +152,8 @@ class GalleryImportUiTest {
             intending(hasAction(Intent.ACTION_OPEN_DOCUMENT)).respondWith(picked(listOf(galleryUri("song.mp3", "Datei_Musik.mp3"))))
             tool("Importieren")
             click("Importieren aus Dateien")
-            intended(hasAction(Intent.ACTION_OPEN_DOCUMENT))
+            // (Die Fotoauswahl fällt auf Geräten ohne Photo Picker ebenfalls auf OPEN_DOCUMENT zurück – hier die mit Audio)
+            intended(allOf(hasAction(Intent.ACTION_OPEN_DOCUMENT), hasExtra(org.hamcrest.Matchers.equalTo(Intent.EXTRA_MIME_TYPES), org.hamcrest.Matchers.hasItemInArray("audio/*"))))
             val withMusic = waitProject("E2E Galerie", "Dateien") { p ->
                 val music = p.mediaPool.firstOrNull { it.name == "Datei_Musik" }
                 music != null && p.timeline.tracks.any { t -> t.clips.any { it.assetId == music.id && it.type == MediaType.AUDIO } }

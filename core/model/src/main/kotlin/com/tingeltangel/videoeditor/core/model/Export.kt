@@ -112,7 +112,12 @@ data class ExportSettings(
     companion object {
         const val MIN_SIDE = 128
         const val MAX_SIDE = 4096
-        val FRAME_RATES = listOf(FrameRate.FPS_23_976, FrameRate.FPS_24, FrameRate.FPS_25, FrameRate.FPS_29_97, FrameRate.FPS_30, FrameRate.FPS_50, FrameRate.FPS_60)
+        /**
+         * Angebotene Bildraten. 23,976 und 29,97 fps fehlen bewusst: Auf dem Testgerät lagen die
+         * Bildzeitstempel der Datei dabei um ~3 µs je Bild neben dem Soll (siehe PROJECT_STATUS.md) –
+         * die Originalquelle wählt dann 24 bzw. 30 fps und zeigt das an.
+         */
+        val FRAME_RATES = listOf(FrameRate.FPS_24, FrameRate.FPS_25, FrameRate.FPS_30, FrameRate.FPS_50, FrameRate.FPS_60)
         val AUDIO_BITRATES = listOf(96, 128, 160, 192, 256, 320)
         val AUDIO_SAMPLE_RATES = listOf(44_100, 48_000)
         const val MIN_VIDEO_KBPS = 500
