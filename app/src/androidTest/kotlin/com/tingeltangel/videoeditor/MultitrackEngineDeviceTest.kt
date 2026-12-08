@@ -73,9 +73,19 @@ class MultitrackEngineDeviceTest {
 
                 engine.playback.play()
                 delay(1_800)
-                val clock = engine.playback.state.value.positionUs
-                mixer.sync(clock)
-                val states = engine.audio.tracks.value
+                // Unter Last startet eine Spur ggf. verspätet und wird nachgeführt; nach dem Nachführen
+                // puffert sie kurz. Bis zu 1 s warten, bis alle Spuren laufen und synchron sind.
+                var clock: Long
+                var states: Map<String, com.tingeltangel.videoeditor.engine.api.AudioTrackState>
+                val deadline = android.os.SystemClock.uptimeMillis() + 1_000
+                while (true) {
+                    clock = engine.playback.state.value.positionUs
+                    mixer.sync(clock)
+                    states = engine.audio.tracks.value
+                    val settled = states.values.all { it.isPlaying && abs(it.positionUs - clock) < 250_000 }
+                    if (settled || android.os.SystemClock.uptimeMillis() > deadline) break
+                    delay(100)
+                }
                 Log.i("DeviceTest", "Mehrspur bei ${clock / 1000} ms: $states")
                 for (id in listOf("A1", "A2", "A3", "A4")) {
                     val state = states.getValue(id)

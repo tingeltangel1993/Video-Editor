@@ -239,8 +239,12 @@ class FocusModeUiTest {
             scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
             Thread.sleep(2_000)
             compose.waitFor(hasTestTag("focus_pane"))
+            // Volle nutzbare Breite (im Querformat liegt die Navigationsleiste seitlich)
+            val usable = compose.bounds("focus_pane").width
+            val lane = compose.bounds("focus_track_area").width
             val landscapeWidth = compose.onRoot().fetchSemanticsNode().size.width
-            assertTrue("volle Breite im Querformat", compose.bounds("focus_track_area").width >= landscapeWidth * 0.98f)
+            Log.i("DeviceTest", "Querformat: Spur $lane px, nutzbar $usable px, Bildschirm $landscapeWidth px")
+            assertTrue("volle nutzbare Breite im Querformat ($lane von $usable)", lane >= usable - 2f && lane >= landscapeWidth * 0.9f)
             TestMedia.screenshot("20_einzelspur_querformat")
             compose.onNodeWithTag("focus_track_area").performTouchInput { doubleClick(Offset(width * 0.9f, height * 0.5f)) }
             compose.waitFor(hasTestTag("track_header_V1"))
