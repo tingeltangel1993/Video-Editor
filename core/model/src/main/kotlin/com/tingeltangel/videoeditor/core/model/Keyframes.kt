@@ -282,15 +282,17 @@ object KeyframeEdits {
     ): Timeline? = update(timeline, clipId) { clip ->
         if (!supports(clip, target)) return@update clip
         val p = target.property
+        // Der zweite Wert gilt nur für die Position
+        val y = if (p.isTwoDimensional) p.clamp(valueY) else 0f
         val keys = clip.keys(target)
         val existing = keys.filter { abs(it.sourceUs - sourceUs) <= toleranceUs }.minByOrNull { abs(it.sourceUs - sourceUs) }
         val list = if (existing != null) {
-            keys.map { if (it === existing) it.copy(value = p.clamp(value), valueY = p.clamp(valueY), easing = easing ?: it.easing) else it }
+            keys.map { if (it === existing) it.copy(value = p.clamp(value), valueY = y, easing = easing ?: it.easing) else it }
         } else {
             if (keys.size >= MAX_KEYS) return@update clip
             // Ein neuer Keyframe übernimmt den Verlauf des Abschnitts, in den er fällt.
             val inherited = keys.getOrNull(KeyframeMath.indexBefore(keys, sourceUs))?.easing ?: Easing.LINEAR
-            (keys + Keyframe(sourceUs, p.clamp(value), p.clamp(valueY), easing ?: inherited)).sortedBy { it.sourceUs }
+            (keys + Keyframe(sourceUs, p.clamp(value), y, easing ?: inherited)).sortedBy { it.sourceUs }
         }
         clip.withKeys(target, list)
     }
@@ -369,7 +371,7 @@ object KeyframeEdits {
     /** Wert eines bestimmten Keyframes ändern. */
     fun setValue(timeline: Timeline, ref: KeyframeRef, value: Float, valueY: Float? = null): Timeline? {
         val property = AnimTarget.of(ref.targetKey)?.property ?: return null
-        return mapRefs(timeline, listOf(ref)) { it.copy(value = property.clamp(value), valueY = valueY?.let(property::clamp) ?: it.valueY) }
+        return mapRefs(timeline, listOf(ref)) { it.copy(value = property.clamp(value), valueY = if (property.isTwoDimensional) valueY?.let(property::clamp) ?: it.valueY else 0f) }
     }
 
     /** Kopiert die Keyframes [refs]; Abstände bleiben erhalten. */

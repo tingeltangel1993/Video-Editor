@@ -922,6 +922,7 @@ class EditorViewModel(
     private var keyframeClipboard: KeyframeClipboard? = null
     private var keyframeDragOrigin: Timeline? = null
     private var keyframeDragRefs: Set<KeyframeRef> = emptySet()
+    private var keyframeDragAnchorUs = 0L
     private var keyframeDragId = 0
 
     /** Clip und Eigenschaft einer Keyframe-Spur, wenn sie zur aktuellen Auswahl gehört. */
@@ -1007,16 +1008,17 @@ class EditorViewModel(
         val refs = if (ref in state.selectedKeyframes) state.selectedKeyframes else setOf(ref)
         keyframeDragOrigin = timeline
         keyframeDragRefs = refs
+        // Timeline-Position des gegriffenen Keyframes: auf sie wird beim Ziehen eingerastet
+        keyframeDragAnchorUs = timeline.findClip(ref.clipId)?.timelineAt(ref.sourceUs) ?: 0L
         keyframeDragId++
         _uiState.update { it.copy(selectedKeyframes = refs, activeLane = LaneKey(ref.clipId, ref.targetKey)) }
     }
 
-    /** Zug um [deltaUs] seit Beginn (auf ganze Bilder gerundet). */
+    /** Zug um [deltaUs] seit Beginn: der gegriffene Keyframe rastet auf den nächsten Bildanfang. */
     fun dragKeyframes(deltaUs: Long) {
         val origin = keyframeDragOrigin ?: return
-        val frame = frameRate.frameDurationUs
-        val snapped = Math.round(deltaUs.toDouble() / frame) * frame
-        val result = KeyframeEdits.move(origin, keyframeDragRefs, snapped, keyframeTolerance) ?: return
+        val target = Timecode.snapToFrame((keyframeDragAnchorUs + deltaUs + frameRate.frameDurationUs / 2).coerceAtLeast(0L), frameRate)
+        val result = KeyframeEdits.move(origin, keyframeDragRefs, target - keyframeDragAnchorUs, keyframeTolerance) ?: return
         applyTimeline(result.timeline, coalesce = "kfdrag:$keyframeDragId")
         _uiState.update { it.copy(selectedKeyframes = result.moved) }
     }
