@@ -131,7 +131,7 @@ class AudioEngineDeviceTest {
             reference.forEach { (id, level) -> assertTrue("$id hörbar ($level dB)", level > -30) }
 
             fun levels(p: Project, from: Double = 1.0, to: Double = 2.0, channel: Int = 0): Map<String, Double> {
-                val out = mixer.renderOffline(p, 0, 3_000_000)
+                val out = mixer.renderOffline(p, 0, 3_600_000)
                 return freqs.mapValues { (_, f) -> db(amplitude(out, f, from, to, channel)) }
             }
 

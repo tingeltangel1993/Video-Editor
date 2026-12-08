@@ -1,6 +1,6 @@
 # Video Editor – Projektstatus
 
-**Version:** 0.5.0 (Einzelspur-Ansicht)
+**Version:** 0.6.0 (Audio-Engine)
 **Stand:** 08.12.2026
 **Plattform:** Android 8.0+ (minSdk 26, targetSdk 35) · Kotlin 2.1 · Jetpack Compose (Material 3) · Media3 1.6
 
@@ -14,11 +14,40 @@
 | 0.2.0 | Medienmanagement: Import über den Dateimanager, Medienpool mit Vorschaubildern und Dateiinformationen, Player mit Ton und Vollbild, Medien zur Timeline hinzufügen, Gerätetests auf dem Emulator |
 | 0.3.0 | Multitrack-Timeline: 4 Video- und 4 Audiospuren, beliebig erweiterbar; Clips überlagern sich auf verschiedenen Spuren; echte gleichzeitige Mehrspur-Audiowiedergabe; Touch-Timeline mit Scrollen, Zoom, Lineal, Playhead, Filmstreifen und Wellenformen |
 | 0.4.0 | Schnittfunktionen: Auswahl und Mehrfachauswahl, Verschieben (auch auf andere Spuren, ganze Gruppen), Trimmen an Griffen, Teilen, Löschen, Ripple-Löschen, Kopieren/Einfügen, Duplizieren, Undo/Redo, magnetisches Einrasten, bildgenaues Verschieben, Bild und Ton getrennt oder verknüpft bearbeiten – alles framegenau |
-| **0.5.0** | **Einzelspur-Ansicht:** jede Video- und Audiospur einzeln vergrößert über die volle Breite – große Filmstreifen/Wellenformen, Zoom bis auf Einzelbilder, Positionsanzeige als Timecode, Auswahl, Verschieben (auch ±1/±10 Bilder), Trimmen, Schneiden; fünf Wege zurück zur Übersicht ohne Datenverlust |
+| 0.5.0 | Einzelspur-Ansicht: jede Video- und Audiospur einzeln vergrößert über die volle Breite – große Filmstreifen/Wellenformen, Zoom bis auf Einzelbilder, Positionsanzeige als Timecode, Auswahl, Verschieben (auch ±1/±10 Bilder), Trimmen, Schneiden; fünf Wege zurück zur Übersicht ohne Datenverlust |
+| **0.6.0** | **Professionelle Audio-Engine:** Echtzeit-Mixer (eigener Audio-Thread, 5-ms-Blöcke, ein Low-Latency-Ausgang) mit Master-Bus und Limiter; Clip-Lautstärke, Lautstärke-Keyframes, Fade In/Out, Spur-Lautstärke, Panorama, stumm, solo; Audio als Master-Uhr für das Bild; Mixer mit Pegelanzeigen; samplegenaue Verarbeitung |
 
 ## 2. Was funktioniert
 
-### 2.1 Einzelspur-Ansicht (neu in 0.5.0)
+### 2.1 Audio-Engine (neu in 0.6.0)
+
+Signalweg je Abtastwert (48 kHz, 32-Bit-Float, Stereo):
+
+```
+Quelle (aufbereitet) → Clip: Lautstärke · Keyframe-Hüllkurve · Fade In/Out
+                     → Spur: Lautstärke · stumm/solo · Panorama   (alle Spuren gleichzeitig)
+                     → Σ Master-Bus: Master-Lautstärke · stumm → Limiter (−0,3 dBFS) → Ausgabe
+```
+
+| Bereich | Umsetzung |
+|---|---|
+| **Gleichzeitige Wiedergabe** | Ein Echtzeit-Mixer rechnet alle Audiospuren selbst zusammen (nicht mehr ein Player je Spur). Beliebig viele Spuren, alle samplegenau gleichzeitig. Im Gerätetest sind vier Töne (300/700/1100/1900 Hz aus WAV 44,1 kHz mono, MP3, AAC, WAV 48 kHz) einzeln im Ausgangssignal nachweisbar. |
+| **Echtzeit, geringe Latenz** | Eigener Audio-Thread mit höchster Audio-Priorität, Blöcke von 5 ms (240 Frames), ein einziger `AudioTrack` mit Float-PCM im Low-Latency-Modus. Der Ausgabepuffer startet bei 2 Geräte-Bursts (mind. 20 ms) und wächst nur, wenn das Gerät Aussetzer meldet. Im Echtzeitpfad gibt es keine Decoder, keine Sperren und keine Speicheranforderungen. |
+| **Aufbereitung („Conform“)** | Jede Quelle wird beim Laden im Hintergrund einmal dekodiert, auf Stereo gebracht (Mono doppelt, 5.1 heruntergemischt) und mit gefensterter Sinc-Interpolation (32 Taps, Anti-Aliasing) auf 48 kHz umgerechnet. Ergebnis: 16-Bit-PCM-Cache, per Memory-Mapping gelesen. Decoder-Blöcke werden an ihren Zeitstempeln ausgerichtet (Encoder-Vorlauf entfernt, Lücken als Stille) – der Ton bleibt synchron zum Bild derselben Datei. |
+| **Synchronisation mit dem Video** | Die Audio-Engine ist die **Master-Uhr**: Abspielkopf und Bild folgen der tatsächlich hörbaren Position (Zeitstempel des Ausgabegeräts, über eine Tabelle „geschriebener Frame → Timeline-Frame“ auch über Sprünge hinweg). Nach einem Sprung steht die Uhr auf dem Ziel, bis der neue Ton hörbar ist. |
+| **Lautstärke pro Clip** | −60 … +12 dB (Audio-Bereich → Clip). |
+| **Lautstärke-Keyframes** | Punkte an der Quellzeit des Tons (Trimmen/Teilen verschiebt sie nicht gegenüber dem Ton); dazwischen linear in dB, davor/danach gehalten. Setzen am Abspielkopf, Pegel ändern, löschen, vor/zurück springen. |
+| **Fade In / Fade Out** | Kurve mit gleicher Leistung (Sinus). Per Regler oder durch Ziehen der **Fade-Griffe** oben am Clip in der Timeline; bildgenau. Beim Teilen bleiben Fades außen, beim Trimmen werden sie begrenzt. |
+| **Lautstärke pro Spur** | Fader −∞ … +6 dB (0 dB bei 75 %), Doppeltippen = 0 dB. |
+| **Panorama** | Je Spur −1 … +1, Balance mit konstanter Leistung (Mitte unverändert, ganz links/rechts verstummt die Gegenseite). |
+| **Stumm / Solo** | Je Spur; Solo hat Vorrang, stumm gewinnt. |
+| **Master-Spur** | Master-Fader (−∞ … +6 dB), stumm, Limiter (an/aus) mit Anzeige der Pegelreduktion und Übersteuerungs-LED. |
+| **Sauberer Klang** | Reglerbewegungen werden über einen Block geglättet (kein „Zipper“-Rauschen), Start/Sprung mit 5 ms Einblendung, Stopp mit 5 ms Ausblendung (kein Knacken); Limiter verhindert Übersteuerung. |
+| **Pegelanzeigen** | Stereo-Spitzenpegel je Spur und Master (~30 Hz) im Mixer, Master-Pegel in der Transportleiste; Ausgabestatus (Abtastrate, gemessene Latenz, Aussetzer, Aufbereitung). |
+| **Wellenformen** | Echte Wellenformen, jetzt **so gezeichnet, wie sie zu hören sind** (Clip-Lautstärke, Keyframes, Fades). Dazu Fade-Kurven, Lautstärkelinie und Keyframe-Punkte im Clip. |
+| **Bedienung** | Kategorie **Audio** in der Werkzeugleiste: Reiter „Clip“ (ausgewählte Audioclips, auch der Ton eines ausgewählten Videos) und „Mixer“ (Kanalzüge aller Audiospuren + Master). Die Timeline holt dabei die betroffene Audiospur in den sichtbaren Bereich. Ein Reglerzug ist ein einziger Undo-Schritt. |
+
+### 2.2 Einzelspur-Ansicht (seit 0.5.0)
 
 Jede Spur – Video wie Audio – lässt sich einzeln vergrößern. Die Spur nutzt dann die **volle
 Bildschirmbreite** (keine Spurköpfe) und die ganze verfügbare Höhe; der Viewer wird kleiner.
@@ -38,7 +67,7 @@ Bildschirmbreite** (keine Spurköpfe) und die ganze verfügbare Höhe; der Viewe
 | **Audio-Wellenformen** | Echte Wellenformen in voller Spurhöhe. |
 | **Hoch- und Querformat** | Hochformat: Kopfzeile, Zoom/Nudge-Zeile, Schnittleiste, Positionsanzeige, Lineal, Spur. Querformat: Zoom und Nudge in der Kopfzeile, Positionsanzeige einzeilig, damit die Spur hoch bleibt; der kleine Viewer blendet dann seine Einblendungen aus. |
 
-### 2.2 Schnittfunktionen (seit 0.4.0)
+### 2.3 Schnittfunktionen (seit 0.4.0)
 
 Alle Funktionen sind echte Operationen auf dem Projektmodell (`core/model/ClipEdits.kt`). Jede
 Bearbeitung wird sofort gespeichert, ist ein Schritt im Undo-Verlauf und wirkt sofort auf die
@@ -71,15 +100,15 @@ und Duplikate beginnen dann auf der nächsten Bildgrenze.
 **Meldungen** (z. B. „Dort ist kein Platz“, „1 Clip kopiert“) erscheinen jetzt oben unter der
 Kopfzeile, damit Werkzeuge und Timeline im Daumenbereich frei bleiben.
 
-### 2.3 Multitrack-Timeline (seit 0.3.0)
+### 2.4 Multitrack-Timeline (seit 0.3.0)
 
 | Bereich | Stand |
 |---|---|
 | **Spuren** | Standard: **V4, V3, V2, V1** (oben) und **A1, A2, A3, A4** (unten). Weitere Spuren über „+ Spur“ (Videospuren kommen oben hinzu, Audiospuren unten; IDs werden nie doppelt vergeben). Spuren lassen sich löschen; je Typ bleibt mindestens eine erhalten. |
 | **Technische Unabhängigkeit** | Jede Spur ist ein eigenes Objekt im Projekt mit eigener Clipliste und eigenen Zuständen: sichtbar (Video), stumm, solo, Lautstärke (Audio), gesperrt. Alle Zustände werden gespeichert, sind rückgängig machbar und wirken auf Bearbeitung und Wiedergabe. |
 | **Überlagerung** | Clips auf verschiedenen Videospuren dürfen sich zeitlich überlappen; die oberste sichtbare Spur liegt im Bild vorne. Der Viewer zeigt die Anzahl der Ebenen („2 Ebenen“). Innerhalb einer Spur verhindert eine Kollisionsprüfung Überlappungen. |
-| **Clips verschieben** | Siehe 2.2: zeitlich und auf jede andere Spur gleichen Typs, einzeln oder als Gruppe. Verknüpfter Originalton weicht auf die nächste freie Audiospur aus, wenn seine Spur belegt ist (wie in Resolve). Gesperrte Spuren lehnen Änderungen ab. |
-| **Mehrspur-Audio** | **Jede Audiospur hat einen eigenen Media3-Player** und spielt ihre Clips als durchgehende Sequenz: Lücken werden mit Stille gefüllt, Clips auf Quell-In/Out beschnitten. Alle Spuren laufen gleichzeitig, Android mischt sie. Sie folgen der Timeline-Uhr und werden bei mehr als 120 ms Abweichung nachgeführt. Stumm, Solo und Lautstärke wirken sofort pro Spur. Beim Originalton von Videos ist die Bilddekodierung abgeschaltet. |
+| **Clips verschieben** | Siehe 2.3: zeitlich und auf jede andere Spur gleichen Typs, einzeln oder als Gruppe. Verknüpfter Originalton weicht auf die nächste freie Audiospur aus, wenn seine Spur belegt ist (wie in Resolve). Gesperrte Spuren lehnen Änderungen ab. |
+| **Mehrspur-Audio** | Seit 0.6.0 über den Echtzeit-Mixer (siehe 2.1). |
 | **Horizontal scrollen** | Wischen, mit Schwung (Spline-Ausrollen wie bei Android-Listen). Der Playhead wird bei Wiedergabe und Sprüngen sichtbar gehalten, außer während der Nutzer die Timeline berührt. |
 | **Vertikal scrollen** | Wischen in der Spurfläche oder auf den Spurköpfen; die Spurköpfe laufen exakt mit. |
 | **Zoom** | Zwei-Finger-Geste um den Fingermittelpunkt, von Übersicht bis Einzelbild. Schaltfläche „Einpassen“ zeigt die ganze Timeline. Zoomstufe in Prozent. |
@@ -90,7 +119,7 @@ Kopfzeile, damit Werkzeuge und Timeline im Daumenbereich frei bleiben.
 | **Audio-Clips mit Wellenform** | **Echte Wellenformen:** Die Tonspur wird dekodiert (MediaCodec, WAV direkt gelesen), 50 Spitzenwerte pro Sekunde, gecacht und logarithmisch (dB) dargestellt. Bis zur Berechnung erscheint ein deutlich blasser Platzhalter mit dem Hinweis „Wellenform wird berechnet …“. |
 | **Viewer** | Zeigt beim Scrubben und Abspielen das Filmstreifen-Bild der obersten Ebene an der aktuellen Quellzeit, bis die Video-Engine echte Bilder liefert. |
 
-### 2.4 Medienmanagement (seit 0.2.0)
+### 2.5 Medienmanagement (seit 0.2.0)
 
 | Bereich | Stand |
 |---|---|
@@ -105,7 +134,7 @@ Kopfzeile, damit Werkzeuge und Timeline im Daumenbereich frei bleiben.
 | **Dateiinformationen** | Detailbereich im Player: Datei, Video/Bild, Audio, Status und Verwendung in der Timeline. Im Hochformat unter dem Bild, im Querformat als Seitenleiste. |
 | **Zur Timeline** | Aus dem Pool (einzeln oder Mehrfachauswahl, in Import-Reihenfolge) oder direkt aus dem Player. Video → V1 und Originalton verknüpft auf A1; Audio → A2; Bilder → V1 mit 5 s. Der Editor übernimmt die Änderung sofort und kann sie rückgängig machen. |
 
-### 2.5 Grundgerüst (seit 0.1.0)
+### 2.6 Grundgerüst (seit 0.1.0)
 
 | Bereich | Stand |
 |---|---|
@@ -113,7 +142,7 @@ Kopfzeile, damit Werkzeuge und Timeline im Daumenbereich frei bleiben.
 | **Neues Projekt** | Seitenverhältnis (16:9, 9:16, 1:1, 4:5, 21:9), Auflösung (720p bis 4K), Bildrate (23,976 bis 60 fps) |
 | **Projekte öffnen** | Suche, Sortierung, Löschen |
 | **Schnittoberfläche** | Layout im Stil von Resolve, Hoch- und Querformat. Werkzeug **„Medien“** öffnet den Medienpool. |
-| **Bearbeitung** | Siehe 2.2 |
+| **Bearbeitung** | Siehe 2.3 |
 | **Projekteinstellungen** | Video- und Audioformat, Infos, Löschen |
 | **Speicherung** | Jede Änderung sofort und atomar als JSON (`files/projects/*.vep.json`). Ältere Projektdateien bleiben lesbar. |
 
@@ -134,7 +163,7 @@ app                     Einstieg, Navigation, manuelle DI (AppContainer), Gerät
 ├── core/data           ProjectRepository + FileProjectRepository (JSON)
 ├── core/model          Reines Kotlin: Projekt, Timeline, MediaAsset, MediaFileFormat, MediaInfo, TimelineOps
 │
-├── engine/api          Reines Kotlin: Engine-Schnittstellen inkl. MediaServices
+├── engine/api          Reines Kotlin: Engine-Schnittstellen inkl. MediaServices, Audio-DSP (Mixer, Resampler)
 ├── engine/android      Android-Implementierung (Bordmittel + Media3)
 │
 └── tools/screenshots   Screenshot-Tests aller Bildschirme (Paparazzi, ohne Gerät)
@@ -185,8 +214,9 @@ UI (Compose) ──Aktion──▶ ViewModel ──ClipEdits/TimelineOps──�
 | `RenderTarget` | Plattformneutrale Bildausgabe (`handle` = `android.view.Surface`) | TextureView-Surface aus `feature/media` |
 | `ThumbnailProvider.filmstrip` | Filmstreifen-Sprite (n Einzelbilder) | MediaMetadataRetriever, kurze Clips bildgenau |
 | `WaveformProvider` | Wellenform (Spitzenwerte) | `AndroidWaveformProvider`: MediaExtractor + MediaCodec, Festplatten- und Speicher-Cache |
-| `PlaybackEngine` | Timeline-Uhr, steuert Audio | `TimelinePlaybackEngine` |
-| `AudioEngine` | Mehrspur-Wiedergabe, Zustand je Spur (`tracks`) | `MultiTrackAudioEngine`: ein ExoPlayer je Audiospur (ConcatenatingMediaSource2 aus Stille + beschnittenen Clips) |
+| `PlaybackEngine` | Timeline-Uhr; folgt während der Wiedergabe der Audio-Master-Uhr | `TimelinePlaybackEngine` (über `AudioTransport`: start/stop/seek/clockUs) |
+| `AudioEngine` | Echtzeit-Mischung, Pegel (`mixerMeters`), Zustand je Spur, Ausgabestatus | `MixerAudioEngine` (Audio-Thread + `AudioTrack`), `AudioConformer` (Aufbereitung, Memory-Mapping) |
+| `engine/api/audio` (reines Kotlin, JVM-getestet) | `MixPlan` (unveränderlicher Mischplan aus dem Projekt), `AudioMixer` (Signalkette, Glättung, Limiter, Pegel), `StereoResampler` (Sinc), `ChannelMapping` | – |
 | `ExportEngine` | Export | Platzhalter |
 
 ### 3.4 Timeline-Oberfläche
@@ -239,7 +269,8 @@ UI (Compose) ──Aktion──▶ ViewModel ──ClipEdits/TimelineOps──�
 |---|---|
 | Build | Gradle 8.14.3, AGP 8.10.1, Version-Catalog |
 | UI | Compose BOM 2025.05.00, Material 3, Navigation Compose 2.9 (typsichere Routen) |
-| Medien | Media3 ExoPlayer 1.6.1; Android MediaExtractor/MediaMetadataRetriever |
+| Medien | Media3 ExoPlayer 1.6.1 (Medienpool-Player); Android MediaExtractor/MediaCodec/MediaMetadataRetriever |
+| Audio | 48 kHz, 32-Bit-Float intern, 5-ms-Blöcke, `AudioTrack` Low-Latency, Cache 16-Bit-PCM (192 KB/s) |
 | Persistenz | kotlinx.serialization (JSON), atomar, abwärtskompatibel |
 | Release-Build | R8 + Ressourcen-Shrinking (APK ca. 2 MB) |
 
@@ -247,11 +278,28 @@ UI (Compose) ──Aktion──▶ ViewModel ──ClipEdits/TimelineOps──�
 
 | Ebene | Inhalt |
 |---|---|
-| **Unit-Tests (JVM)** | **Schnittfunktionen** (`ClipEditsTest`, 24 Tests: Gruppenverschiebung, Spurwechsel mit Ausweichen, Kollision, Nudge, Trim an Bildgrenzen, Quell- und Nachbargrenzen, Quellende, Mindestlänge, Standbilder, Trim zum Abspielkopf, Teilen mit Quellkontinuität, Ripple-Löschen, Kopieren/Einfügen mit Verknüpfung und Ausweichen, Duplizieren, Verknüpfen, Sperren), Timeline-Operationen, **Multitrack** (Standardspuren, Spuren hinzufügen/löschen, eindeutige IDs, Überlagerung auf verschiedenen Spuren, Kollision auf derselben Spur, Typ- und Sperrprüfung, verknüpfter Ton weicht aus, stumm/solo), Timecode, Formaterkennung, Medienbeschreibungen, alte Projektdateien, Repository |
-| **Screenshots (Paparazzi)** | 25 Bildschirmzustände, darunter Einzelspur-Ansicht Video (hoch) und Audio (quer), darunter Mehrfachauswahl mit Trim-Griffen, darunter Multitrack-Editor hoch/quer mit Filmstreifen, Wellenformen und Überlagerung sowie Platzhalter-Zustand |
+| **Unit-Tests (JVM)** | **Audio-DSP** (`AudioMixerTest`, `ResamplerTest`, 15 Tests: Summe der Spuren, Clip-/Spur-/Master-Verstärkung, stumm/solo/Master stumm, Panorama, samplegenauer Clipstart, Quell-In, Fades, Keyframes, Limiter und Übersteuerung, Glättung von Reglersprüngen, Ein-/Ausblendung ohne Knacken, Pegelanzeige; Resampling 44,1 → 48 kHz mit < 0,3 % Abweichung, Anti-Aliasing > 40 dB, stückweise = am Stück, Kanalabbildung), **Audio-Modell** (`AudioMixTest`, 8 Tests: dB, Panorama-Gesetz, Fade-Kurve, Keyframe-Interpolation und -Verankerung beim Trimmen, Teilen, Fade-Begrenzung, alle Audio-Bearbeitungen), **Schnittfunktionen** (`ClipEditsTest`, 24 Tests: Gruppenverschiebung, Spurwechsel mit Ausweichen, Kollision, Nudge, Trim an Bildgrenzen, Quell- und Nachbargrenzen, Quellende, Mindestlänge, Standbilder, Trim zum Abspielkopf, Teilen mit Quellkontinuität, Ripple-Löschen, Kopieren/Einfügen mit Verknüpfung und Ausweichen, Duplizieren, Verknüpfen, Sperren), Timeline-Operationen, **Multitrack** (Standardspuren, Spuren hinzufügen/löschen, eindeutige IDs, Überlagerung auf verschiedenen Spuren, Kollision auf derselben Spur, Typ- und Sperrprüfung, verknüpfter Ton weicht aus, stumm/solo), Timecode, Formaterkennung, Medienbeschreibungen, alte Projektdateien, Repository |
+| **Screenshots (Paparazzi)** | 28 Bildschirmzustände, darunter Audio-Bereich Clip und Mixer (hoch und quer), darunter Einzelspur-Ansicht Video (hoch) und Audio (quer), darunter Mehrfachauswahl mit Trim-Griffen, darunter Multitrack-Editor hoch/quer mit Filmstreifen, Wellenformen und Überlagerung sowie Platzhalter-Zustand |
 | **Gerätetests (Emulator, Android 10)** | Mit echten, per ffmpeg erzeugten Dateien in allen 7 Formaten (`app/src/androidTest/assets/media`). Siehe unten. |
 
 **Gerätetests im Detail**
+
+- `AudioEngineDeviceTest` – mit vier Testtönen (300 Hz WAV 44,1 kHz mono, 700 Hz MP3, 1100 Hz AAC,
+  1900 Hz WAV 48 kHz), jede Frequenz im Ausgangssignal einzeln gemessen (Goertzel):
+  - Aufbereitung aller Formate (auch Ton aus MP4) auf 48 kHz, Länge stimmt (± 60 ms).
+  - Vier Spuren gleichzeitig: jede Frequenz in voller Höhe im Mix (± 0,5 dB). A2 stumm: nur 700 Hz
+    verschwindet (> 60 dB), die anderen unverändert. Solo A3: nur 1100 Hz. Spur 50 % = −6,0 dB,
+    Clip −12 dB = −12 dB, Panorama ganz links: rechts > 60 dB leiser, Master −6 dB auf alle,
+    Master stumm = Stille, Fade-In/-Out, Keyframe-Rampe auf −20 dB, Clipstart bei 0,5 s auf ± 2
+    Samples genau.
+  - Echtzeit: Uhr läuft exakt in Echtzeit (Verhältnis 1,000), alle vier Spuren mit Pegel, Bild
+    folgt der Audio-Uhr (< 40 ms), Stummschalten während der Wiedergabe wirkt nur auf die Spur,
+    Sprung während der Wiedergabe (500 → 508 ms), Pause hält die Uhr an, 0 Aussetzer.
+- `AudioUiTest`: Musik-Clip antippen, Fade-Out am Griff ziehen (→ 1,00 s), Audio-Bereich:
+  Clip-Lautstärke −3/−6/−9 dB in einem Zug → **ein** Rückgängig setzt auf 0 dB zurück,
+  Fade In/Out per Regler, Keyframes bei 2 s und 3 s setzen, Pegel −20 dB, zurückspringen, löschen;
+  Mixer: A1-Fader −12 dB, A2 Panorama L 50, A2 stumm, A3 solo an/aus, Master −3 dB, Limiter aus/an;
+  Wiedergabe mit Pegelanzeige und Status „48 kHz · Latenz …“. Bildschirmfotos 21–22.
 
 - `FocusModeUiTest` (Smartphone-Emulator, Pixel-6-Profil, hoch und quer): V2 über das
   Vergrößern-Symbol öffnen → Übersicht ausgeblendet, Spur nutzt die volle Breite, Zoom 250 %; Clip
@@ -294,7 +342,7 @@ UI (Compose) ──Aktion──▶ ViewModel ──ClipEdits/TimelineOps──�
   hinzufügen, Wiedergabe (Timecode läuft von 2 s bis zum Ende, 7 s) und Querformat. Dabei
   entstehen Bildschirmfotos.
 
-Stand Build 31 (Version 0.5.0): **20 von 20 Gerätetests bestanden** auf dem Emulator (Android 10, Pixel-6-Profil).
+Stand Build 36 (Version 0.6.0): **23 von 23 Gerätetests bestanden** auf dem Emulator (Android 10, Pixel-6-Profil).
 
 - `MediaEngineDeviceTest.probeReadsAllSupportedFormats`: Format, Typ, Dauer (±150 ms),
   Auflösung, Bildrate, Abtastrate, Kanäle und Codecs aller 7 Formate
@@ -342,10 +390,12 @@ Store-Veröffentlichung ist er durch einen geheimen Schlüssel zu ersetzen.
 - Der **Timeline-Viewer** zeigt Filmstreifen-Einzelbilder, noch kein flüssiges Video. Überlagerte
   Ebenen werden noch nicht zusammengesetzt; es ist nur die oberste zu sehen. Der **Ton** der
   Timeline ist dagegen echt.
-- Synchronisation der Audiospuren über die Timeline-Uhr: Beim Nachführen nach mehr als 120 ms
-  Abweichung kann ein kurzer Ruckler hörbar sein. Ein sample-genauer Mixer folgt mit der Audio-Engine.
-- Kein Audiofokus während der Timeline-Wiedergabe, damit sich die Spurplayer nicht gegenseitig
-  pausieren.
+- Audio: Die Latenz hängt vom Gerät ab. Auf dem Emulator liegt sie bei etwa 100–130 ms, weil er keinen
+  Low-Latency-Ausgang bietet; auf echten Geräten mit Low-Latency-Pfad sind 20–40 ms zu erwarten
+  (auf einem echten Gerät noch nicht gemessen). Kein Audiofokus während der Timeline-Wiedergabe.
+- Der Audio-Cache (192 KB je Sekunde Ton) wird noch nicht automatisch aufgeräumt. Neue Medien
+  sind stumm, bis sie aufbereitet sind (meist unter einer Sekunde; der Status zeigt es an).
+- Panorama gibt es je Spur, nicht je Clip; EQ und Effekte fehlen noch.
 - Hinzufügen aus dem Medienpool hängt hinten an V1 an (noch kein Drag & Drop an eine Position).
 - Ripple wirkt beim Löschen; Ripple-Trimmen, Rollen, Slip und Slide fehlen noch. Einfügen
   überschreibt nie, sondern weicht auf freie Spuren aus.
@@ -365,8 +415,8 @@ Store-Veröffentlichung ist er durch einen geheimen Schlüssel zu ersetzen.
    (echtes Bild, Überlagerung mit Deckkraft und Bild-in-Bild).
 2. **Erweiterter Schnitt:** Ripple-/Roll-Trim, Slip und Slide, Einfügen/Überschreiben-Modus,
    Drag & Drop aus dem Medienpool an eine Position, Marker, Spuren umbenennen und umsortieren.
-3. **Audio-Engine:** sample-genauer Mixer (Oboe/AAudio) statt Player je Spur, Pegelanzeige je
-   Spur, Lautstärke-Hüllkurven pro Clip.
+3. **Audio:** EQ und Kompressor je Spur, Audio-Export über denselben Mixer (`renderOffline`
+   existiert bereits), Cache-Verwaltung, Lautheitsmessung (LUFS), Aufnahme (Voiceover).
 4. **Medienpool:** Ordner/Bins, Sortierung, Suche, Proxy-Erzeugung für 4K, URI-Berechtigungen
    beim Entfernen freigeben.
 5. **Export** mit Media3 Transformer und Foreground-Service.
@@ -376,12 +426,12 @@ Store-Veröffentlichung ist er durch einen geheimen Schlüssel zu ersetzen.
 ```
 .github/workflows/android.yml       CI: Tests, APKs, Screenshots, Emulator-Gerätetests, Release
 app/src/androidTest/                Gerätetests + Testmedien (MP4, MOV, WAV, MP3, AAC, JPG, PNG)
-core/model/                         Projekt, Timeline, TimelineOps, ClipEdits (Schnitt), MediaAsset, MediaInfo (+ Tests)
+core/model/                         Projekt, Timeline, TimelineOps, ClipEdits (Schnitt), AudioMix (Audio-Mathematik, AudioEdits), MediaAsset (+ Tests)
 core/data/                          ProjectRepository, FileProjectRepository (+ Tests)
 core/designsystem/                  Theme, Komponenten, AsyncFileImage/ImageMemoryCache
-engine/api/                         Schnittstellen: MediaServices, MediaProbe, ThumbnailProvider, PreviewPlayer …
+engine/api/                         Schnittstellen: MediaServices, AudioEngine, MediaProbe …; audio/: MixPlan, AudioMixer, StereoResampler (+ Tests)
 engine/android/                     AndroidMediaProbe, AndroidThumbnailProvider, AndroidWaveformProvider, Media3PreviewPlayer,
-                                    MultiTrackAudioEngine, TimelinePlaybackEngine, PreviewEditorEngine
+                                    MixerAudioEngine, AudioConformer, TimelinePlaybackEngine, PreviewEditorEngine
 feature/media/                      MediaPoolScreen, MediaPlayerScreen (+ ViewModels)
 feature/editor/                     EditorScreen, TimelinePane (Lineal, Spurköpfe, Spurfläche, Gesten, Trim-Griffe),
                                     FocusTrackPane (Einzelspur-Ansicht), TimelineEditBar, timeline/TimelineState
