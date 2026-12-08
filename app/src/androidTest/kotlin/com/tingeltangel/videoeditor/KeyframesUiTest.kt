@@ -122,8 +122,10 @@ class KeyframesUiTest {
         return Offset((seconds * pps - scrollX).toFloat(), (top + bottom) / 2f - tracks.top)
     }
 
-    private fun tapClip(trackId: String, seconds: Double) {
-        compose.onNodeWithTag("timeline_tracks").performTouchInput { click(lanePoint(trackId, seconds).let { it.copy(y = it.y - 18f) }) }
+    private fun tapClip(trackId: String, seconds: Double, offsetY: Float = -18f) {
+        // Abstand zum vorigen Tippen auf der Testuhr: kein Doppeltippen (das öffnet die Einzelspur)
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onNodeWithTag("timeline_tracks").performTouchInput { click(lanePoint(trackId, seconds).let { it.copy(y = it.y + offsetY) }) }
         compose.waitForIdle()
     }
 
@@ -180,6 +182,28 @@ class KeyframesUiTest {
             compose.waitFor(hasTestTag("timeline_tracks"))
             compose.waitFor(hasTestTag("video_surface"))
             Thread.sleep(1_000)
+
+            // Musik zuerst (A1 ist nach dem Öffnen sichtbar): laut beginnen, langsam leiser
+            tapClip("A1", 2.0, offsetY = 0f)
+            compose.waitFor(hasText("1 Clip"))
+            compose.onNode(hasText("Keyframes") and hasClickAction()).performClick()
+            try {
+                compose.waitFor(hasContentDescription("Eigenschaft Lautstärke"))
+            } catch (e: Throwable) {
+                TestMedia.screenshot("kf_fehler_musik")
+                throw AssertionError("Musik nicht ausgewählt (Einzelspur-Ansicht: ${compose.onAllNodes(hasTestTag("focus_pane"), useUnmergedTree = true).fetchSemanticsNodes().size})", e)
+            }
+            seek(0.0)
+            click("Keyframe setzen")
+            waitStored("Lautstärke-Keyframe 0 dB") { it.findClip("musik")!!.keys(AnimTarget.VOLUME).map { k -> k.sourceUs to k.value } == listOf(0L to 0f) }
+            seek(3.0)
+            setProgress("Keyframe-Wert Lautstärke", -30f)
+            waitStored("−30 dB bei 3 s") { t -> t.findClip("musik")!!.keys(AnimTarget.VOLUME).let { k -> k.size == 2 && k[1].sourceUs == 3_000_000L && abs(k[1].value + 30f) < 0.01f } }
+            tapLane("lane_volume", 0.0, 0.0, 4.0)
+            click("Verlauf Ease Out")
+            waitStored("Ease Out") { it.findClip("musik")!!.keys(AnimTarget.VOLUME)[0].easing == Easing.EASE_OUT }
+            seek(1.5)
+            TestMedia.screenshot("37_keyframes_lautstaerke")
 
             // Ganze Timeline (8 s) einpassen, V1 sichtbar machen, Rot auswählen, Kategorie Keyframes
             click("Timeline einpassen")
@@ -254,30 +278,6 @@ class KeyframesUiTest {
             click("Rückgängig")
             waitStored("wiederhergestellt") { it.findClip("blau")!!.keys(AnimTarget.SCALE).size == 2 }
 
-            // Musik: laut beginnen, langsam leiser (Audio-Bereich holt A1 ins Bild)
-            compose.onNode(hasText("Audio") and hasClickAction()).performClick()
-            compose.waitForIdle()
-            Thread.sleep(1_200) // die Timeline rollt A1 ins Bild
-            tapClip("A1", 2.0)
-            try {
-                compose.waitUntil(5_000) { runCatching { compose.text("audio_clip_name") == "Musik" }.getOrDefault(false) }
-            } catch (e: Throwable) {
-                TestMedia.screenshot("kf_fehler_musik")
-                throw AssertionError("Musik nicht ausgewählt", e)
-            }
-            compose.onNode(hasText("Keyframes") and hasClickAction()).performClick()
-            compose.waitFor(hasContentDescription("Eigenschaft Lautstärke"))
-            seek(0.0)
-            click("Keyframe setzen")
-            waitStored("Lautstärke-Keyframe 0 dB") { it.findClip("musik")!!.keys(AnimTarget.VOLUME).map { k -> k.sourceUs to k.value } == listOf(0L to 0f) }
-            seek(3.0)
-            setProgress("Keyframe-Wert Lautstärke", -30f)
-            waitStored("−30 dB bei 3 s") { t -> t.findClip("musik")!!.keys(AnimTarget.VOLUME).let { k -> k.size == 2 && k[1].sourceUs == 3_000_000L && abs(k[1].value + 30f) < 0.01f } }
-            tapLane("lane_volume", 0.0, 0.0, 4.0)
-            click("Verlauf Ease Out")
-            waitStored("Ease Out") { it.findClip("musik")!!.keys(AnimTarget.VOLUME)[0].easing == Easing.EASE_OUT }
-            seek(1.5)
-            TestMedia.screenshot("37_keyframes_lautstaerke")
             log("gespeichert: ${describe(stored())}")
         }
     }
