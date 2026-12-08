@@ -235,10 +235,11 @@ private fun StudioHeader(state: EditorUiState, studio: LookStudioState, actions:
                 modifier = Modifier.testTag("studio_clip_name"),
             )
             Text(
-                if (studio.dirty) "Nicht übernommen" else if (compact) "Farbe & Effekte" else "Farbe & Effekte · Vorschau",
+                if (studio.dirty) "● Geändert" else "Farbe & Effekte",
                 style = MaterialTheme.typography.labelSmall,
                 color = if (studio.dirty) VeColors.Accent else VeColors.TextTertiary,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.testTag("studio_status"),
             )
         }

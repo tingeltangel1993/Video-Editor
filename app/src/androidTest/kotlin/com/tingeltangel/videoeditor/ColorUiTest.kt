@@ -201,6 +201,12 @@ class ColorUiTest {
             }
             click("Kurve B wählen")
             compose.onNodeWithTag("curve_editor").performTouchInput { click(Offset(width * 0.25f, height * 0.9f)) }
+            // Einzelnes Tippen zählt erst nach Ablauf der Doppeltipp-Zeit – auf den neuen Punkt warten
+            compose.waitUntil(5_000) {
+                val points = compose.onNodeWithTag("curve_editor", useUnmergedTree = true).fetchSemanticsNode()
+                    .config.getOrNull(SemanticsProperties.StateDescription).orEmpty()
+                points.count { it == '(' } == 3
+            }
             TestMedia.screenshot("28_kurven")
 
             // LUT: importierte LUT wählen, Intensität 50 %, dann Werks-LUT

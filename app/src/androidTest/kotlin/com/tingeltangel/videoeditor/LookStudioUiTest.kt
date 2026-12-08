@@ -174,7 +174,7 @@ class LookStudioUiTest {
             Log.i("DeviceTest", "Studio: Sättigung −100 → ${"%.1f".format(grey.saturation)}")
             assertTrue("sofort grau (${grey.saturation})", grey.saturation < 8)
             assertTrue("noch nicht gespeichert", stored().findClip(videoId)!!.look.isNeutral)
-            assertEquals("Nicht übernommen", compose.text("studio_status"))
+            assertEquals("● Geändert", compose.text("studio_status"))
 
             // Entwurfsqualität beim Ziehen eines Reglers, danach wieder volle Auflösung
             val before = draftFrames()
