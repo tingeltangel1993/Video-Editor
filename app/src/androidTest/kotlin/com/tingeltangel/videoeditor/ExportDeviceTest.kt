@@ -346,7 +346,7 @@ class ExportDeviceTest {
         assertEquals(360, v.format.getInteger(MediaFormat.KEY_HEIGHT))
         assertEquals(150, v.samples)
         assertEquals(0L, v.firstPts)
-        assertEquals(4_966_667L, v.lastPts)
+        assertEquals(4_966_667.0, v.lastPts.toDouble(), 1.0)
         assertTrue("ein Schlüsselbild je Sekunde", v.syncFrames >= 5)
         assertEquals("audio/mp4a-latm", a.mime)
         assertEquals(48_000, a.format.getInteger(MediaFormat.KEY_SAMPLE_RATE))

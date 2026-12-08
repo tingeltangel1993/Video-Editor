@@ -11,6 +11,7 @@ import com.tingeltangel.videoeditor.core.data.ProjectRepository
 import com.tingeltangel.videoeditor.engine.android.AndroidEditorEngineFactory
 import com.tingeltangel.videoeditor.engine.android.AndroidMediaServices
 import com.tingeltangel.videoeditor.engine.api.EditorEngineFactory
+import com.tingeltangel.videoeditor.engine.api.ExportEngine
 import com.tingeltangel.videoeditor.engine.api.MediaServices
 import java.io.File
 
@@ -21,6 +22,8 @@ class VideoEditorApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        // Läuft ein Export, hält ein Vordergrund-Dienst die App mit Fortschritt in der Benachrichtigung am Leben.
+        ExportService.observe(this, container.exporter)
     }
 }
 
@@ -39,8 +42,12 @@ class AppContainer(context: Context) {
     /** Eingebaute und importierte LUTs (.cube). */
     val lutRepository: LutRepository = FileLutRepository(File(context.filesDir, "luts"))
 
-    val engineFactory: EditorEngineFactory =
-        AndroidEditorEngineFactory(context) { id -> lutRepository.load(id) }
+    private val androidEngines = AndroidEditorEngineFactory(context) { id -> lutRepository.load(id) }
+
+    val engineFactory: EditorEngineFactory = androidEngines
+
+    /** Ein Export für die ganze App (läuft weiter, wenn der Editor geschlossen wird). */
+    val exporter: ExportEngine get() = androidEngines.exporter
 
     val mediaServices: MediaServices =
         AndroidMediaServices(context)

@@ -388,11 +388,16 @@ fun EditorScreen(
     val storagePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) viewModel.startExport() else viewModel.reportMessage("Ohne Speicherberechtigung kann nicht in die Mediathek gespeichert werden")
     }
+    // Android 13+: Benachrichtigung mit Export-Fortschritt erlauben lassen (der Export läuft auch ohne)
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     val exportActions = remember(viewModel) {
         ExportActions(
             onClose = viewModel::closeExport,
             onUpdate = viewModel::updateExportSettings,
             onStart = {
+                if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                }
                 val permission = android.Manifest.permission.WRITE_EXTERNAL_STORAGE
                 if (Build.VERSION.SDK_INT < 29 && context.checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
                     storagePermission.launch(permission)

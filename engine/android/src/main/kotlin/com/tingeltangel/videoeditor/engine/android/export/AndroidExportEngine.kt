@@ -441,7 +441,7 @@ private class ExportJob(
                 } else if (!renderer.renderExact(project, t, w, h, 0)) {
                     inexact++
                 }
-                egl.setPresentationTime(window, t * 1_000L)
+                egl.setPresentationTime(window, t * 1_000L + 500L) // Mitte der Mikrosekunde: Encoder runden unterschiedlich
                 egl.swap(window)
                 drain(videoCodec, isVideo = true, endOfStream = false)
                 feedAudio(MixPlan.usToFrames(t + AUDIO_AHEAD_US, rate))
