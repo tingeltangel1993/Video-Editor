@@ -12,6 +12,7 @@ import android.net.Uri
 import android.opengl.EGLSurface
 import android.opengl.GLES30
 import android.os.Build
+import android.os.Bundle
 import android.os.Environment
 import android.os.StatFs
 import android.os.SystemClock
@@ -25,6 +26,10 @@ import com.tingeltangel.videoeditor.core.model.TrackType
 import com.tingeltangel.videoeditor.core.model.VideoCodec
 import com.tingeltangel.videoeditor.engine.android.AudioConformer
 import com.tingeltangel.videoeditor.engine.android.video.EglCore
+import com.tingeltangel.videoeditor.engine.android.video.Framebuffer
+import com.tingeltangel.videoeditor.engine.android.video.Gl
+import com.tingeltangel.videoeditor.engine.android.video.GlProgram
+import com.tingeltangel.videoeditor.engine.android.video.GlShaders
 import com.tingeltangel.videoeditor.engine.android.video.GlException
 import com.tingeltangel.videoeditor.engine.android.video.TimelineRenderer
 import com.tingeltangel.videoeditor.engine.api.EncoderInfo
@@ -233,14 +238,28 @@ object EncoderSelector {
         return ExportCapabilities(encoders, audio)
     }
 
-    /** Encoder, die Größe und Bildrate schaffen (Hardware zuerst). */
-    fun usable(settings: ExportSettings): List<MediaCodecInfo> {
+    /** Ein Encoder und ob das Bild gedreht gespeichert wird (Hochkant über einen Querformat-Encoder). */
+    class Choice(val info: MediaCodecInfo, val rotated: Boolean)
+
+    /**
+     * Encoder, die Größe und Bildrate schaffen – Hardware zuerst. Kann ein Encoder ein Hochkant-
+     * format nur quer, wird quer kodiert und als 90° gedreht markiert (Player drehen es zurück).
+     */
+    fun plan(settings: ExportSettings): List<Choice> {
         val s = settings.size
-        return candidates(settings.codec).filter { info ->
-            val caps = videoCaps(info, settings.codec) ?: return@filter false
-            runCatching { caps.areSizeAndRateSupported(s.width, s.height, settings.frameRate.fps) }.getOrDefault(false)
+        val fps = settings.frameRate.fps
+        return candidates(settings.codec).mapNotNull { info ->
+            val caps = videoCaps(info, settings.codec) ?: return@mapNotNull null
+            fun ok(w: Int, h: Int) = runCatching { caps.areSizeAndRateSupported(w, h, fps) }.getOrDefault(false)
+            when {
+                ok(s.width, s.height) -> Choice(info, rotated = false)
+                ok(s.height, s.width) -> Choice(info, rotated = true)
+                else -> null
+            }
         }
     }
+
+    fun usable(settings: ExportSettings): List<MediaCodecInfo> = plan(settings).map { it.info }
 
     fun check(settings: ExportSettings): String? {
         val all = candidates(settings.codec)
@@ -274,6 +293,8 @@ private class ExportJob(
         private set
     var rendererName = ""
         private set
+    var rotated = false
+        private set
 
     private val info = MediaCodec.BufferInfo()
     private var muxer: MediaMuxer? = null
@@ -300,22 +321,30 @@ private class ExportJob(
         var egl: EglCore? = null
         var window: EGLSurface? = null
         var renderer: TimelineRenderer? = null
+        var portrait: Framebuffer? = null
+        var blit: RotatedBlit? = null
         var inexact = 0
         try {
             // Video-Encoder: Hardware zuerst, bei Fehlern der nächste
             val format = MediaFormat.createVideoFormat(settings.codec.mime, w, h).apply {
                 setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
                 setInteger(MediaFormat.KEY_BIT_RATE, settings.videoBitrate)
-                setFloat(MediaFormat.KEY_FRAME_RATE, fps.fps.toFloat())
+                // Ganzzahlig, wo möglich: manche Encoder lesen die Bildrate nur so (Schlüsselbild-Abstand)
+                if (fps.denominator == 1) setInteger(MediaFormat.KEY_FRAME_RATE, fps.numerator) else setFloat(MediaFormat.KEY_FRAME_RATE, fps.fps.toFloat())
                 setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
             }
             var lastError: Throwable? = null
-            for (candidate in EncoderSelector.usable(settings)) {
+            for (choice in EncoderSelector.plan(settings)) {
+                val candidate = choice.info
                 try {
                     val codec = MediaCodec.createByCodecName(candidate.name)
                     try {
                         val caps = candidate.getCapabilitiesForType(settings.codec.mime)
                         val f = MediaFormat(format)
+                        if (choice.rotated) {
+                            f.setInteger(MediaFormat.KEY_WIDTH, h)
+                            f.setInteger(MediaFormat.KEY_HEIGHT, w)
+                        }
                         if (caps.encoderCapabilities?.isBitrateModeSupported(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR) == true) {
                             f.setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
                         }
@@ -323,6 +352,7 @@ private class ExportJob(
                         inputSurface = codec.createInputSurface()
                         codec.start()
                         video = codec
+                        rotated = choice.rotated
                         encoderName = candidate.name
                         hardware = EncoderSelector.isHardware(candidate)
                         break
@@ -336,7 +366,7 @@ private class ExportJob(
                 }
             }
             val videoCodec = video ?: throw lastError ?: IllegalStateException("Kein passender ${settings.codec.label}-Encoder")
-            Log.i(AndroidExportEngine.TAG, "Export ${w}×$h, ${fps.label}, ${settings.codec.label} ${settings.videoBitrate / 1000} kbit/s über $encoderName (Hardware $hardware), AAC ${settings.audioBitrateKbps} kbit/s, $totalFrames Bilder")
+            Log.i(AndroidExportEngine.TAG, "Export ${w}×$h${if (rotated) " (quer kodiert, 90° gedreht)" else ""}, ${fps.label}, ${settings.codec.label} ${settings.videoBitrate / 1000} kbit/s über $encoderName (Hardware $hardware), AAC ${settings.audioBitrateKbps} kbit/s, $totalFrames Bilder")
 
             // Audio-Encoder (AAC-LC, Stereo, 48 kHz)
             val audioFormat = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, rate, 2).apply {
@@ -355,8 +385,13 @@ private class ExportJob(
             egl.makeCurrent(window)
             renderer = TimelineRenderer(context, luts)
             rendererName = GLES30.glGetString(GLES30.GL_RENDERER) ?: ""
+            if (rotated) {
+                portrait = Framebuffer(w, h)
+                blit = RotatedBlit()
+            }
 
             muxer = MediaMuxer(output.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            if (rotated) muxer!!.setOrientationHint(90)
             val mixPlan = MixPlan.build(project, rate)
             val mixer = AudioMixer(rate, AUDIO_BLOCK)
             val pcm = FloatArray(AUDIO_BLOCK * 2)
@@ -397,7 +432,15 @@ private class ExportJob(
                 drain(videoCodec, isVideo = true, endOfStream = false)
                 val t = ExportPlan.frameTimeUs(i, fps)
                 egl.makeCurrent(window)
-                if (!renderer.renderExact(project, t, w, h, 0)) inexact++
+                // Ein Schlüsselbild je Sekunde (Springen im Player), auch wenn der Encoder das Intervall nicht beachtet
+                if (i > 0 && i % fps.nominalFps == 0L) videoCodec.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) })
+                val target = portrait
+                if (target != null) {
+                    if (!renderer.renderExact(project, t, w, h, target.fbo)) inexact++
+                    blit!!.draw(target.texture, h, w)
+                } else if (!renderer.renderExact(project, t, w, h, 0)) {
+                    inexact++
+                }
                 egl.setPresentationTime(window, t * 1_000L)
                 egl.swap(window)
                 drain(videoCodec, isVideo = true, endOfStream = false)
@@ -414,6 +457,8 @@ private class ExportJob(
             muxer!!.stop()
             return ExportStats(totalFrames, videoDurationUs, w, h, encoderName, hardware, inexact)
         } finally {
+            runCatching { blit?.release() }
+            runCatching { portrait?.release() }
             runCatching { renderer?.release() }
             runCatching { window?.let { egl?.releaseSurface(it) } }
             runCatching { egl?.release() }
@@ -484,6 +529,40 @@ private class ExportJob(
         /** Ton läuft dem Bild etwas voraus, damit der Muxer gleichmäßig verschachteln kann. */
         const val AUDIO_AHEAD_US = 200_000L
         const val DRAIN_TIMEOUT_MS = 10_000L
+    }
+}
+
+/** Zeichnet eine Fläche um 90° gedreht in die Encoder-Fläche (gespeichert quer, angezeigt hochkant). */
+private class RotatedBlit {
+    private val program = GlProgram(GlShaders.VERTEX, FRAGMENT)
+    private val quad = Gl.floatBuffer(floatArrayOf(-1f, -1f, 0f, 0f, 1f, -1f, 1f, 0f, -1f, 1f, 0f, 1f, 1f, 1f, 1f, 1f))
+
+    fun draw(texture: Int, outW: Int, outH: Int) {
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        GLES30.glViewport(0, 0, outW, outH)
+        GLES30.glDisable(GLES30.GL_BLEND)
+        program.use()
+        program.texture("uTex", GLES30.GL_TEXTURE_2D, texture, 0)
+        quad.position(0)
+        GLES30.glEnableVertexAttribArray(0)
+        GLES30.glVertexAttribPointer(0, 2, GLES30.GL_FLOAT, false, 16, quad)
+        quad.position(2)
+        GLES30.glEnableVertexAttribArray(1)
+        GLES30.glVertexAttribPointer(1, 2, GLES30.GL_FLOAT, false, 16, quad)
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
+    }
+
+    fun release() = program.release()
+
+    companion object {
+        // Gespeichertes Bild = angezeigtes Bild 90° gegen den Uhrzeigersinn; der Player dreht um 90° zurück.
+        const val FRAGMENT = """#version 300 es
+precision mediump float;
+in vec2 vUv;
+uniform sampler2D uTex;
+out vec4 fragColor;
+void main() { fragColor = vec4(texture(uTex, vec2(vUv.y, 1.0 - vUv.x)).rgb, 1.0); }
+"""
     }
 }
 

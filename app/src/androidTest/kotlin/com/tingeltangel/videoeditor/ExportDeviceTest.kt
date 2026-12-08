@@ -431,8 +431,23 @@ class ExportDeviceTest {
             val v = tracks(Uri.parse(ok.uri)).first { it.mime.startsWith("video/") }
             val size = settings.size
             assertEquals(settings.codec.mime, v.mime)
-            assertEquals(size.width, v.format.getInteger(MediaFormat.KEY_WIDTH))
-            assertEquals(size.height, v.format.getInteger(MediaFormat.KEY_HEIGHT))
+            // Hochkant kann quer kodiert und als gedreht markiert sein: angezeigte Größe prüfen
+            val rotation = if (v.format.containsKey(MediaFormat.KEY_ROTATION)) v.format.getInteger(MediaFormat.KEY_ROTATION) else 0
+            val stored = v.format.getInteger(MediaFormat.KEY_WIDTH) to v.format.getInteger(MediaFormat.KEY_HEIGHT)
+            val shown = if (rotation % 180 != 0) stored.second to stored.first else stored
+            assertEquals("Größe (gespeichert ${stored.first}×${stored.second}, Drehung $rotation°)", size.width to size.height, shown)
+            if (size.height > size.width) {
+                // Bild steht richtig: oben im Hochkantbild liegt oben
+                val frame = MediaMetadataRetriever().run { setDataSource(context, Uri.parse(ok.uri)); getFrameAtTime(500_000, MediaMetadataRetriever.OPTION_CLOSEST).also { release() } }!!
+                assertEquals(size.width, frame.width)
+                assertEquals(size.height, frame.height)
+                val pixels = IntArray(frame.width * frame.height).also { frame.getPixels(it, 0, frame.width, 0, 0, frame.width, frame.height) }
+                frame.recycle()
+                val preview = withEngine { e -> e.video.load(p); e.video.snapshot(500_000, size.width, size.height)!!.argb }
+                val d = diff(preview, pixels)
+                results += "  Hochkant gespeichert ${stored.first}×${stored.second}, Drehung $rotation°, angezeigt ${size.width}×${size.height}, Abweichung zur Vorschau ${"%.1f".format(d)}"
+                assertTrue("Hochkantbild steht wie in der Vorschau ($d)", d < 8.0)
+            }
             assertEquals("Bilder bei ${settings.frameRate.label}", expectFrames, v.samples)
             val step = (v.lastPts - v.firstPts) / (v.samples - 1).toDouble()
             assertEquals("Bildabstand", 1e6 / settings.frameRate.fps, step, 1.0)
