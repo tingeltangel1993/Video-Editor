@@ -1,6 +1,6 @@
 # Video Editor – Projektstatus
 
-**Version:** 0.10.0 (Keyframe-System)
+**Version:** 0.11.0 (Export)
 **Stand:** 08.12.2026
 **Plattform:** Android 8.0+ (minSdk 26, targetSdk 35) · Kotlin 2.1 · Jetpack Compose (Material 3) · Media3 1.6
 
@@ -19,11 +19,34 @@
 | 0.7.0 | Professionelle Audiobearbeitung: grafischer parametrischer Equalizer je Audiospur (Low/High Cut, Low/High Shelf, drei parametrische Mitten, Frequenz/Gain/Q, ziehbare EQ-Kurve, Presets); Compressor, Limiter, Noise Gate, Noise Reduction, Reverb, Delay, Distortion, Stereo Width, De-Esser; beliebig viele Effekte je Spur in änderbarer Reihenfolge; Master-Kette mit EQ, Compressor und Limiter; alles in Echtzeit im Mixer, mit Latenzausgleich |
 | 0.8.0 | Videoeffekt- und Farbkorrektur-Engine (GPU): je Clip Belichtung, Helligkeit, Kontrast, Sättigung, Farbtemperatur, Tönung, Farbton, Schatten, Lichter, Schärfe, Vignette, Transparenz, Rotation, Skalierung, Position; Effekte Gaussian Blur, Motion Blur, Glow, Film Grain, Sharpen, Chromatic Aberration, RGB Split, Schwarz-Weiß, Sepia; Farbräder, RGB-Kurven, LUT-Import (.cube) mit Intensität; erweiterbare Farb-Pipeline; OpenGL-ES-3-Vorschau mit Video-Dekodierung direkt in GPU-Texturen und echter Ebenen-Komposition |
 | 0.9.0 | Übergangssystem: Cross Dissolve, Fade In, Fade Out, Dip to Black, Dip to White, Wipe, Slide, Zoom, Blur; Dauer je Übergang bildgenau; Schnittübergänge mit Handles und Randübergänge über die Spuren darunter; Marken in der Timeline; Übergangsbibliothek; GPU-Darstellung in der Vorschau, Bildplanung für den Export |
-| **0.10.0** | **Keyframe-System:** Position, Skalierung, Rotation, Transparenz, Effektintensität (je Videoeffekt) und Lautstärke animierbar; Keyframes setzen, verschieben (bildgenau, auch mehrere), löschen, kopieren/einfügen (auch in andere Clips); Linear, Ease In, Ease Out, Ease In/Out; Keyframe-Editor mit Spuren und Kurvenansicht, Werte-Regler mit Auto-Keyframe, Rauten in der Timeline; eine Auswertung für Vorschau, Offline-Rendering und Audiomix |
+| 0.10.0 | Keyframe-System: Position, Skalierung, Rotation, Transparenz, Effektintensität (je Videoeffekt) und Lautstärke animierbar; Keyframes setzen, verschieben (bildgenau, auch mehrere), löschen, kopieren/einfügen (auch in andere Clips); Linear, Ease In, Ease Out, Ease In/Out; Keyframe-Editor mit Spuren und Kurvenansicht, Werte-Regler mit Auto-Keyframe, Rauten in der Timeline; eine Auswertung für Vorschau, Offline-Rendering und Audiomix |
+| **0.11.0** | **Export-Engine:** MP4 mit H.264 oder H.265 (sofern das Gerät es kann) und AAC mit einstellbarer Bitrate; 1080p, 4K und individuelle Auflösungen; 16:9, 9:16, 1:1; 24/25/30/50/60 fps; alle Video- und Audiospuren mit Überlagerungen, Übergängen, Farbe, Effekten, Keyframes, Audioeffekten und Lautstärkeverläufen – über dieselbe GPU-Bildberechnung und denselben Mixer wie die Vorschau; Fortschritt mit Restzeit, Abbrechen, Speicherung in der Mediathek, Fehlerbehandlung, Hardware-Encoder bevorzugt, Vordergrund-Dienst mit Benachrichtigung |
 
 ## 2. Was funktioniert
 
-### 2.1 Keyframes (neu in 0.10.0)
+### 2.1 Export (neu in 0.11.0)
+
+| Option | Auswahl |
+|---|---|
+| **Auflösung** | 1080p, 4K (2160p) oder individuell (Breite × Höhe, 128 … 4096, gerade Kantenlängen) |
+| **Seitenverhältnis** | 16:9 (1920 × 1080 / 3840 × 2160), 9:16 (1080 × 1920 / 2160 × 3840), 1:1 (1080 × 1080 / 2160 × 2160) |
+| **Bildrate** | 24, 25, 30, 50, 60 fps |
+| **Video** | H.264 (AVC) oder H.265 (HEVC, nur wenn das Gerät einen Encoder hat – sonst ausgegraut mit Hinweis); Qualität Niedrig/Mittel/Hoch = 0,06/0,10/0,16 bit je Pixel und Bild (H.265: 60 % davon), z. B. 1080p30 Mittel = 6,2 Mbit/s |
+| **Audio** | AAC-LC Stereo 48 kHz, 96/128/160/192/256/320 kbit/s |
+| **Datei** | MP4, Name frei wählbar (sonst Projektname + Zeit), gespeichert in der Mediathek unter **Filme/VideoEditor** |
+
+| Bereich | Umsetzung |
+|---|---|
+| **Gleiche Berechnung wie die Vorschau** | Der `TimelineRenderer` (neu herausgelöst aus der Vorschau) zeichnet jedes Bild: alle sichtbaren Videospuren von unten nach oben mit Überlagerung, Übergängen (`TransitionLayout`), Farbkorrektur, Kurven, LUT, Effekten, Transformation und Keyframes (`Clip.lookAt`). Vorschau und Export benutzen genau diese Klasse; der Export zeichnet direkt in die Eingabefläche des Video-Encoders (EGL, ohne Umweg über die CPU) und wartet bei jedem Bild, bis jede Quelle ihr exaktes Bild hat. Bildzeitpunkte = die Bildanfänge, auf die auch der Abspielkopf einrastet. Andere Seitenverhältnisse als das Projekt werden wie in der Vorschau eingepasst. |
+| **Ton** | Derselbe `AudioMixer` wie bei der Wiedergabe (alle hörbaren Audiospuren, stumm/solo, Lautstärke, Panorama, Fades, Keyframe-Hüllkurven, Spur- und Master-Effektketten, Limiter) rechnet blockweise mit und läuft dem Bild 200 ms voraus; 16-Bit-PCM → AAC. |
+| **Encoder** | Auswahl aus den Encodern des Geräts: Hardware zuerst, geprüft auf Größe und Bildrate; scheitert ein Encoder beim Start, wird der nächste versucht. Ein Schlüsselbild je Sekunde. Kann ein Encoder ein Hochkantformat nur quer, wird quer kodiert und als 90° gedreht markiert – Player zeigen es hochkant. |
+| **Fortschritt** | Phase (Vorbereiten, Rendern, Abschließen, In Mediathek speichern), Prozent, Bild x von y, vergangene Zeit, **geschätzte Restzeit** (aus dem bisherigen Tempo), Encoder (Hardware/Software) und GPU. |
+| **Abbrechen** | Jederzeit (Dialog oder Benachrichtigung): Encoder und GPU werden sauber freigegeben, die halbfertige Datei gelöscht, in der Mediathek entsteht nichts. |
+| **Im Hintergrund** | Der Export gehört der App, nicht dem Editor: Dialog schließen, Editor verlassen – er läuft weiter (Leiste mit Fortschritt im Editor). Ein Vordergrund-Dienst hält die App am Leben und zeigt Fortschritt, Restzeit und „Abbrechen“ in der Benachrichtigung; der Bildschirm bleibt während des Exports an. |
+| **Mediathek** | Android 10+: MediaStore-Eintrag (zunächst „ausstehend“, erst nach vollständiger Kopie sichtbar) in Filme/VideoEditor. Android 8/9: Filme-Ordner mit Speicherberechtigung (wird beim Start erfragt) und Medienscanner. Nach dem Export: Ansehen und Teilen. |
+| **Fehler** | Verständliche Meldungen statt Absturz: leere Timeline, fehlendes oder nicht mehr lesbares Medium (mit Name), Ton nicht lesbar, ungültige Auflösung/Bildrate/Bitrate, Codec oder Größe vom Gerät nicht unterstützt (mit dem Höchstmaß des Encoders, z. B. 4K auf Geräten ohne 4K-Encoder), zu wenig Speicher, Encoder-/GPU-/Schreibfehler (mit Details), zweiter Export während eines laufenden. |
+
+### 2.2 Keyframes (seit 0.10.0)
 
 | Eigenschaft | Wert | Wirkt auf |
 |---|---|---|
@@ -51,7 +74,7 @@
 | **Timeline** | Rauten oben im Videoclip (alle animierten Bild-Eigenschaften) mit einer Linie über den animierten Bereich; im Tonclip zeigt die Lautstärkelinie die Hüllkurve samt Verlauf. |
 | **Vorschau = Export** | Ausgewertet wird an einer Stelle: `Clip.lookAt(Quellzeit)` liefert für jedes Bild Transformation und Effektstärken, `Clip.envelopeDbAt` die Lautstärke. Die GPU-Vorschau rechnet jedes Bild damit (auch beide Seiten eines Übergangs), ebenso der Offline-Weg (`snapshot`), auf dem der Export aufsetzen wird. Im Mixer wird die Clip-Verstärkung auf einem festen Raster der Timeline (alle 64 Samples) exakt berechnet und dazwischen linear verbunden – unabhängig von der Blockgröße: Echtzeit-Wiedergabe (256er-Blöcke) und Offline-Mix (2048er-Blöcke) liefern **bitgleiche** Samples. Die Farbstufen der GPU werden nur bei Farbänderungen neu aufgebaut, nicht bei jedem animierten Bild. |
 
-### 2.2 Übergänge (seit 0.9.0)
+### 2.3 Übergänge (seit 0.9.0)
 
 | Übergang | Wirkung | Einstellungen |
 |---|---|---|
@@ -73,7 +96,7 @@
 | **Vorschau und Export** | `TransitionLayout.layersAt(timeline, t)` (core/model, reines Kotlin) legt für jeden Zeitpunkt fest, was auf jeder Spur zu sehen ist: ein Clip oder ein Übergang mit beiden Seiten, deren Quellzeiten und Fortschritt. Die GPU-Engine rechnet beide Seiten vollständig (Farbe, Effekte, Transformation) in je eine Fläche und mischt sie mit einem Übergangs-Shader über die Ebenen darunter. Dieselbe Planung und derselbe Offline-Weg (`VideoPreview.snapshot`, bildgenau, wiederholbar) sind die Grundlage des Exports. |
 | **Speicherung** | `Clip.transitionIn` / `transitionOut` (Art, Dauer, Einstellungen); Schnittübergänge liegen am Anfang des folgenden Clips. Teilen behält die Übergänge außen. Alte Projekte laden ohne Übergänge. |
 
-### 2.3 Videoeffekte und Farbkorrektur (seit 0.8.0)
+### 2.4 Videoeffekte und Farbkorrektur (seit 0.8.0)
 
 Bildweg je Ebene (alles auf der GPU, OpenGL ES 3.0, eigener Render-Thread):
 
@@ -123,7 +146,7 @@ Ebenen: V1 unten … oberste Spur vorne – Überlagerungen werden jetzt wirklic
 | **Vorschau** | Die Vorschau zeigt das fertig berechnete Bild aller Ebenen an der Abspielposition, mit allen Einstellungen, auch während der Wiedergabe. Videos werden mit MediaCodec direkt in GPU-Texturen dekodiert (fortlaufend während der Wiedergabe, bildgenau im Stand; Ersatzweg über Einzelbilder, wenn ein Dekoder nicht auf eine Fläche ausgeben kann). Ohne OpenGL ES 3 zeigt der Viewer wie bisher Filmstreifen-Bilder. |
 | **Bedienung** | Kategorie **Farbe**: Reiter Korrektur, Farbräder, Kurven, LUT. Kategorie **Effekte**: Reiter Effekte (Liste mit aufklappbaren Reglern) und Transform. Namen antippen setzt einen Regler zurück, „Zurücksetzen“ den Reiter. Anzeige „GPU · … ms/fps“. Jeder Reglerzug ist ein Undo-Schritt. |
 
-### 2.4 Audiobearbeitung: Equalizer und Effekte (seit 0.7.0)
+### 2.5 Audiobearbeitung: Equalizer und Effekte (seit 0.7.0)
 
 Signalweg (alle Effekte rechnen im Echtzeit-Mixer, also genau im Signal, das man hört):
 
@@ -160,7 +183,7 @@ Clips der Spur (Lautstärke · Keyframes · Fades)
 | **Pegelreduktion** | Compressor, Limiter, Gate, Noise Reduction und De-Esser melden ihre Absenkung (~30 Hz): in der Kette („GR −4,6“) und im Effekt-Editor als Balken. |
 | **Bedienung** | Audio → Reiter **„Effekte“**: Ziel wählen (A1 … / Master), Kette in Signalreihenfolge, „+ Effekt“. Antippen öffnet den **Effekt-Editor**, der die Timeline ersetzt – Bild, Transport und Werkzeugleiste bleiben, die Wiedergabe läuft weiter und jede Änderung ist sofort hörbar. Im Mixer führt der **FX-Knopf** jedes Kanalzugs (leuchtet, wenn Effekte klanglich wirken) direkt zur Kette. Zurück per Pfeil oder System-Zurück. Ein Reglerzug ist ein Undo-Schritt; alles wird mit dem Projekt gespeichert. |
 
-### 2.5 Audio-Engine (seit 0.6.0)
+### 2.6 Audio-Engine (seit 0.6.0)
 
 Signalweg je Abtastwert (48 kHz, 32-Bit-Float, Stereo):
 
@@ -188,7 +211,7 @@ Quelle (aufbereitet) → Clip: Lautstärke · Keyframe-Hüllkurve · Fade In/Out
 | **Wellenformen** | Echte Wellenformen, jetzt **so gezeichnet, wie sie zu hören sind** (Clip-Lautstärke, Keyframes, Fades). Dazu Fade-Kurven, Lautstärkelinie und Keyframe-Punkte im Clip. |
 | **Bedienung** | Kategorie **Audio** in der Werkzeugleiste: Reiter „Clip“ (ausgewählte Audioclips, auch der Ton eines ausgewählten Videos) und „Mixer“ (Kanalzüge aller Audiospuren + Master). Die Timeline holt dabei die betroffene Audiospur in den sichtbaren Bereich. Ein Reglerzug ist ein einziger Undo-Schritt. |
 
-### 2.6 Einzelspur-Ansicht (seit 0.5.0)
+### 2.7 Einzelspur-Ansicht (seit 0.5.0)
 
 Jede Spur – Video wie Audio – lässt sich einzeln vergrößern. Die Spur nutzt dann die **volle
 Bildschirmbreite** (keine Spurköpfe) und die ganze verfügbare Höhe; der Viewer wird kleiner.
@@ -208,7 +231,7 @@ Bildschirmbreite** (keine Spurköpfe) und die ganze verfügbare Höhe; der Viewe
 | **Audio-Wellenformen** | Echte Wellenformen in voller Spurhöhe. |
 | **Hoch- und Querformat** | Hochformat: Kopfzeile, Zoom/Nudge-Zeile, Schnittleiste, Positionsanzeige, Lineal, Spur. Querformat: Zoom und Nudge in der Kopfzeile, Positionsanzeige einzeilig, damit die Spur hoch bleibt; der kleine Viewer blendet dann seine Einblendungen aus. |
 
-### 2.7 Schnittfunktionen (seit 0.4.0)
+### 2.8 Schnittfunktionen (seit 0.4.0)
 
 Alle Funktionen sind echte Operationen auf dem Projektmodell (`core/model/ClipEdits.kt`). Jede
 Bearbeitung wird sofort gespeichert, ist ein Schritt im Undo-Verlauf und wirkt sofort auf die
@@ -241,7 +264,7 @@ und Duplikate beginnen dann auf der nächsten Bildgrenze.
 **Meldungen** (z. B. „Dort ist kein Platz“, „1 Clip kopiert“) erscheinen jetzt oben unter der
 Kopfzeile, damit Werkzeuge und Timeline im Daumenbereich frei bleiben.
 
-### 2.8 Multitrack-Timeline (seit 0.3.0)
+### 2.9 Multitrack-Timeline (seit 0.3.0)
 
 | Bereich | Stand |
 |---|---|
@@ -260,7 +283,7 @@ Kopfzeile, damit Werkzeuge und Timeline im Daumenbereich frei bleiben.
 | **Audio-Clips mit Wellenform** | **Echte Wellenformen:** Die Tonspur wird dekodiert (MediaCodec, WAV direkt gelesen), 50 Spitzenwerte pro Sekunde, gecacht und logarithmisch (dB) dargestellt. Bis zur Berechnung erscheint ein deutlich blasser Platzhalter mit dem Hinweis „Wellenform wird berechnet …“. |
 | **Viewer** | Zeigt beim Scrubben und Abspielen das Filmstreifen-Bild der obersten Ebene an der aktuellen Quellzeit, bis die Video-Engine echte Bilder liefert. |
 
-### 2.9 Medienmanagement (seit 0.2.0)
+### 2.10 Medienmanagement (seit 0.2.0)
 
 | Bereich | Stand |
 |---|---|
@@ -275,7 +298,7 @@ Kopfzeile, damit Werkzeuge und Timeline im Daumenbereich frei bleiben.
 | **Dateiinformationen** | Detailbereich im Player: Datei, Video/Bild, Audio, Status und Verwendung in der Timeline. Im Hochformat unter dem Bild, im Querformat als Seitenleiste. |
 | **Zur Timeline** | Aus dem Pool (einzeln oder Mehrfachauswahl, in Import-Reihenfolge) oder direkt aus dem Player. Video → V1 und Originalton verknüpft auf A1; Audio → A2; Bilder → V1 mit 5 s. Der Editor übernimmt die Änderung sofort und kann sie rückgängig machen. |
 
-### 2.10 Grundgerüst (seit 0.1.0)
+### 2.11 Grundgerüst (seit 0.1.0)
 
 | Bereich | Stand |
 |---|---|
@@ -437,8 +460,8 @@ UI (Compose) ──Aktion──▶ ViewModel ──ClipEdits/TimelineOps──�
 
 | Ebene | Inhalt |
 |---|---|
-| **Unit-Tests (JVM)** | **Keyframes** (`KeyframesTest`, 11 Tests: alle vier Verläufe (Endpunkte, Mittelwerte, monoton), Interpolation mit Halten vor/nach den Keyframes und Verlauf je Abschnitt, „Video wächst von 40 % auf 100 %“ linear und mit Ease In/Out, „Musik beginnt laut und wird leiser“, alle Eigenschaften samt Begrenzung, Effektintensität skaliert den Blur-Radius, nicht animiert = fester Wert, nur passende Clips, gesperrte Spur; Setzen ersetzt innerhalb eines halben Bildes, Setzen mit aktuellem Wert verändert das Bild nicht; Verschieben einzeln/gemeinsam/begrenzt/auf einen anderen Keyframe; Löschen, Verlauf, Wert; Kopieren und Einfügen mit Abständen, in Bild und Ton und in einen anderen Clip mit gleichem Effekttyp; Keyframes bleiben beim Trimmen am Inhalt, Teilen ohne Sprung, Effekt entfernen entfernt seine Keyframes; Übernahme alter Lautstärke-Keyframes), **Mixer** (`AudioMixerTest.easedVolumeKeyframesAreSampleExactAndIndependentOfBlockSize`: Ease-In/Out-Lautstärke in 256er-, 2048er- und 333er-Blöcken **bitgleich**, Pegel folgt der Kurve auf 0,05 dB), **Übergänge** (`TransitionsTest`, 5 Tests: Schnittübergang mittig auf dem Schnitt und am folgenden Clip gespeichert, Quellzeiten mit Handles, Begrenzung und Einstellen der Dauer, Art wechseln behält die Dauer, Fades nur am passenden Rand, Randübergänge überschneiden sich nie, Übergang über die Spur darunter, Teilen behält Übergänge außen, auseinandergeschobene Clips → Randübergang, Entfernen, „auf alle Schnitte“), **Farb-Pipeline** (`ColorPipelineTest`, 9 Tests: neutral = unverändert und ohne Shader-Stufen, Belichtung verdoppelt lineares Licht, Temperatur/Tönung, Kontrast/Helligkeit/Schatten/Lichter, Sättigung −100 = grau, Farbton 120° = Rot → Grün, Farbräder (Lift hebt Schwarz, Weiß bleibt), Kurven inkl. Invertieren, LUT mit Intensität und fehlender LUT, Rundung wie eine RGBA8-Fläche), **Bild-Modell** (`VideoLookTest`, 6 Tests: Begrenzung, nur Videoclips, Effektliste/Reihenfolge, Transformation übersteht Teilen, monotone Kurven und Punktbearbeitung, .cube 3D/1D/Rundreise/Fehlerfälle, Werks-LUTs), **Effekte** (`EffectsTest`, 13 Tests, Messsignale mit Goertzel/RMS: gemessener EQ-Frequenzgang = gezeichnete Kurve (± 0,3 dB), Low Cut/High Shelf, flacher EQ bitgenau neutral; Compressor-Kennlinie und Make-up; Limiter überschreitet nie die Obergrenze und klirrt kaum (< −30 dB); Gate schließt/öffnet; Noise Reduction senkt Rauschen > 12 dB und erhält einen Ton (± 1,5 dB); Hall mit Pre-Delay und Abklingen; Delay-Zeit, Feedback und Ping-Pong; Distortion erzeugt Oberwellen; Stereobreite 0 % = mono, 200 % = vierfache Seitenenergie; De-Esser senkt 7 kHz > 6 dB, 200 Hz unverändert; Reihenfolge und Bypass in der Kette, Zustand bleibt bei Parameteränderung, Latenzsumme), **Mixer mit Effekten** (`MixerEffectsTest`, 6 Tests: Spur-EQ wirkt nur auf seine Spur, Master-Compressor und Pegelreduktions-Meldung, Master-Limiter hält −1 dBFS, Latenzausgleich (Clipstart trotz 584 Samples Effektlatenz), Reihenfolge Distortion/Gate, Hall klingt nach dem Clipende aus und wird beim Sprung gelöscht), **Effekt-Modell** (`AudioEffectsTest`, 5 Tests) und **Presets** (`PresetRepositoryTest`: eigene Presets überstehen den Neustart, gleicher Name ersetzt, Effektketten werden mit dem Projekt gespeichert), **Audio-DSP** (`AudioMixerTest`, `ResamplerTest`, 15 Tests: Summe der Spuren, Clip-/Spur-/Master-Verstärkung, stumm/solo/Master stumm, Panorama, samplegenauer Clipstart, Quell-In, Fades, Keyframes, Limiter und Übersteuerung, Glättung von Reglersprüngen, Ein-/Ausblendung ohne Knacken, Pegelanzeige; Resampling 44,1 → 48 kHz mit < 0,3 % Abweichung, Anti-Aliasing > 40 dB, stückweise = am Stück, Kanalabbildung), **Audio-Modell** (`AudioMixTest`, 8 Tests: dB, Panorama-Gesetz, Fade-Kurve, Keyframe-Interpolation und -Verankerung beim Trimmen, Teilen, Fade-Begrenzung, alle Audio-Bearbeitungen), **Schnittfunktionen** (`ClipEditsTest`, 24 Tests: Gruppenverschiebung, Spurwechsel mit Ausweichen, Kollision, Nudge, Trim an Bildgrenzen, Quell- und Nachbargrenzen, Quellende, Mindestlänge, Standbilder, Trim zum Abspielkopf, Teilen mit Quellkontinuität, Ripple-Löschen, Kopieren/Einfügen mit Verknüpfung und Ausweichen, Duplizieren, Verknüpfen, Sperren), Timeline-Operationen, **Multitrack** (Standardspuren, Spuren hinzufügen/löschen, eindeutige IDs, Überlagerung auf verschiedenen Spuren, Kollision auf derselben Spur, Typ- und Sperrprüfung, verknüpfter Ton weicht aus, stumm/solo), Timecode, Formaterkennung, Medienbeschreibungen, alte Projektdateien, Repository |
-| **Screenshots (Paparazzi)** | 46 Bildschirmzustände, darunter Keyframe-Editor (Skalierung aktiv mit Kurve, Lautstärke aktiv, quer), darunter Übergangsbibliothek und -bearbeitung (hoch und quer) mit Marken in der Timeline, darunter Farbe (Korrektur, Farbräder, Kurven, LUT, quer) und Effekte (Liste, Transform), darunter Effektkette, EQ-Editor (hoch und quer), Compressor-Editor und Master-Kette, darunter Audio-Bereich Clip und Mixer (hoch und quer), darunter Einzelspur-Ansicht Video (hoch) und Audio (quer), darunter Mehrfachauswahl mit Trim-Griffen, darunter Multitrack-Editor hoch/quer mit Filmstreifen, Wellenformen und Überlagerung sowie Platzhalter-Zustand |
+| **Unit-Tests (JVM)** | **Export** (`ExportTest`, 6 Tests: Bildgrößen für 1080p/4K × 16:9/9:16/1:1 und individuell (gerade Kanten), Prüfung von Bildrate, Bitrate, Größe und Seitenverhältnis, Videobitrate nach Qualität und Codec, Dateigröße, Bildanzahl und Bildzeitpunkte für alle Bildraten (gleich den Bildanfängen der Vorschau, auch 29,97 fps), Restzeit, Dateinamen, Vorgaben aus dem Projekt), **Keyframes** (`KeyframesTest`, 11 Tests: alle vier Verläufe (Endpunkte, Mittelwerte, monoton), Interpolation mit Halten vor/nach den Keyframes und Verlauf je Abschnitt, „Video wächst von 40 % auf 100 %“ linear und mit Ease In/Out, „Musik beginnt laut und wird leiser“, alle Eigenschaften samt Begrenzung, Effektintensität skaliert den Blur-Radius, nicht animiert = fester Wert, nur passende Clips, gesperrte Spur; Setzen ersetzt innerhalb eines halben Bildes, Setzen mit aktuellem Wert verändert das Bild nicht; Verschieben einzeln/gemeinsam/begrenzt/auf einen anderen Keyframe; Löschen, Verlauf, Wert; Kopieren und Einfügen mit Abständen, in Bild und Ton und in einen anderen Clip mit gleichem Effekttyp; Keyframes bleiben beim Trimmen am Inhalt, Teilen ohne Sprung, Effekt entfernen entfernt seine Keyframes; Übernahme alter Lautstärke-Keyframes), **Mixer** (`AudioMixerTest.easedVolumeKeyframesAreSampleExactAndIndependentOfBlockSize`: Ease-In/Out-Lautstärke in 256er-, 2048er- und 333er-Blöcken **bitgleich**, Pegel folgt der Kurve auf 0,05 dB), **Übergänge** (`TransitionsTest`, 5 Tests: Schnittübergang mittig auf dem Schnitt und am folgenden Clip gespeichert, Quellzeiten mit Handles, Begrenzung und Einstellen der Dauer, Art wechseln behält die Dauer, Fades nur am passenden Rand, Randübergänge überschneiden sich nie, Übergang über die Spur darunter, Teilen behält Übergänge außen, auseinandergeschobene Clips → Randübergang, Entfernen, „auf alle Schnitte“), **Farb-Pipeline** (`ColorPipelineTest`, 9 Tests: neutral = unverändert und ohne Shader-Stufen, Belichtung verdoppelt lineares Licht, Temperatur/Tönung, Kontrast/Helligkeit/Schatten/Lichter, Sättigung −100 = grau, Farbton 120° = Rot → Grün, Farbräder (Lift hebt Schwarz, Weiß bleibt), Kurven inkl. Invertieren, LUT mit Intensität und fehlender LUT, Rundung wie eine RGBA8-Fläche), **Bild-Modell** (`VideoLookTest`, 6 Tests: Begrenzung, nur Videoclips, Effektliste/Reihenfolge, Transformation übersteht Teilen, monotone Kurven und Punktbearbeitung, .cube 3D/1D/Rundreise/Fehlerfälle, Werks-LUTs), **Effekte** (`EffectsTest`, 13 Tests, Messsignale mit Goertzel/RMS: gemessener EQ-Frequenzgang = gezeichnete Kurve (± 0,3 dB), Low Cut/High Shelf, flacher EQ bitgenau neutral; Compressor-Kennlinie und Make-up; Limiter überschreitet nie die Obergrenze und klirrt kaum (< −30 dB); Gate schließt/öffnet; Noise Reduction senkt Rauschen > 12 dB und erhält einen Ton (± 1,5 dB); Hall mit Pre-Delay und Abklingen; Delay-Zeit, Feedback und Ping-Pong; Distortion erzeugt Oberwellen; Stereobreite 0 % = mono, 200 % = vierfache Seitenenergie; De-Esser senkt 7 kHz > 6 dB, 200 Hz unverändert; Reihenfolge und Bypass in der Kette, Zustand bleibt bei Parameteränderung, Latenzsumme), **Mixer mit Effekten** (`MixerEffectsTest`, 6 Tests: Spur-EQ wirkt nur auf seine Spur, Master-Compressor und Pegelreduktions-Meldung, Master-Limiter hält −1 dBFS, Latenzausgleich (Clipstart trotz 584 Samples Effektlatenz), Reihenfolge Distortion/Gate, Hall klingt nach dem Clipende aus und wird beim Sprung gelöscht), **Effekt-Modell** (`AudioEffectsTest`, 5 Tests) und **Presets** (`PresetRepositoryTest`: eigene Presets überstehen den Neustart, gleicher Name ersetzt, Effektketten werden mit dem Projekt gespeichert), **Audio-DSP** (`AudioMixerTest`, `ResamplerTest`, 15 Tests: Summe der Spuren, Clip-/Spur-/Master-Verstärkung, stumm/solo/Master stumm, Panorama, samplegenauer Clipstart, Quell-In, Fades, Keyframes, Limiter und Übersteuerung, Glättung von Reglersprüngen, Ein-/Ausblendung ohne Knacken, Pegelanzeige; Resampling 44,1 → 48 kHz mit < 0,3 % Abweichung, Anti-Aliasing > 40 dB, stückweise = am Stück, Kanalabbildung), **Audio-Modell** (`AudioMixTest`, 8 Tests: dB, Panorama-Gesetz, Fade-Kurve, Keyframe-Interpolation und -Verankerung beim Trimmen, Teilen, Fade-Begrenzung, alle Audio-Bearbeitungen), **Schnittfunktionen** (`ClipEditsTest`, 24 Tests: Gruppenverschiebung, Spurwechsel mit Ausweichen, Kollision, Nudge, Trim an Bildgrenzen, Quell- und Nachbargrenzen, Quellende, Mindestlänge, Standbilder, Trim zum Abspielkopf, Teilen mit Quellkontinuität, Ripple-Löschen, Kopieren/Einfügen mit Verknüpfung und Ausweichen, Duplizieren, Verknüpfen, Sperren), Timeline-Operationen, **Multitrack** (Standardspuren, Spuren hinzufügen/löschen, eindeutige IDs, Überlagerung auf verschiedenen Spuren, Kollision auf derselben Spur, Typ- und Sperrprüfung, verknüpfter Ton weicht aus, stumm/solo), Timecode, Formaterkennung, Medienbeschreibungen, alte Projektdateien, Repository |
+| **Screenshots (Paparazzi)** | 51 Bildschirmzustände, darunter Export (Einstellungen, individuell mit H.265, Fortschritt, fertig, Fehler), darunter Keyframe-Editor (Skalierung aktiv mit Kurve, Lautstärke aktiv, quer), darunter Übergangsbibliothek und -bearbeitung (hoch und quer) mit Marken in der Timeline, darunter Farbe (Korrektur, Farbräder, Kurven, LUT, quer) und Effekte (Liste, Transform), darunter Effektkette, EQ-Editor (hoch und quer), Compressor-Editor und Master-Kette, darunter Audio-Bereich Clip und Mixer (hoch und quer), darunter Einzelspur-Ansicht Video (hoch) und Audio (quer), darunter Mehrfachauswahl mit Trim-Griffen, darunter Multitrack-Editor hoch/quer mit Filmstreifen, Wellenformen und Überlagerung sowie Platzhalter-Zustand |
 | **Gerätetests (Emulator, Android 10)** | Mit echten, per ffmpeg erzeugten Dateien in allen 7 Formaten (`app/src/androidTest/assets/media`). Siehe unten. |
 
 **Gerätetests im Detail**
@@ -652,9 +675,12 @@ Store-Veröffentlichung ist er durch einen geheimen Schlüssel zu ersetzen.
 - Übergänge: nur für Bild; der Ton wird an Schnitten nicht automatisch übergeblendet (dafür gibt es
   die Audio-Fades). Keine eigenen Übergänge/Vorlagen, keine Beschleunigungskurven. Ohne genug
   Quellmaterial hinter dem Schnitt wird das erste/letzte Bild gehalten (keine Warnung).
-- **Export fehlt weiterhin.** Die Bildplanung (`TransitionLayout.layersAt`), die Auswertung der
-  Keyframes je Bild (`Clip.lookAt`) und das bildgenaue Offline-Rendern von Bild und Ton sind dafür
-  vorbereitet und getestet, ein Encoder ist noch nicht angeschlossen. Farbräder ohne Offset-Rad, Kurven ohne Farbton-/Sättigungskurven,
+- **Export:** nur auf dem Emulator getestet – dort gibt es nur Software-Encoder (H.264 bis
+  1920 × 1088, kein H.265, kein 4K). Hardware-Encoder, H.265 und 4K sind eingebaut und werden
+  gewählt, wenn das Gerät sie meldet, sind aber auf echter Hardware noch nicht gemessen. Container
+  nur MP4; kein HDR/10 Bit, keine konstante Bitrate wählbar, keine Untertitel- oder Kapitelspur.
+  Der Ton läuft mit dem AAC-üblichen Vorlauf von gut 20 ms. Exporte laufen nacheinander, keine
+  Warteschlange. Farbräder ohne Offset-Rad, Kurven ohne Farbton-/Sättigungskurven,
   kein Histogramm/Waveform-Monitor. Farbverarbeitung im sRGB-Bereich (8 Bit je Zwischenschritt), noch
   nicht in einem großen Arbeitsfarbraum oder HDR.
 - Bilder mit Transparenz (PNG) werden vormultipliziert behandelt; die Farbkorrektur rechnet bei
@@ -683,13 +709,13 @@ Store-Veröffentlichung ist er durch einen geheimen Schlüssel zu ersetzen.
   vertikalem Scrollen sichtbar.
 - Persistente URI-Berechtigungen sind von Android begrenzt (128 bzw. 512 je App). Beim Entfernen
   eines Mediums wird die Berechtigung noch nicht zurückgegeben.
-- Kein Export. Texte stehen noch direkt im Code, nicht in `strings.xml`.
+- Texte stehen noch direkt im Code, nicht in `strings.xml`.
 
 ## 7. Nächste Schritte (Vorschlag)
 
-1. **Export** über dieselbe GPU-Pipeline, `TransitionLayout` und `Clip.lookAt` (MediaCodec-Encoder
-   mit Eingabefläche, Audio über `renderOffline`), Vorschauqualität (halbe Auflösung) für schwache
-   Geräte.
+1. **Export auf echten Geräten messen** (Hardware-Encoder, H.265, 4K, Tempo), Vorschauqualität
+   (halbe Auflösung) für schwache Geräte, Export-Vorlagen (YouTube, Instagram …), Warteschlange,
+   10-Bit/HDR, Einzelbild- und reiner Audio-Export.
 2. **Bild:** Position durch Ziehen im Vorschaubild, Keyframes für Farbe und weitere
    Effektparameter, Bézier-Verläufe, Masken, Histogramm/Waveform-Monitor, Farbton-/Sättigungskurven,
    16-Bit-Zwischenflächen.
@@ -711,7 +737,8 @@ core/model/                         Projekt, Timeline, TimelineOps, ClipEdits (S
                                     AudioEffects (Effekte, EQ, Presets, AudioEffectEdits),
                                     VideoLook (Farbe, Effekte, Transform, LookEdits), CubeLut (.cube, Werks-LUTs),
                                     Transitions (Übergänge, TransitionLayout, TransitionEdits),
-                                    Keyframes (Animation, Verläufe, KeyframeEdits, ProjectMigrations), MediaAsset (+ Tests)
+                                    Keyframes (Animation, Verläufe, KeyframeEdits, ProjectMigrations),
+                                    Export (ExportSettings, ExportPlan), MediaAsset (+ Tests)
 core/data/                          ProjectRepository, FileProjectRepository, PresetRepository, LutRepository (+ Tests)
 core/designsystem/                  Theme, Komponenten, AsyncFileImage/ImageMemoryCache
 engine/api/                         Schnittstellen: MediaServices, AudioEngine, MediaProbe …; audio/: MixPlan, AudioMixer, StereoResampler;
@@ -719,13 +746,15 @@ engine/api/                         Schnittstellen: MediaServices, AudioEngine, 
                                     video/: ColorPipeline (Farbstufen, Shader, CPU-Referenz), VideoPreview (+ Tests)
 engine/android/                     AndroidMediaProbe, AndroidThumbnailProvider, AndroidWaveformProvider, Media3PreviewPlayer,
                                     MixerAudioEngine, AudioConformer, TimelinePlaybackEngine, PreviewEditorEngine,
-                                    video/: GlCore (EGL, Programme, Flächen), GlShaders, VideoCompositor, FrameSources, GlVideoPreview
+                                    video/: GlCore (EGL, Programme, Flächen), GlShaders, VideoCompositor, FrameSources,
+                                    TimelineRenderer (Bild für Vorschau und Export), GlVideoPreview;
+                                    export/: AndroidExportEngine (Encoder-Auswahl, Rendern, Muxer, Mediathek)
 feature/media/                      MediaPoolScreen, MediaPlayerScreen (+ ViewModels)
 feature/editor/                     EditorScreen, TimelinePane (Lineal, Spurköpfe, Spurfläche, Gesten, Trim-Griffe),
                                     FocusTrackPane (Einzelspur-Ansicht), AudioPanel (Clip/Mixer), EffectsUi (Kette, EQ-Editor,
                                     Effekt-Editor, Presets), VideoLookUi (Farbe, Farbräder, Kurven,
                                     LUT, Videoeffekte, Transform), TransitionsUi (Übergangsbibliothek),
-                                    KeyframesUi (Keyframe-Editor), TimelineEditBar, timeline/TimelineState
+                                    KeyframesUi (Keyframe-Editor), ExportUi (Export-Dialog), TimelineEditBar, timeline/TimelineState
 feature/projects/ … feature/settings/ Übrige Bildschirme
 tools/screenshots/                  Paparazzi-Screenshot-Tests
 keystore/preview.jks                Öffentlicher Vorschau-Signaturschlüssel
