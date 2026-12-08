@@ -1,35 +1,34 @@
 # Video Editor – Projektstatus
 
-**Version:** 1.0.0 (erste Release-Version nach vollständigem Qualitätscheck)
+**Version:** 1.1.0 (Querformat-Schnittmodus)
 **Stand:** 08.12.2026
 **Plattform:** Android 8.0+ (minSdk 26, targetSdk 35) · Kotlin 2.1 · Jetpack Compose (Material 3) · Media3 1.6
 
 ---
 
-## Release 1.0.0 auf einen Blick
+## Aktuelle Version 1.1.0 auf einen Blick
 
 | | |
 |---|---|
-| **Release-APK** | Vorab-Release **`build-71`** im Repository `tingeltangel1993/Video-Editor`, Datei **`VideoEditor-71.apk`** (Version 1.0.0) – <https://github.com/tingeltangel1993/Video-Editor/releases/download/build-71/VideoEditor-71.apk> |
-| **Gebaut von** | CI-Lauf 71, Commit `809bd4d` (Code wie Build 70 plus Dokumentation und Release-Workflow); 49 von 49 Gerätetests, Installationsprüfung bestanden |
-| **Prüfsumme** | SHA-256 `60848738e113f11121d10f41588e12072f2aa64b13c4b076b75c56348ed4c3a5` (2 416 923 Byte) |
-| **Paket** | `com.tingeltangel.videoeditor`, versionCode 12, versionName 1.0.0, minSdk 26, targetSdk 35, R8-verkleinert (ca. 2,4 MB) |
-| **Signatur** | APK Signature Scheme v2, öffentlicher Vorschau-Schlüssel `keystore/preview.jks` (nicht für den Play Store) |
-| **Installationsprüfung** | In jedem CI-Lauf automatisch: `apksigner verify` → „Verified using v2 scheme: true“, `adb install -r` → „Success“, Kaltstart der `MainActivity` in 0,8–1,2 s ohne Absturz, Startseite zeigt „VERSION 1.0.0“ (`Release-Pruefung-<Nr>.txt`) |
-| **Tests** | 140 Unit-Tests (JVM), 51 Screenshot-Zustände (Paparazzi), **49 von 49 Gerätetests bestanden** auf dem Emulator (Android 10) |
+| **APK** | Vorab-Release **`build-76`** im Repository `tingeltangel1993/Video-Editor`, Datei **`VideoEditor-76.apk`** (Version 1.1.0) – <https://github.com/tingeltangel1993/Video-Editor/releases/download/build-76/VideoEditor-76.apk> |
+| **Gebaut von** | CI-Lauf 76, Commit `760bbaa` |
+| **Prüfsumme** | SHA-256 `d5cd002a60c7b20e09236ab9aac39e87845d93133a4977c0e02fd6067d23910d` (2 433 307 Byte) |
+| **Paket** | `com.tingeltangel.videoeditor`, versionCode 13, versionName 1.1.0, minSdk 26, targetSdk 35, R8-verkleinert (ca. 2,4 MB) |
+| **Signatur** | APK Signature Scheme v2, öffentlicher Vorschau-Schlüssel `keystore/preview.jks` (nicht für den Play Store); installiert sich als Update über 1.0.0 |
+| **Installationsprüfung** | In jedem CI-Lauf automatisch: `apksigner verify`, `adb install -r` → „Success“, Kaltstart der `MainActivity` ohne Absturz (`Release-Pruefung-<Nr>.txt`) |
+| **Tests** | 144 Unit-Tests (JVM), 62 Screenshot-Zustände (Paparazzi), **52 von 52 Gerätetests bestanden** auf dem Emulator (Android 10) |
 
-**Endgültiges Release `v1.0.0`:** Aus der Arbeitssitzung durften weder Releases angelegt noch Tags
-gepusht werden (GitHub antwortete mit 403). Die CI ist vorbereitet: Sobald jemand mit
-Schreibrechten den Tag `v1.0.0` pusht (`git tag v1.0.0 809bd4d && git push origin v1.0.0`),
-werden alle Tests wiederholt und bei Erfolg das Release „Video Editor 1.0.0“ mit
-`VideoEditor-1.0.0.apk` veröffentlicht. Alternativ kann `build-71` auf GitHub von „Pre-release“ auf
-„Latest release“ umgestellt werden.
+**Version 1.0.0** liegt weiterhin als `VideoEditor-71.apk` im Vorab-Release `build-71`
+(SHA-256 `60848738e113f11121d10f41588e12072f2aa64b13c4b076b75c56348ed4c3a5`). Ein endgültiges
+GitHub-Release (`v1.0.0`, `v1.1.0`) konnte aus der Arbeitssitzung nicht angelegt werden (Releases und
+Tags: 403). Die CI ist vorbereitet: Ein gepushter Tag `v<Version>` wiederholt alle Tests und
+veröffentlicht bei Erfolg `VideoEditor-<Version>.apk` als „Latest release“.
 
 **Wichtig:** Alle Geräte-Messungen stammen aus dem Android-Emulator (Software-Grafik SwiftShader,
 nur Software-Encoder). Auf echter Hardware ist die App noch nicht gemessen worden – siehe
 „Bekannte Einschränkungen“.
 
-## Funktionsübersicht (Stand 1.0.0, tatsächlich geprüft)
+## Funktionsübersicht (Stand 1.1.0, tatsächlich geprüft)
 
 ✅ = funktioniert und ist durch automatische Tests auf dem Emulator belegt · ⚠️ = funktioniert mit
 Einschränkung · ⛔ = nur als Platzhalter vorhanden (siehe unten)
@@ -40,7 +39,8 @@ Einschränkung · ⛔ = nur als Platzhalter vorhanden (siehe unten)
 | **Mehrere Videospuren** | ✅ | Überlagerung auf beliebig vielen Spuren mit Transparenz, Transformation und Effekten; obere Spur liegt oben | `VideoEffectsDeviceTest`, `ExportDeviceTest` (3 Videospuren) |
 | **Mehrere Audiospuren** | ✅ | Echte gleichzeitige Wiedergabe aller Spuren über einen Mixer, Lautstärke/Panorama/stumm/solo je Spur | `MultitrackEngineDeviceTest`, `LongProjectDeviceTest` (4 Spuren, 10 min) |
 | **Schneidefunktionen** | ✅ | Auswahl/Mehrfachauswahl, Verschieben (auch spurübergreifend), Trimmen, Teilen, Löschen, Ripple-Löschen, Kopieren/Einfügen, Duplizieren, ±1 Bild, Verknüpfen/Lösen, Undo/Redo, Magnet – bildgenau | `ClipEditsTest` (24), `EditingUiTest`, `LongProjectUiTest` |
-| **Einzelspur-Vollbildmodus** | ✅ | Jede Spur einzeln über die volle Breite, Zoom bis auf Einzelbilder, Bearbeiten wie in der Übersicht, fünf Wege zurück | `FocusModeUiTest` |
+| **Querformat-Schnittmodus** | ✅ | Beim Drehen automatisch Vollbild: System-Leisten aus, Schnittfläche links, Vorschau ganz rechts. 9:16-Projekte: Vorschau über die volle Höhe; 16:9-Projekte: Vorschau oben rechts, Werkzeuge darunter. Bild immer im Projektformat. Manuell aus dem Hochformat startbar, „Vollbild beenden“ zurück. Position, Auswahl, Zoom, offene Bedienfelder und Bearbeitungen bleiben beim Drehen | `EditorLayoutTest`, `LandscapeModeUiTest` (Pixel 6, kleines Handy 640 × 360 dp, Tablet 1280 × 800 dp), Paparazzi |
+| **Einzelspur-Vollbildmodus** | ✅ | Jede Spur einzeln groß, Zoom bis auf Einzelbilder, Bearbeiten wie in der Übersicht, fünf Wege zurück. Quer: Spur links, Vorschau rechts; hoch: Vorschau oben, Spur darunter (über 45 % der Höhe) | `FocusModeUiTest`, `LandscapeModeUiTest` |
 | **Audio-Engine** | ✅ | Eigener Audio-Thread, 48 kHz Float, 5-ms-Blöcke, Master-Bus, Limiter, Fades, Lautstärke-Keyframes, Audio als Master-Uhr | `AudioEngineDeviceTest`, `AudioUiTest`, `AudioMixerTest` |
 | **Equalizer** | ✅ | Parametrischer 7-Band-EQ je Spur und im Master, ziehbare Kurve, Presets | `EffectsTest` (gemessener Frequenzgang = Kurve ± 0,3 dB) |
 | **Audioeffekte** | ✅ | Compressor, Limiter, Noise Gate, Noise Reduction, Reverb, Delay, Distortion, Stereo Width, De-Esser; Ketten mit Reihenfolge und Bypass, Latenzausgleich | `EffectsTest`, `MixerEffectsTest`, `AudioEffectsDeviceTest` |
@@ -119,9 +119,24 @@ Minute, A1–A4 Töne in 4-s-Clips (A1 mit Lautstärke-Keyframes, A2 mit EQ und 
 | 0.9.0 | Übergangssystem: Cross Dissolve, Fade In, Fade Out, Dip to Black, Dip to White, Wipe, Slide, Zoom, Blur; Dauer je Übergang bildgenau; Schnittübergänge mit Handles und Randübergänge über die Spuren darunter; Marken in der Timeline; Übergangsbibliothek; GPU-Darstellung in der Vorschau, Bildplanung für den Export |
 | 0.10.0 | Keyframe-System: Position, Skalierung, Rotation, Transparenz, Effektintensität (je Videoeffekt) und Lautstärke animierbar; Keyframes setzen, verschieben (bildgenau, auch mehrere), löschen, kopieren/einfügen (auch in andere Clips); Linear, Ease In, Ease Out, Ease In/Out; Keyframe-Editor mit Spuren und Kurvenansicht, Werte-Regler mit Auto-Keyframe, Rauten in der Timeline; eine Auswertung für Vorschau, Offline-Rendering und Audiomix |
 | 0.11.0 | Export-Engine: MP4 mit H.264 oder H.265 (sofern das Gerät es kann) und AAC mit einstellbarer Bitrate; 1080p, 4K und individuelle Auflösungen; 16:9, 9:16, 1:1; 24/25/30/50/60 fps; alle Video- und Audiospuren mit Überlagerungen, Übergängen, Farbe, Effekten, Keyframes, Audioeffekten und Lautstärkeverläufen – über dieselbe GPU-Bildberechnung und denselben Mixer wie die Vorschau; Fortschritt mit Restzeit, Abbrechen, Speicherung in der Mediathek, Fehlerbehandlung, Hardware-Encoder bevorzugt, Vordergrund-Dienst mit Benachrichtigung |
-| **1.0.0** | **Qualitätscheck und erste Release-Version:** Prüfung aller Bereiche, 9 behobene Fehler (Dekoder-Obergrenze, Speichern im Hintergrund, Projekt-Audio im Export, Cache-Pflege, „Einpassen“ für lange Projekte, Übergangsberechnung über 1000× schneller, antippbare Clips bei kleinem Zoom, tote Schaltflächen, Versionsanzeige), Stresstests mit 10-Minuten-Projekten auf 8 Spuren, automatische Prüfung von Signatur, Installation und Start der Release-APK |
+| 1.0.0 | Qualitätscheck und erste Release-Version: Prüfung aller Bereiche, 9 behobene Fehler (Dekoder-Obergrenze, Speichern im Hintergrund, Projekt-Audio im Export, Cache-Pflege, „Einpassen“ für lange Projekte, Übergangsberechnung über 1000× schneller, antippbare Clips bei kleinem Zoom, tote Schaltflächen, Versionsanzeige), Stresstests mit 10-Minuten-Projekten auf 8 Spuren, automatische Prüfung von Signatur, Installation und Start der Release-APK |
+| **1.1.0** | **Querformat-Schnittmodus:** automatisches Vollbild beim Drehen, Schnittfläche links und Vorschau rechts (Hochkant-Projekte über die volle Höhe, Querformat-Projekte kompakt oben mit Werkzeugen darunter), Einzelspur quer (Spur links, Vorschau rechts) und hoch (Vorschau oben, Spur groß), manuelles Vollbild auch bei gesperrter Drehung, Zustand bleibt beim Drehen erhalten; Vorschau ohne schwarze Zwischenbilder beim Öffnen neuer Clips; Screenshot-Tests laufen wieder |
 
 ## 2. Was funktioniert
+
+### 2.0 Querformat-Schnittmodus (neu in 1.1.0)
+
+| Bereich | Umsetzung |
+|---|---|
+| **Automatik** | Die Schnittoberfläche entscheidet anhand der tatsächlich verfügbaren Fläche (breiter als hoch = Querformat). Beim Drehen erscheint sofort der Vollbild-Schnittmodus: Status- und Navigationsleiste werden ausgeblendet (Wischen vom Rand zeigt sie kurz), die normale Kopfzeile wird durch eine schmale Steuerzeile ersetzt. Die Startseite ist im Editor ohnehin nicht zu sehen. |
+| **Hochkant-Projekte (9:16, 4:5 …)** | Vorschau **ganz rechts über die volle Bildschirmhöhe** (Pixel 6: Bild 222 × 395 dp), Schnittfläche links mit dem gesamten übrigen Platz (73 %). Am linken Rand eine Leiste mit den sechs Kategorien; Schnittwerkzeuge liegen unter der Timeline, Bedienfelder (Audio, Farbe, Effekte, Keyframes) öffnen sich zwischen Leiste und Timeline und schließen sich durch erneutes Antippen der Kategorie. |
+| **Querformat-Projekte (16:9, 21:9, 1:1 …)** | Vorschau **oben rechts**, nur so breit wie nötig (36 % der Breite, mindestens 264 dp, höchstens 45 %; Pixel 6: Bild 312 × 176 dp), darunter in derselben Spalte die Werkzeuge bzw. das Bedienfeld. Die Timeline bekommt die volle Höhe links (Pixel 6: 584 dp breit). |
+| **Aufteilung** | Berechnet in `core/model/EditorLayout.kt` (reine Funktion, Unit-Test für fünf Bildschirmgrößen und fünf Seitenverhältnisse): Passt die Vorschau mit voller Höhe in höchstens 42 % der Breite, wird sie hochkant über die volle Höhe gezeigt, sonst gestapelt. Das Bild behält immer exakt das Projekt-Seitenverhältnis; die Drehung ändert nur die Anordnung, nie das Video. |
+| **Steuerzeile** | Zeitcode, Zum Anfang/Ende, ±1 Bild, Wiedergabe, Pegel, Rückgängig/Wiederholen, Hilfslinien, Projekteinstellungen, „Vollbild beenden“, Export. Auf schmalen Schnittflächen wandern seltene Aktionen in „Weitere Aktionen“ (⋮); Wiedergabe, Bildschritt, Rückgängig, Vollbild beenden und Export bleiben immer direkt erreichbar. |
+| **Einzelspur** | Querformat: vergrößerte Spur links, Vorschau rechts (Anordnung wie oben). Hochformat: Vorschau oben, darunter die Spur mit mehr als 45 % der Bildschirmhöhe. Zurück zur Gesamtübersicht wie bisher über „Übersicht“ (oben und unten rechts), System-Zurück, Wischen nach unten oder Doppeltippen. |
+| **Manuell** | Hochformat-Kopfzeile: „Vollbild-Schnittmodus“ – dreht ins Querformat (auch bei gesperrter Bildschirmdrehung) und blendet die Leisten aus. „Vollbild beenden“ hebt das auf; im Querformat erscheint dann die bisherige Querformat-Ansicht (Vorschau links oben, Werkzeuge rechts, Timeline unten), die ihrerseits über „Vollbild-Schnittmodus“ wieder in den Vollbildmodus wechselt. Nach dem nächsten Drehen ins Hochformat ist die Automatik wieder aktiv. |
+| **Nichts geht verloren** | Die Aktivität wird beim Drehen nicht neu erzeugt; Projekt, Abspielposition, Wiedergabe, Auswahl, Zwischenablage, Undo-Verlauf, aktive Kategorie und offene Bedienfelder liegen im ViewModel. Bildlauf und Zoom beider Timeline-Ansichten werden oberhalb der Anordnung gehalten; nach einer Größenänderung bleibt der Abspielkopf sichtbar. Die GPU-Bildfläche wird bei der Umordnung neu an die laufende Engine angebunden (kein Neustart, Dekoder bleiben offen); ein Standbild bleibt dabei stehen, bis das neue Bild vollständig ist. Ein Finger, der beim Drehen gerade einen Clip zieht, wird vom System abgebrochen – der Zug wird dann nicht übernommen. |
+| **Bildschirmgrößen** | Geprüft auf dem Emulator mit Pixel-6-Profil (914 × 411 dp quer), als kleines Handy (`wm size 720x1280`, 640 × 360 dp) und als Tablet (`wm size 1600x2560`, 1280 × 800 dp), jeweils mit 9:16- und 16:9-Projekt, Übersicht und Einzelspur; dazu Paparazzi-Bildschirmfotos für Nexus 5, Pixel 6 und Pixel C in beiden Ausrichtungen. |
 
 ### 2.1 Export (seit 0.11.0)
 
@@ -328,7 +343,7 @@ Bildschirmbreite** (keine Spurköpfe) und die ganze verfügbare Höhe; der Viewe
 | **Präzises Verschieben** | Ziehen (langes Drücken) mit Magnet oder bildgenau, dazu die Schaltflächen **−10, −1, +1, +10 Bilder**. |
 | **Schneiden und Trimmen** | Trim-Griffe an ausgewählten Clips, „Teilen“, „Anfang/Ende hier“ und alle übrigen Werkzeuge der Werkzeugleiste wirken unverändert. |
 | **Audio-Wellenformen** | Echte Wellenformen in voller Spurhöhe. |
-| **Hoch- und Querformat** | Hochformat: Kopfzeile, Zoom/Nudge-Zeile, Schnittleiste, Positionsanzeige, Lineal, Spur. Querformat: Zoom und Nudge in der Kopfzeile, Positionsanzeige einzeilig, damit die Spur hoch bleibt; der kleine Viewer blendet dann seine Einblendungen aus. |
+| **Hoch- und Querformat** | Hochformat: Kopfzeile, Zoom/Nudge-Zeile, Schnittleiste, Positionsanzeige, Lineal, Spur. Querformat (seit 1.1.0 im Querformat-Schnittmodus): Spur links, Vorschau rechts; Zoom und Nudge in der Kopfzeile, Positionsanzeige einzeilig, damit die Spur hoch bleibt. |
 
 ### 2.8 Schnittfunktionen (seit 0.4.0)
 
@@ -571,10 +586,28 @@ UI (Compose) ──Aktion──▶ ViewModel ──ClipEdits/TimelineOps──�
 | Ebene | Inhalt |
 |---|---|
 | **Unit-Tests (JVM)** | **Export** (`ExportTest`, 6 Tests: Bildgrößen für 1080p/4K × 16:9/9:16/1:1 und individuell (gerade Kanten), Prüfung von Bildrate, Bitrate, Größe und Seitenverhältnis, Videobitrate nach Qualität und Codec, Dateigröße, Bildanzahl und Bildzeitpunkte für alle Bildraten (gleich den Bildanfängen der Vorschau, auch 29,97 fps), Restzeit, Dateinamen, Vorgaben aus dem Projekt), **Keyframes** (`KeyframesTest`, 11 Tests: alle vier Verläufe (Endpunkte, Mittelwerte, monoton), Interpolation mit Halten vor/nach den Keyframes und Verlauf je Abschnitt, „Video wächst von 40 % auf 100 %“ linear und mit Ease In/Out, „Musik beginnt laut und wird leiser“, alle Eigenschaften samt Begrenzung, Effektintensität skaliert den Blur-Radius, nicht animiert = fester Wert, nur passende Clips, gesperrte Spur; Setzen ersetzt innerhalb eines halben Bildes, Setzen mit aktuellem Wert verändert das Bild nicht; Verschieben einzeln/gemeinsam/begrenzt/auf einen anderen Keyframe; Löschen, Verlauf, Wert; Kopieren und Einfügen mit Abständen, in Bild und Ton und in einen anderen Clip mit gleichem Effekttyp; Keyframes bleiben beim Trimmen am Inhalt, Teilen ohne Sprung, Effekt entfernen entfernt seine Keyframes; Übernahme alter Lautstärke-Keyframes), **Mixer** (`AudioMixerTest.easedVolumeKeyframesAreSampleExactAndIndependentOfBlockSize`: Ease-In/Out-Lautstärke in 256er-, 2048er- und 333er-Blöcken **bitgleich**, Pegel folgt der Kurve auf 0,05 dB), **Übergänge** (`TransitionsTest`, 5 Tests: Schnittübergang mittig auf dem Schnitt und am folgenden Clip gespeichert, Quellzeiten mit Handles, Begrenzung und Einstellen der Dauer, Art wechseln behält die Dauer, Fades nur am passenden Rand, Randübergänge überschneiden sich nie, Übergang über die Spur darunter, Teilen behält Übergänge außen, auseinandergeschobene Clips → Randübergang, Entfernen, „auf alle Schnitte“), **Farb-Pipeline** (`ColorPipelineTest`, 9 Tests: neutral = unverändert und ohne Shader-Stufen, Belichtung verdoppelt lineares Licht, Temperatur/Tönung, Kontrast/Helligkeit/Schatten/Lichter, Sättigung −100 = grau, Farbton 120° = Rot → Grün, Farbräder (Lift hebt Schwarz, Weiß bleibt), Kurven inkl. Invertieren, LUT mit Intensität und fehlender LUT, Rundung wie eine RGBA8-Fläche), **Bild-Modell** (`VideoLookTest`, 6 Tests: Begrenzung, nur Videoclips, Effektliste/Reihenfolge, Transformation übersteht Teilen, monotone Kurven und Punktbearbeitung, .cube 3D/1D/Rundreise/Fehlerfälle, Werks-LUTs), **Effekte** (`EffectsTest`, 13 Tests, Messsignale mit Goertzel/RMS: gemessener EQ-Frequenzgang = gezeichnete Kurve (± 0,3 dB), Low Cut/High Shelf, flacher EQ bitgenau neutral; Compressor-Kennlinie und Make-up; Limiter überschreitet nie die Obergrenze und klirrt kaum (< −30 dB); Gate schließt/öffnet; Noise Reduction senkt Rauschen > 12 dB und erhält einen Ton (± 1,5 dB); Hall mit Pre-Delay und Abklingen; Delay-Zeit, Feedback und Ping-Pong; Distortion erzeugt Oberwellen; Stereobreite 0 % = mono, 200 % = vierfache Seitenenergie; De-Esser senkt 7 kHz > 6 dB, 200 Hz unverändert; Reihenfolge und Bypass in der Kette, Zustand bleibt bei Parameteränderung, Latenzsumme), **Mixer mit Effekten** (`MixerEffectsTest`, 6 Tests: Spur-EQ wirkt nur auf seine Spur, Master-Compressor und Pegelreduktions-Meldung, Master-Limiter hält −1 dBFS, Latenzausgleich (Clipstart trotz 584 Samples Effektlatenz), Reihenfolge Distortion/Gate, Hall klingt nach dem Clipende aus und wird beim Sprung gelöscht), **Effekt-Modell** (`AudioEffectsTest`, 5 Tests) und **Presets** (`PresetRepositoryTest`: eigene Presets überstehen den Neustart, gleicher Name ersetzt, Effektketten werden mit dem Projekt gespeichert), **Audio-DSP** (`AudioMixerTest`, `ResamplerTest`, 15 Tests: Summe der Spuren, Clip-/Spur-/Master-Verstärkung, stumm/solo/Master stumm, Panorama, samplegenauer Clipstart, Quell-In, Fades, Keyframes, Limiter und Übersteuerung, Glättung von Reglersprüngen, Ein-/Ausblendung ohne Knacken, Pegelanzeige; Resampling 44,1 → 48 kHz mit < 0,3 % Abweichung, Anti-Aliasing > 40 dB, stückweise = am Stück, Kanalabbildung), **Audio-Modell** (`AudioMixTest`, 8 Tests: dB, Panorama-Gesetz, Fade-Kurve, Keyframe-Interpolation und -Verankerung beim Trimmen, Teilen, Fade-Begrenzung, alle Audio-Bearbeitungen), **Schnittfunktionen** (`ClipEditsTest`, 24 Tests: Gruppenverschiebung, Spurwechsel mit Ausweichen, Kollision, Nudge, Trim an Bildgrenzen, Quell- und Nachbargrenzen, Quellende, Mindestlänge, Standbilder, Trim zum Abspielkopf, Teilen mit Quellkontinuität, Ripple-Löschen, Kopieren/Einfügen mit Verknüpfung und Ausweichen, Duplizieren, Verknüpfen, Sperren), Timeline-Operationen, **Multitrack** (Standardspuren, Spuren hinzufügen/löschen, eindeutige IDs, Überlagerung auf verschiedenen Spuren, Kollision auf derselben Spur, Typ- und Sperrprüfung, verknüpfter Ton weicht aus, stumm/solo), Timecode, Formaterkennung, Medienbeschreibungen, alte Projektdateien, Repository |
-| **Screenshots (Paparazzi)** | 51 Bildschirmzustände, darunter Export (Einstellungen, individuell mit H.265, Fortschritt, fertig, Fehler), darunter Keyframe-Editor (Skalierung aktiv mit Kurve, Lautstärke aktiv, quer), darunter Übergangsbibliothek und -bearbeitung (hoch und quer) mit Marken in der Timeline, darunter Farbe (Korrektur, Farbräder, Kurven, LUT, quer) und Effekte (Liste, Transform), darunter Effektkette, EQ-Editor (hoch und quer), Compressor-Editor und Master-Kette, darunter Audio-Bereich Clip und Mixer (hoch und quer), darunter Einzelspur-Ansicht Video (hoch) und Audio (quer), darunter Mehrfachauswahl mit Trim-Griffen, darunter Multitrack-Editor hoch/quer mit Filmstreifen, Wellenformen und Überlagerung sowie Platzhalter-Zustand |
+| **Screenshots (Paparazzi)** | 62 Bildschirmzustände, darunter der Querformat-Schnittmodus mit 9:16- und 16:9-Projekt auf kleinem Handy (Nexus 5), Pixel 6 und Tablet (Pixel C), mit Audio-Bedienfeld, Einzelspur quer (9:16, 16:9) und hoch (kleines Handy), die bisherige Querformat-Ansicht und der Editor auf dem Tablet hochkant; außerdem darunter Export (Einstellungen, individuell mit H.265, Fortschritt, fertig, Fehler), darunter Keyframe-Editor (Skalierung aktiv mit Kurve, Lautstärke aktiv, quer), darunter Übergangsbibliothek und -bearbeitung (hoch und quer) mit Marken in der Timeline, darunter Farbe (Korrektur, Farbräder, Kurven, LUT, quer) und Effekte (Liste, Transform), darunter Effektkette, EQ-Editor (hoch und quer), Compressor-Editor und Master-Kette, darunter Audio-Bereich Clip und Mixer (hoch und quer), darunter Einzelspur-Ansicht Video (hoch) und Audio (quer), darunter Mehrfachauswahl mit Trim-Griffen, darunter Multitrack-Editor hoch/quer mit Filmstreifen, Wellenformen und Überlagerung sowie Platzhalter-Zustand |
+| **Hinweis Screenshots** | Beim Qualitätscheck 1.1.0 fiel auf, dass die Paparazzi-Screenshots seit etwa Build 31 nicht mehr gerendert wurden: Ein Kompilierfehler im Testcode wurde durch `continue-on-error` in der CI verschluckt, die „51 Screenshot-Zustände“ in 1.0.0 waren also nicht aktuell geprüft. Behoben in Build 73; der Schritt bricht den CI-Lauf jetzt bei Fehlern ab. |
 | **Gerätetests (Emulator, Android 10)** | Mit echten, per ffmpeg erzeugten Dateien in allen 7 Formaten (`app/src/androidTest/assets/media`). Siehe unten. |
 
 **Gerätetests im Detail**
+
+- `LandscapeModeUiTest` (neu in 1.1.0) – Querformat-Schnittmodus in der echten App:
+  - `rotationSwitchesLayoutsAndKeepsEverything`: 9:16-Projekt im Hochformat auf 2 s, Clip gewählt,
+    Audio-Bedienfeld offen → Drehen: Vorschau ganz rechts über ≥ 85 % der Höhe, Bild genau 9:16,
+    Schnittfläche ≥ 55 %, System-Leisten aus; Position, Zoom, Auswahl und Bedienfeld unverändert;
+    Bedienfeld per Kategorie schließen, Teilen im Querformat; Einzelspur quer (Spur links, Vorschau
+    rechts); zurück ins Hochformat mit offener Einzelspur (Vorschau oberhalb, Spur ≥ 38 % der Höhe,
+    Leisten wieder sichtbar); Teilen übersteht beide Drehungen und lässt sich rückgängig machen; an
+    jeder Station wird per Bildschirmfoto geprüft, dass die Vorschau ein Bild zeigt
+  - `landscapeProjectAndManualFullscreen`: 16:9-Projekt, „Vollbild-Schnittmodus“ im Hochformat
+    erzwingt das Querformat: Vorschau oben rechts (≤ 46 % der Breite), Werkzeuge darunter, Teilen,
+    Wiedergabe in der Steuerzeile; „Vollbild beenden“ → wieder Hochformat mit allen Änderungen
+  - `layoutsOnSmallPhoneAndTablet`: dieselben Prüfungen per `wm size`/`wm density` als kleines Handy
+    (640 × 360 dp) und Tablet (1280 × 800 dp), je 9:16 und 16:9, Übersicht und Einzelspur, dazu die
+    Hochformat-Anordnung
+- `FocusModeUiTest` prüft im Querformat jetzt: Spur füllt die Schnittfläche (≥ 55 % der Breite),
+  Vorschau rechts daneben
 
 - `LongProjectDeviceTest` (neu in 1.0.0) – 10-Minuten-Projekt mit 4 Video- und 4 Audiospuren und
   930 Clips (Fotos, Videos, Logos mit Keyframes und Glow, Überblendungen, Wipe, Farbkorrektur;
@@ -788,7 +821,7 @@ jede Sekunde angefordert.
   hinzufügen, Wiedergabe (Timecode läuft von 2 s bis zum Ende, 7 s) und Querformat. Dabei
   entstehen Bildschirmfotos.
 
-Stand Build 71 (Version 1.0.0): **49 von 49 Gerätetests bestanden** (ebenso Build 70; die Messwerte oben stammen aus Build 70) auf dem Emulator (Android 10, Pixel-6-Profil).
+Stand Build 76 (Version 1.1.0): **52 von 52 Gerätetests bestanden** auf dem Emulator (Android 10, Pixel-6-Profil).
 
 - `MediaEngineDeviceTest.probeReadsAllSupportedFormats`: Format, Typ, Dauer (±150 ms),
   Auflösung, Bildrate, Abtastrate, Kanäle und Codecs aller 7 Formate
@@ -842,6 +875,14 @@ Store-Veröffentlichung ist er durch einen geheimen Schlüssel zu ersetzen.
 
 ## 6. Bekannte Einschränkungen
 
+- **Querformat-Schnittmodus:** Bei 9:16-Projekten teilt sich die Schnittfläche ein geöffnetes
+  Bedienfeld (Audio, Farbe, Effekte, Keyframes; bis 280 dp) mit der Timeline – auf dem Pixel 6 bleiben
+  dann 260 dp für die Spuren; zum präzisen Schneiden das Bedienfeld über die Kategorie schließen. Auf
+  kleinen Handys (640 × 360 dp) nimmt die Werkzeugleiste unter der Timeline knapp 90 dp ein; sichtbar
+  sind dann vier Spuren, die übrigen per Scrollen. Fast quadratische Bildschirme (z. B. aufgeklappte
+  Foldables) zeigen auch 9:16-Projekte gestapelt (Vorschau oben rechts). Ein laufender Finger-Zug
+  wird beim Drehen vom System abgebrochen und nicht übernommen. Geteilte Bildschirme (Multi-Window)
+  folgen der Fläche, die Leisten bleiben dort sichtbar.
 - **Nur auf dem Emulator geprüft.** Alle Messungen stammen aus dem Android-10-Emulator mit
   Software-Grafik (SwiftShader) und Software-Encodern. Echte Geräte (Hardware-Dekoder/-Encoder,
   GPU-Treiber verschiedener Hersteller, Android 8/9 und 11–15) sind nicht getestet.
@@ -900,9 +941,9 @@ Store-Veröffentlichung ist er durch einen geheimen Schlüssel zu ersetzen.
 - Der Viewer folgt Trims und Zügen erst nach dem Loslassen.
 - Einzelspur-Ansicht: Partner-Clips auf anderen Spuren (z. B. der verknüpfte Ton) werden mit
   bearbeitet, aber nicht angezeigt; „Verknüpft“ ausschalten, um nur die sichtbare Spur zu ändern.
-  Im Querformat bleibt für den Viewer wenig Platz.
+  Im Querformat-Schnittmodus liegt der Viewer rechts neben der Spur.
 - Im Hochformat ist die Timeline-Fläche knapp: Bei 8 Spuren sind die unteren Audiospuren erst nach
-  vertikalem Scrollen sichtbar.
+  vertikalem Scrollen sichtbar (im Querformat-Schnittmodus deutlich mehr Platz).
 - Persistente URI-Berechtigungen sind von Android begrenzt (128 bzw. 512 je App). Beim Entfernen
   eines Mediums wird die Berechtigung noch nicht zurückgegeben.
 - Texte stehen noch direkt im Code, nicht in `strings.xml`.
@@ -936,7 +977,7 @@ core/model/                         Projekt, Timeline, TimelineOps, ClipEdits (S
                                     VideoLook (Farbe, Effekte, Transform, LookEdits), CubeLut (.cube, Werks-LUTs),
                                     Transitions (Übergänge, TransitionLayout, TransitionEdits),
                                     Keyframes (Animation, Verläufe, KeyframeEdits, ProjectMigrations),
-                                    Export (ExportSettings, ExportPlan), MediaAsset (+ Tests)
+                                    Export (ExportSettings, ExportPlan), EditorLayout (Aufteilung im Querformat), MediaAsset (+ Tests)
 core/data/                          ProjectRepository, FileProjectRepository, PresetRepository, LutRepository (+ Tests)
 core/designsystem/                  Theme, Komponenten, AsyncFileImage/ImageMemoryCache
 engine/api/                         Schnittstellen: MediaServices, AudioEngine, MediaProbe …; audio/: MixPlan, AudioMixer, StereoResampler;
@@ -952,7 +993,8 @@ feature/editor/                     EditorScreen, TimelinePane (Lineal, Spurköp
                                     FocusTrackPane (Einzelspur-Ansicht), AudioPanel (Clip/Mixer), EffectsUi (Kette, EQ-Editor,
                                     Effekt-Editor, Presets), VideoLookUi (Farbe, Farbräder, Kurven,
                                     LUT, Videoeffekte, Transform), TransitionsUi (Übergangsbibliothek),
-                                    KeyframesUi (Keyframe-Editor), ExportUi (Export-Dialog), TimelineEditBar, timeline/TimelineState
+                                    KeyframesUi (Keyframe-Editor), ExportUi (Export-Dialog), LandscapeEditMode (Querformat-Schnittmodus),
+                                    TimelineEditBar, timeline/TimelineState
 feature/projects/ … feature/settings/ Übrige Bildschirme
 tools/screenshots/                  Paparazzi-Screenshot-Tests
 keystore/preview.jks                Öffentlicher Vorschau-Signaturschlüssel
