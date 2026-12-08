@@ -751,6 +751,11 @@ internal fun TrackArea(
         return best
     }
 
+    fun autoScroll(position: Offset) {
+        if (position.x < edgePx) viewport.scrollBy(-edgePx / 3, 0f)
+        if (position.x > viewport.viewportWidth - edgePx) viewport.scrollBy(edgePx / 3, 0f)
+    }
+
     fun updateFade(position: Offset) {
         val current = fade.value ?: return
         val project = currentProject
@@ -767,11 +772,6 @@ internal fun TrackArea(
             TrimEdge.END -> AudioEdits.setFades(project.timeline, setOf(clip.id), null, value)
         }
         fade.value = current.copy(valueUs = value, preview = preview)
-    }
-
-    fun autoScroll(position: Offset) {
-        if (position.x < edgePx) viewport.scrollBy(-edgePx / 3, 0f)
-        if (position.x > viewport.viewportWidth - edgePx) viewport.scrollBy(edgePx / 3, 0f)
     }
 
     /** Kandidaten für das magnetische Einrasten: Nullpunkt, Abspielkopf, Kanten anderer Clips. */
