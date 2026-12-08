@@ -53,7 +53,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import com.tingeltangel.videoeditor.feature.projects.ProjectPosterRef
 import com.tingeltangel.videoeditor.feature.projects.ProjectNameDialog
 import com.tingeltangel.videoeditor.feature.projects.ImportTargetDialog
-import com.tingeltangel.videoeditor.feature.projects.ImportProgress
+import com.tingeltangel.videoeditor.feature.projects.ImportProgress as HomeImportProgress
 import com.tingeltangel.videoeditor.core.designsystem.ImageMemoryCache
 import com.tingeltangel.videoeditor.core.model.SfxLibrary
 import com.tingeltangel.videoeditor.core.model.SoundEffect
@@ -219,7 +219,7 @@ class ScreenshotTest {
 
     @Test
     fun home_import_progress() = snap(PORTRAIT, "home_import_progress") {
-        HomeContent(posterState().copy(importProgress = ImportProgress(1, 3)))
+        HomeContent(posterState().copy(importProgress = HomeImportProgress(1, 3)))
     }
 
     @Test
