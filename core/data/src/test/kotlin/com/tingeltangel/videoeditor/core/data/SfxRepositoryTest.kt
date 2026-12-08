@@ -22,7 +22,7 @@ class SfxRepositoryTest {
     val temp = TemporaryFolder()
 
     private var ids = 0
-    private fun repo(dir: File) = FileSfxRepository(dir, Dispatchers.Unconfined, clock = { 1_000L }, idGenerator = { "sfx-${ids++}" })
+    private fun repo(dir: File) = FileSfxRepository(dir, Dispatchers.Unconfined, clock = { 1_000L }, idGenerator = { "sfx-${ids++}" }, recentGraceMs = 0)
 
     /** „Probe“: alles Lesbare gilt als 0,5 s Ton. */
     private val describe: suspend (String) -> MediaAsset? = { uri ->
@@ -118,6 +118,16 @@ class SfxRepositoryTest {
         assertEquals(1, repository.collectGarbage(emptySet()))
         assertFalse(File(dir, used.fileName).exists())
         assertTrue("Inhaltsverzeichnis bleibt", File(dir, "library.json").isFile)
+    }
+
+    @Test
+    fun freshFilesSurviveCleanupWhileAnImportMightRun() = runBlocking {
+        val dir = File(temp.root, "sfx")
+        val repository = FileSfxRepository(dir, Dispatchers.Unconfined)
+        dir.mkdirs()
+        File(dir, "sfx-77.wav.part").writeText("läuft gerade")
+        assertEquals(0, repository.collectGarbage(emptySet()))
+        assertTrue(File(dir, "sfx-77.wav.part").exists())
     }
 
     @Test

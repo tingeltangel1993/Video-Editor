@@ -266,7 +266,8 @@ class SfxLibraryUiTest {
             assertTrue("Projekt-Audio weiter lesbar: $probe", probe is ProbeResult.Success)
             // Aufräumen wie beim App-Start: verwendete Datei bleibt, gelöschte unbenutzte verschwindet
             val referenced = runBlocking { SfxUsage.referencedUris(container.projectRepository.observeProjects().first()) }
-            runBlocking { sfx.collectGarbage(referenced) }
+            // (eigene Instanz ohne Schonfrist – die Dateien dieses Tests sind erst wenige Minuten alt)
+            runBlocking { FileSfxRepository(dir, recentGraceMs = 0).collectGarbage(referenced) }
             assertTrue("verwendete Datei übersteht das Aufräumen", file.isFile)
             assertTrue("gelöschte, unbenutzte Datei entfernt", !File(dir, voice.fileName).exists())
             compose.onNodeWithContentDescription("Zurück").performClick()

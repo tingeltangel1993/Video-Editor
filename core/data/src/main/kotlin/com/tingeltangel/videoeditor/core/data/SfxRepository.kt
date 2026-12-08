@@ -91,6 +91,8 @@ class FileSfxRepository(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val clock: () -> Long = { System.currentTimeMillis() },
     private val idGenerator: () -> String = { "sfx-" + UUID.randomUUID().toString().take(8) },
+    /** Dateien, die jünger sind, übergeht das Aufräumen (ein Import könnte gerade laufen). */
+    private val recentGraceMs: Long = 10 * 60 * 1000L,
 ) : SfxRepository {
     private val mutex = Mutex()
     private val indexFile = File(directory, INDEX)
@@ -205,7 +207,10 @@ class FileSfxRepository(
                 val keep = state.value.effects.mapTo(mutableSetOf()) { it.fileName }
                 val files = directory.listFiles { f -> f.isFile && f.name != INDEX }.orEmpty()
                 var removed = 0
+                val now = System.currentTimeMillis()
                 for (file in files) {
+                    // Gerade laufende Importe (frische Dateien) nie anfassen
+                    if (recentGraceMs > 0 && now - file.lastModified() in 0 until recentGraceMs) continue
                     val partial = file.name.endsWith(PARTIAL) || file.name.endsWith(".tmp")
                     val referenced = "file://" + file.absolutePath in referencedUris
                     if (partial || (file.name !in keep && !referenced)) {
