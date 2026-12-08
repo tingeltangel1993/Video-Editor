@@ -6,6 +6,8 @@ import android.net.Uri
 import android.util.Log
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
@@ -255,8 +257,14 @@ class KeyframesUiTest {
             // Musik: laut beginnen, langsam leiser (Audio-Bereich holt A1 ins Bild)
             compose.onNode(hasText("Audio") and hasClickAction()).performClick()
             compose.waitForIdle()
-            Thread.sleep(500)
+            Thread.sleep(1_200) // die Timeline rollt A1 ins Bild
             tapClip("A1", 2.0)
+            try {
+                compose.waitUntil(5_000) { runCatching { compose.text("audio_clip_name") == "Musik" }.getOrDefault(false) }
+            } catch (e: Throwable) {
+                TestMedia.screenshot("kf_fehler_musik")
+                throw AssertionError("Musik nicht ausgewählt", e)
+            }
             compose.onNode(hasText("Keyframes") and hasClickAction()).performClick()
             compose.waitFor(hasContentDescription("Eigenschaft Lautstärke"))
             seek(0.0)
@@ -276,6 +284,10 @@ class KeyframesUiTest {
 
     private fun ComposeTestRule.bounds(tag: String) =
         onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+
+    private fun ComposeTestRule.text(tag: String): String =
+        onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode()
+            .config.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text }.orEmpty()
 
     private fun ComposeTestRule.waitFor(matcher: SemanticsMatcher, timeoutMs: Long = 10_000) {
         waitUntil(timeoutMs) { onAllNodes(matcher, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
