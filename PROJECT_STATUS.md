@@ -10,13 +10,13 @@
 
 | | |
 |---|---|
-| **APK** | Vorab-Release **`build-__B__`** im Repository `tingeltangel1993/Video-Editor`, Datei **`VideoEditor-__B__.apk`** (Version 1.2.0) – <https://github.com/tingeltangel1993/Video-Editor/releases/download/build-__B__/VideoEditor-__B__.apk> |
-| **Gebaut von** | CI-Lauf __B__, Commit `__SHA__` |
-| **Prüfsumme** | SHA-256 `__APKSHA__` (__SIZE__ Byte) |
+| **APK** | Vorab-Release **`build-81`** im Repository `tingeltangel1993/Video-Editor`, Datei **`VideoEditor-81.apk`** (Version 1.2.0) – <https://github.com/tingeltangel1993/Video-Editor/releases/download/build-81/VideoEditor-81.apk> |
+| **Gebaut von** | CI-Lauf 81, Commit `075c518` |
+| **Prüfsumme** | SHA-256 `b4826950bf929e2e1cb49af66b767f41c91a1a72c67af4e6101c4ee1bb3eb025` (2 482 455 Byte) |
 | **Paket** | `com.tingeltangel.videoeditor`, versionCode 14, versionName 1.2.0, minSdk 26, targetSdk 35, R8-verkleinert (ca. 2,5 MB) |
 | **Signatur** | APK Signature Scheme v2, öffentlicher Vorschau-Schlüssel `keystore/preview.jks` (nicht für den Play Store); installiert sich als Update über 1.0.0 und 1.1.0 |
 | **Installationsprüfung** | In jedem CI-Lauf automatisch: `apksigner verify`, `adb install -r` → „Success“, Kaltstart der `MainActivity` ohne Absturz (`Release-Pruefung-<Nr>.txt`) |
-| **Tests** | __UNIT__ Unit-Tests (JVM), __SNAPS__ Screenshot-Zustände (Paparazzi), **__DEV__ Gerätetests bestanden** auf dem Emulator (Android 10) |
+| **Tests** | 157 Unit-Tests (JVM), 70 Screenshot-Zustände (Paparazzi), **53 von 53 Gerätetests bestanden** auf dem Emulator (Android 10) |
 
 **Version 1.1.0** (Querformat-Schnittmodus) liegt als `VideoEditor-76.apk` im Vorab-Release `build-76`
 (SHA-256 `d5cd002a60c7b20e09236ab9aac39e87845d93133a4977c0e02fd6067d23910d`).
@@ -852,7 +852,7 @@ jede Sekunde angefordert.
   hinzufügen, Wiedergabe (Timecode läuft von 2 s bis zum Ende, 7 s) und Querformat. Dabei
   entstehen Bildschirmfotos.
 
-Stand Build __B__ (Version 1.2.0): **__DEV__ Gerätetests bestanden** auf dem Emulator (Android 10, Pixel-6-Profil).
+Stand Build 81 (Version 1.2.0): **53 von 53 Gerätetests bestanden** auf dem Emulator (Android 10, Pixel-6-Profil).
 
 - `MediaEngineDeviceTest.probeReadsAllSupportedFormats`: Format, Typ, Dauer (±150 ms),
   Auflösung, Bildrate, Abtastrate, Kanäle und Codecs aller 7 Formate
