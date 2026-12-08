@@ -367,14 +367,17 @@ class NoiseReductionProcessor(sampleRate: Int) : AudioProcessor(sampleRate) {
             // |X_L|² + |X_R|² = (|Z_k|² + |Z_{N−k}|²) / 2; Mittel über beide Kanäle
             val power = (reL[k] * reL[k] + imL[k] * imL[k] + reL[mirror] * reL[mirror] + imL[mirror] * imL[mirror]) * 0.25f + 1e-12f
             // Geglättetes Spektrum (≈ 18 ms); sein Minimum über ≈ 1 s ist der Rauschboden –
-            // Sprache hat Pausen, Rauschen nicht. Das Minimum liegt unter dem Mittel → Ausgleichsfaktor.
+            // Sprache hat Pausen, Rauschen nicht. Das Minimum liegt unter dem Mittel → Ausgleichsfaktor
+            // (für korreliertes Rauschen, z. B. Mono-Aufnahmen, bemessen).
             val s = if (noiseInitialized) smoothedPower[k] * 0.85f + power * 0.15f else power
             smoothedPower[k] = s
             if (s < currentMin[k]) currentMin[k] = s
             var m = currentMin[k]
             for (w in 0 until SUB_WINDOWS) if (subMinima[w][k] < m) m = subMinima[w][k]
             noise[k] = m * NOISE_BIAS
-            val g = max(floor, sqrt(max(0f, 1f - oversubtraction * noise[k] / power)))
+            // Verstärkung aus Mittel von Momentan- und geglättetem Spektrum: weniger „Musical Noise“,
+            // Einsätze bleiben schnell
+            val g = max(floor, sqrt(max(0f, 1f - oversubtraction * noise[k] / (0.5f * (power + s)))))
             val smoothed = smoothing * gains[k] + (1f - smoothing) * g
             gains[k] = smoothed
             if (smoothed < minGain) minGain = smoothed
@@ -413,7 +416,7 @@ class NoiseReductionProcessor(sampleRate: Int) : AudioProcessor(sampleRate) {
     }
 
     private companion object {
-        const val NOISE_BIAS = 2f
+        const val NOISE_BIAS = 2.8f
         const val SUB_WINDOWS = 8
         const val SUB_FRAMES = 48
     }

@@ -217,8 +217,9 @@ class EffectsUiTest {
             // A1 wieder anzeigen und mit allen Effekten abspielen
             click("Effektziel A1")
             compose.waitFor(hasContentDescription("Reverb an/aus"))
-            click("Wiedergabe")
-            // Während der Wiedergabe zeichnen die Pegel ständig neu – Foto ohne Warten auf Ruhe.
+            // Während der Wiedergabe zeichnen die Pegel ständig neu – nicht auf Ruhe warten (das hieße:
+            // bis zum Ende der Wiedergabe), Foto ohne Synchronisation.
+            compose.onNodeWithContentDescription("Wiedergabe").performClick()
             Thread.sleep(1_500)
             TestMedia.screenshot("25_effekte_wiedergabe")
             Thread.sleep(3_000)

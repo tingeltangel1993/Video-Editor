@@ -518,14 +518,14 @@ private fun EqEditor(effect: AudioEffect, compact: Boolean, onBand: (Int, EqBand
                     .fillMaxHeight()
                     .verticalScroll(rememberScrollState()),
             ) {
-                BandChips(eq, index) { selected = it }
+                BandChips(eq, index, onBand) { selected = it }
                 BandControls(index, band, onBand)
             }
         }
     } else {
         Column(modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
-            EqGraph(eq, index, onSelect = { selected = it }, onBand = onBand, modifier = Modifier.fillMaxWidth().weight(1f).heightIn(min = 90.dp))
-            BandChips(eq, index) { selected = it }
+            EqGraph(eq, index, onSelect = { selected = it }, onBand = onBand, modifier = Modifier.fillMaxWidth().weight(1f).heightIn(min = 100.dp))
+            BandChips(eq, index, onBand) { selected = it }
             BandControls(index, band, onBand)
         }
     }
@@ -624,10 +624,13 @@ private fun EqGraph(eq: Equalizer, selected: Int, onSelect: (Int) -> Unit, onBan
             drawLine(Color.White.copy(alpha = if (f == 100f || f == 1_000f || f == 10_000f) 0.16f else 0.07f), Offset(x, 0f), Offset(x, size.height), 1f)
             drawText(measurer, formatFrequency(f), Offset(x + 2f, size.height - 13.dp.toPx()), label)
         }
+        // Beschriftung nur so dicht, wie Platz ist (6-dB-Schritte ab ~16 dp Abstand, sonst 12 dB)
+        val sixDbPx = yFor(0f, size.height) - yFor(6f, size.height)
         for (db in listOf(-18f, -12f, -6f, 0f, 6f, 12f, 18f)) {
             val y = yFor(db, size.height)
             drawLine(Color.White.copy(alpha = if (db == 0f) 0.3f else 0.07f), Offset(0f, y), Offset(size.width, y), 1f)
-            if (db != 0f && abs(db) != 18f) drawText(measurer, "${if (db > 0) "+" else ""}${db.toInt()}", Offset(3f, y - 11.dp.toPx()), label)
+            val labelled = db != 0f && abs(db) != 18f && (sixDbPx >= 16.dp.toPx() || abs(db) == 12f)
+            if (labelled) drawText(measurer, "${if (db > 0) "+" else ""}${db.toInt()}", Offset(3f, y - 11.dp.toPx()), label)
         }
         // Kurve des gewählten Bands (dezent), Gesamtkurve (gefüllt)
         selectedCurve?.let { drawCurve(it, BandColors[selected % BandColors.size].copy(alpha = 0.5f), ::yFor, dashed = true) }
@@ -664,12 +667,26 @@ private fun DrawScope.drawCurve(values: FloatArray, color: Color, yFor: (Float, 
 }
 
 @Composable
-private fun BandChips(eq: Equalizer, selected: Int, onSelect: (Int) -> Unit) {
+private fun BandChips(eq: Equalizer, selected: Int, onBand: (Int, EqBand) -> Unit, onSelect: (Int) -> Unit) {
+    val band = eq.bands[selected]
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+        BandChipList(eq, selected, onSelect, Modifier.weight(1f))
+        Switch(
+            checked = band.enabled,
+            onCheckedChange = { onBand(selected, band.copy(enabled = it)) },
+            colors = SwitchDefaults.colors(checkedTrackColor = VeColors.Accent),
+            modifier = Modifier
+                .padding(start = 6.dp)
+                .height(26.dp)
+                .semantics { contentDescription = "EQ-Band an/aus" },
+        )
+    }
+}
+
+@Composable
+private fun BandChipList(eq: Equalizer, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier) {
     Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp)
-            .horizontalScroll(rememberScrollState()),
+        modifier.horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         eq.bands.forEachIndexed { i, b ->
@@ -698,43 +715,32 @@ private fun BandChips(eq: Equalizer, selected: Int, onSelect: (Int) -> Unit) {
 @Composable
 private fun BandControls(index: Int, band: EqBand, onBand: (Int, EqBand) -> Unit) {
     Column(Modifier.fillMaxWidth().testTag("eq_band_controls")) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(30.dp)) {
-            Text(Equalizer.bandName(index, band), style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = VeColors.TextPrimary, modifier = Modifier.weight(1f))
-            if (band.type == EqBandType.LOW_CUT || band.type == EqBandType.HIGH_CUT) {
-                listOf(12, 24, 48).forEach { slope ->
-                    val active = band.slope == slope
-                    Box(
-                        Modifier
-                            .padding(start = 4.dp)
-                            .height(24.dp)
-                            .clip(RoundedCornerShape(5.dp))
-                            .background(if (active) VeColors.Accent.copy(alpha = 0.3f) else VeColors.SurfaceHigh)
-                            .clickable { onBand(index, band.copy(slope = slope, enabled = true)) }
-                            .semantics { contentDescription = "Flanke $slope dB/Oktave" }
-                            .padding(horizontal = 6.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text("$slope dB", style = MonoSmall, color = if (active) VeColors.TextPrimary else VeColors.TextSecondary)
-                    }
-                }
-                Spacer(Modifier.width(8.dp))
-            }
-            Text("An", style = MaterialTheme.typography.labelSmall, color = VeColors.TextSecondary)
-            Switch(
-                checked = band.enabled,
-                onCheckedChange = { onBand(index, band.copy(enabled = it)) },
-                colors = SwitchDefaults.colors(checkedTrackColor = VeColors.Accent),
-                modifier = Modifier
-                    .padding(start = 4.dp)
-                    .height(24.dp)
-                    .semantics { contentDescription = "EQ-Band an/aus" },
-            )
-        }
         val freqSpec = EffectParam("frequency", "Frequenz", Equalizer.MIN_FREQ, Equalizer.MAX_FREQ, band.frequency, "Hz", logarithmic = true)
         ParamSlider(freqSpec, band.frequency, "EQ Frequenz") { onBand(index, band.copy(frequency = roundFrequency(it))) }
         if (band.type.hasGain) {
             val gainSpec = EffectParam("gain", "Gain", -Equalizer.MAX_GAIN_DB, Equalizer.MAX_GAIN_DB, 0f, "dB")
             ParamSlider(gainSpec, band.gainDb, "EQ Gain") { onBand(index, band.copy(gainDb = (it * 10).roundToInt() / 10f)) }
+        }
+        if (band.type == EqBandType.LOW_CUT || band.type == EqBandType.HIGH_CUT) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(30.dp)) {
+                Text("Flanke", style = MaterialTheme.typography.labelMedium, color = VeColors.TextSecondary, modifier = Modifier.width(78.dp))
+                listOf(12, 24, 48).forEach { slope ->
+                    val active = band.slope == slope
+                    Box(
+                        Modifier
+                            .padding(end = 6.dp)
+                            .height(24.dp)
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(if (active) VeColors.Accent.copy(alpha = 0.3f) else VeColors.SurfaceHigh)
+                            .clickable { onBand(index, band.copy(slope = slope, enabled = true)) }
+                            .semantics { contentDescription = "Flanke $slope dB/Oktave" }
+                            .padding(horizontal = 8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("$slope dB/Okt.", style = MonoSmall, color = if (active) VeColors.TextPrimary else VeColors.TextSecondary)
+                    }
+                }
+            }
         }
         if (band.type == EqBandType.PEAK || band.type == EqBandType.LOW_SHELF || band.type == EqBandType.HIGH_SHELF || band.slope == 12) {
             val qSpec = EffectParam("q", "Q", Equalizer.MIN_Q, Equalizer.MAX_Q, 0.71f, "", logarithmic = true)
@@ -806,7 +812,7 @@ private fun ParamSlider(param: EffectParam, value: Float, description: String, o
     val log = param.logarithmic && param.min > 0f
     val position = if (log) (ln(value.coerceIn(param.min, param.max) / param.min) / ln(param.max / param.min)) else value.coerceIn(param.min, param.max)
     val range = if (log) 0f..1f else param.min..param.max
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(34.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(32.dp)) {
         Text(param.label, style = MaterialTheme.typography.labelMedium, color = VeColors.TextSecondary, maxLines = 1, modifier = Modifier.width(78.dp))
         Slider(
             value = position,
