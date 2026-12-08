@@ -3,6 +3,8 @@ package com.tingeltangel.videoeditor
 import android.os.Debug
 import android.os.SystemClock
 import android.util.Log
+import android.view.InputDevice
+import android.view.MotionEvent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -23,6 +25,7 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import com.tingeltangel.videoeditor.core.model.Clip
 import com.tingeltangel.videoeditor.core.model.ClipLook
 import com.tingeltangel.videoeditor.core.model.ClipTransform
@@ -109,10 +112,20 @@ class LongProjectUiTest {
         return parts[0] * 3600.0 + parts[1] * 60 + parts[2] + parts[3] / 30.0
     }
 
+    private fun rawTap(at: Offset) {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val t = SystemClock.uptimeMillis()
+        for ((action, time) in listOf(MotionEvent.ACTION_DOWN to t, MotionEvent.ACTION_UP to t + 60)) {
+            val event = MotionEvent.obtain(t, time, action, at.x, at.y, 0).apply { source = InputDevice.SOURCE_TOUCHSCREEN }
+            automation.injectInputEvent(event, true)
+            event.recycle()
+        }
+    }
+
     @Test
     fun longProjectOpensScrollsPlaysAndEdits() {
         val clips = seed()
-        ActivityScenario.launch(MainActivity::class.java).use {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             compose.waitFor(hasText("E2E Lang"))
             val started = SystemClock.elapsedRealtime()
             compose.onNodeWithText("E2E Lang").performClick()
@@ -149,10 +162,16 @@ class LongProjectUiTest {
             val atJump = timecodeSeconds()
             log("Sprung auf 5:00 → ${compose.text("playback_timecode")}")
             assertTrue("Sprung ($atJump s)", kotlin.math.abs(atJump - 300.0) < 3.0)
+            // Während der Wiedergabe ändert sich die Oberfläche jedes Bild, Compose wird nie „idle“.
+            // Pause daher als rohes Tippen auf dieselbe Stelle wie der Wiedergabe-Knopf.
+            val playBounds = compose.onNodeWithContentDescription("Wiedergabe").fetchSemanticsNode().boundsInWindow
+            val origin = IntArray(2)
+            scenario.onActivity { a -> a.window.decorView.getLocationOnScreen(origin) }
+            val playCenter = Offset(playBounds.center.x + origin[0], playBounds.center.y + origin[1])
             compose.onNodeWithContentDescription("Wiedergabe").performClick()
             Thread.sleep(3_000)
-            compose.onNodeWithContentDescription("Pause").performClick()
-            compose.waitForIdle()
+            rawTap(playCenter)
+            compose.waitFor(hasContentDescription("Wiedergabe"), 10_000)
             val played = timecodeSeconds() - atJump
             log("3 s Wiedergabe ab 5:00 → ${"%.2f".format(played)} s weiter, ${mem()}")
             assertTrue("Wiedergabe läuft ($played s)", played in 2.0..4.5)

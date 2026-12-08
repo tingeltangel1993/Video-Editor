@@ -156,6 +156,26 @@ object TransitionLayout {
      */
     fun resolve(track: Track): List<ResolvedTransition> {
         if (!isVisualTrack(track)) return emptyList()
+        synchronized(resolveCache) {
+            for (entry in resolveCache) if (entry != null && entry.first === track) return entry.second
+        }
+        val result = compute(track)
+        synchronized(resolveCache) {
+            resolveCache[resolveNext] = track to result
+            resolveNext = (resolveNext + 1) % resolveCache.size
+        }
+        return result
+    }
+
+    /**
+     * Spuren sind unveränderlich: dieselbe Instanz ergibt dieselben Übergänge. Vorschau, Export und
+     * Timeline-Zeichnung fragen in jedem Bild nach – der kleine Cache (nach Identität) erspart das
+     * Neuberechnen über Hunderte Clips.
+     */
+    private val resolveCache = arrayOfNulls<Pair<Track, List<ResolvedTransition>>>(24)
+    private var resolveNext = 0
+
+    private fun compute(track: Track): List<ResolvedTransition> {
         val clips = sorted(track)
         val result = ArrayList<ResolvedTransition>()
         // Für jeden Clip: verbrauchte Zeit am Anfang/Ende (damit nichts überlappt)
@@ -175,9 +195,10 @@ object TransitionLayout {
             usedStart[b.id] = half
         }
         // 2. Randübergänge (Fades immer; andere, wo kein Nachbar mit Schnittübergang ist)
-        for (clip in clips) {
-            val prev = previousAdjacent(track, clip)
-            val next = nextAdjacent(track, clip)
+        for ((i, clip) in clips.withIndex()) {
+            // Nachbarn direkt aus der sortierten Liste (Clips einer Spur überlappen nicht) – linear statt quadratisch
+            val prev = clips.getOrNull(i - 1)?.takeIf { abs(it.endUs - clip.startUs) <= ADJACENT_TOLERANCE_US && it.startUs < clip.startUs }
+            val next = clips.getOrNull(i + 1)?.takeIf { abs(it.startUs - clip.endUs) <= ADJACENT_TOLERANCE_US && it.startUs > clip.startUs }
             clip.transitionIn?.let { t ->
                 val isCut = !t.type.isEdgeOnly && prev != null
                 if (isCut) return@let
