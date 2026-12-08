@@ -64,6 +64,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -295,6 +296,8 @@ private class ExportJob(
         private set
     var rotated = false
         private set
+    var primingFrames = 0
+        private set
 
     private val info = MediaCodec.BufferInfo()
     private var muxer: MediaMuxer? = null
@@ -366,7 +369,6 @@ private class ExportJob(
                 }
             }
             val videoCodec = video ?: throw lastError ?: IllegalStateException("Kein passender ${settings.codec.label}-Encoder")
-            Log.i(AndroidExportEngine.TAG, "Export ${w}×$h${if (rotated) " (quer kodiert, 90° gedreht)" else ""}, ${fps.label}, ${settings.codec.label} ${settings.videoBitrate / 1000} kbit/s über $encoderName (Hardware $hardware), AAC ${settings.audioBitrateKbps} kbit/s, $totalFrames Bilder")
 
             // Audio-Encoder (AAC-LC, Stereo, 48 kHz)
             val audioFormat = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, rate, 2).apply {
@@ -374,10 +376,13 @@ private class ExportJob(
                 setInteger(MediaFormat.KEY_BIT_RATE, settings.audioBitrate)
                 setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, AUDIO_BLOCK * 4)
             }
+            // Vorlauf des AAC-Encoders (Priming) messen und ausgleichen: Ton und Bild liegen dann genau übereinander
+            primingFrames = AacPriming.measure(audioFormat)
             val audioCodec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
             audio = audioCodec
             audioCodec.configure(audioFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             audioCodec.start()
+            Log.i(AndroidExportEngine.TAG, "Export ${w}×$h${if (rotated) " (quer kodiert, 90° gedreht)" else ""}, ${fps.label}, ${settings.codec.label} ${settings.videoBitrate / 1000} kbit/s über $encoderName (Hardware $hardware), AAC ${settings.audioBitrateKbps} kbit/s über ${audioCodec.name} (Vorlauf $primingFrames Samples ausgeglichen), $totalFrames Bilder")
 
             // GPU: dieselbe Bildberechnung wie die Vorschau, direkt in die Encoder-Fläche
             egl = EglCore(recordable = true)
@@ -414,7 +419,8 @@ private class ExportJob(
                         return
                     }
                     val n = minOf(AUDIO_BLOCK.toLong(), audioTotal - audioFed, buffer.capacity() / 4L).toInt()
-                    mixer.render(mixPlan, audioSources, audioFed, pcm, n)
+                    // Der Encoder schiebt primingFrames Stille vor das Signal: Mix um so viel vorziehen
+                    mixer.render(mixPlan, audioSources, audioFed + primingFrames, pcm, n)
                     buffer.clear()
                     buffer.order(ByteOrder.LITTLE_ENDIAN)
                     for (i in 0 until n * 2) {
@@ -529,6 +535,118 @@ private class ExportJob(
         /** Ton läuft dem Bild etwas voraus, damit der Muxer gleichmäßig verschachteln kann. */
         const val AUDIO_AHEAD_US = 200_000L
         const val DRAIN_TIMEOUT_MS = 10_000L
+    }
+}
+
+/**
+ * Vorlauf (Priming) des AAC-Encoders: Encoder schieben einige hundert bis zweitausend Samples vor
+ * das Signal. Gemessen mit einem kurzen Klick, der kodiert und wieder dekodiert wird; das Ergebnis
+ * wird je Encoder-Format zwischengespeichert. 0, wenn die Messung nicht gelingt.
+ */
+internal object AacPriming {
+    private val cache = HashMap<String, Int>()
+
+    fun measure(format: MediaFormat): Int {
+        val key = "${format.getInteger(MediaFormat.KEY_SAMPLE_RATE)}/${format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)}/${format.getInteger(MediaFormat.KEY_BIT_RATE)}"
+        synchronized(cache) { cache[key]?.let { return it } }
+        val value = runCatching { run(format) }.onFailure { Log.w(AndroidExportEngine.TAG, "AAC-Vorlauf nicht messbar", it) }.getOrDefault(0)
+        synchronized(cache) { cache[key] = value }
+        return value
+    }
+
+    private fun run(format: MediaFormat): Int {
+        val channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+        val encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
+        val packets = ArrayList<Pair<ByteArray, Long>>()
+        var outFormat: MediaFormat? = null
+        val info = MediaCodec.BufferInfo()
+        try {
+            encoder.configure(MediaFormat(format), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            encoder.start()
+            val blocks = 12
+            var fed = 0
+            var eos = false
+            val deadline = SystemClock.elapsedRealtime() + 3_000
+            while (SystemClock.elapsedRealtime() < deadline) {
+                if (!eos) {
+                    val i = encoder.dequeueInputBuffer(2_000)
+                    if (i >= 0) {
+                        val buffer = encoder.getInputBuffer(i)!!.order(ByteOrder.LITTLE_ENDIAN)
+                        buffer.clear()
+                        if (fed >= blocks) {
+                            encoder.queueInputBuffer(i, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            eos = true
+                        } else {
+                            val frames = minOf(1024, buffer.capacity() / (2 * channels))
+                            for (f in 0 until frames) {
+                                // Klick: die ersten 32 Samples des ersten Blocks
+                                val v: Short = if (fed == 0 && f < 32) 26_000 else 0
+                                repeat(channels) { buffer.putShort(v) }
+                            }
+                            encoder.queueInputBuffer(i, 0, frames * 2 * channels, fed * 1_000_000L * 1024 / format.getInteger(MediaFormat.KEY_SAMPLE_RATE), 0)
+                            fed++
+                        }
+                    }
+                }
+                val o = encoder.dequeueOutputBuffer(info, 2_000)
+                if (o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) outFormat = encoder.outputFormat
+                if (o >= 0) {
+                    val config = info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0
+                    if (!config && info.size > 0) {
+                        val b = encoder.getOutputBuffer(o)!!
+                        b.position(info.offset)
+                        b.limit(info.offset + info.size)
+                        packets += ByteArray(info.size).also { b.get(it) } to info.presentationTimeUs
+                    }
+                    encoder.releaseOutputBuffer(o, false)
+                    if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
+                }
+            }
+        } finally {
+            runCatching { encoder.stop() }
+            encoder.release()
+        }
+        val decodeFormat = outFormat ?: return 0
+        val decoder = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
+        val pcm = ArrayList<Short>()
+        try {
+            decoder.configure(decodeFormat, null, null, 0)
+            decoder.start()
+            var next = 0
+            var eos = false
+            val deadline = SystemClock.elapsedRealtime() + 3_000
+            while (SystemClock.elapsedRealtime() < deadline) {
+                if (!eos) {
+                    val i = decoder.dequeueInputBuffer(2_000)
+                    if (i >= 0) {
+                        if (next >= packets.size) {
+                            decoder.queueInputBuffer(i, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            eos = true
+                        } else {
+                            val (data, pts) = packets[next++]
+                            decoder.getInputBuffer(i)!!.apply { clear(); put(data) }
+                            decoder.queueInputBuffer(i, 0, data.size, pts, 0)
+                        }
+                    }
+                }
+                val o = decoder.dequeueOutputBuffer(info, 2_000)
+                if (o >= 0) {
+                    val shorts = decoder.getOutputBuffer(o)!!.order(ByteOrder.LITTLE_ENDIAN).apply { position(info.offset) }.asShortBuffer()
+                    for (k in 0 until info.size / 2 step channels) pcm += shorts.get(k)
+                    decoder.releaseOutputBuffer(o, false)
+                    if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
+                }
+            }
+        } finally {
+            runCatching { decoder.stop() }
+            decoder.release()
+        }
+        if (pcm.isEmpty()) return 0
+        // Mitte des Klicks im dekodierten Signal minus Mitte im Original (16)
+        var peak = 0
+        for (k in pcm.indices) if (abs(pcm[k].toInt()) > abs(pcm[peak].toInt())) peak = k
+        if (abs(pcm[peak].toInt()) < 3_000) return 0
+        return (peak - 16).coerceIn(0, 4096)
     }
 }
 

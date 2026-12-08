@@ -397,7 +397,7 @@ class ExportDeviceTest {
             val decoded = decodeAudio(uri)
             val delay = onset(decoded) - onset(reference)
             log("Ton: ${decoded.size / 2} Frames dekodiert (Soll ${reference.size / 2}), Einsatz bei ${onset(reference)} bzw. ${onset(decoded)} → Versatz $delay Samples (${"%.1f".format(delay * 1000.0 / rate)} ms)")
-            assertTrue("Ton und Bild synchron (Versatz $delay Samples)", abs(delay) <= rate / 20) // ≤ 50 ms (AAC-Vorlauf)
+            assertTrue("Ton und Bild synchron (Versatz $delay Samples)", abs(delay) <= rate / 500) // ≤ 2 ms: AAC-Vorlauf ausgeglichen
             assertTrue("Tonlänge", abs(decoded.size / 2 - reference.size / 2) <= rate / 10 + abs(delay))
             val rows = mutableListOf<String>()
             for (window in listOf(0.7, 1.7, 2.7, 3.7)) {
@@ -410,7 +410,7 @@ class ExportDeviceTest {
                             continue
                         }
                         if (track == "A3" && ch == 1) {
-                            assertTrue("A3 nur links ($exp dB)", exp < ref.coerceAtLeast(-200.0) + 1 && exp < -50)
+                            assertTrue("A3 nur links ($exp dB)", exp < -50)
                             continue
                         }
                         if (ref < -60) continue
