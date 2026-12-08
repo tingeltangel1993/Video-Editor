@@ -252,6 +252,10 @@ class GlVideoPreview(
         }
     }
 
+    /** Offene Bildquellen und Video-Dekoder. */
+    val openSources: Int get() = timeline?.openSources ?: 0
+    val openDecoders: Int get() = timeline?.openDecoders ?: 0
+
     /** Anzahl GPU-Pässe des letzten Bilds. */
     val lastPasses: Int get() = timeline?.passes ?: 0
 

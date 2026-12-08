@@ -316,7 +316,8 @@ fun rememberTimelineViewport(): TimelineViewport {
         with(density) {
             TimelineViewport(
                 initialPxPerSecond = DEFAULT_DP_PER_SECOND.dp.toPx(),
-                minPxPerSecond = 1.dp.toPx(),
+                // Klein genug, dass „Einpassen“ auch Projekte über zwei Stunden ganz zeigt
+                minPxPerSecond = 0.04.dp.toPx(),
                 maxPxPerSecond = 1_500.dp.toPx(),
                 startInsetPx = StartInset.toPx(),
             )
@@ -411,7 +412,7 @@ private inline fun forEachTick(
     val frame = 1.0 / frameRate.fps
     val candidates = doubleArrayOf(
         frame, frame * 2, frame * 5, frame * 10,
-        0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 120.0, 300.0, 600.0, 1800.0, 3600.0,
+        0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 120.0, 300.0, 600.0, 1800.0, 3600.0, 7200.0,
     )
     val major = candidates.firstOrNull { it * pps >= minSpacingPx } ?: 3600.0
     val subdivisions = 5

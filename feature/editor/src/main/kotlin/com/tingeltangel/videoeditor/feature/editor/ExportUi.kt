@@ -217,7 +217,8 @@ private fun OptionsSection(project: Project, settings: ExportSettings, caps: Exp
             Choice(q.label, "Qualität ${q.label}", settings.quality == q, detail = mbit(settings.copy(quality = q).videoBitrate)) { update { it.copy(quality = q) } }
         }
     }
-    Choices("Audio · AAC Stereo 48 kHz") {
+    val audio = project.settings.audio
+    Choices("Audio · AAC ${audio.channels.label} ${if (audio.sampleRate == 44_100) "44,1" else "${audio.sampleRate / 1000}"} kHz (Projekteinstellung)") {
         ExportSettings.AUDIO_BITRATES.forEach { b ->
             Choice("$b", "Audio $b kbit/s", settings.audioBitrateKbps == b, detail = "kbit/s") { update { it.copy(audioBitrateKbps = b) } }
         }

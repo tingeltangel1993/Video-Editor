@@ -92,9 +92,24 @@ class TimelineRenderer(private val context: Context, luts: LutLibrary?) {
         else -> true
     }
 
+    /** Offene Bildquellen bzw. davon Video-Dekoder (für Anzeige und Tests). */
+    @Volatile var openSources = 0
+        private set
+    @Volatile var openDecoders = 0
+        private set
+
     private fun sourceFor(clip: Clip, asset: MediaAsset): SourceEntry? {
         val key = "${clip.id}/${asset.id}"
         sources[key]?.let { return it }
+        // Geräte haben nur wenige Video-Dekoder: beim schnellen Springen durch viele Clips die am
+        // längsten unbenutzten schließen, bevor ein neuer geöffnet wird (nie die des aktuellen Bilds).
+        if (asset.type == MediaType.VIDEO) {
+            while (sources.values.count { it.source is DecoderFrameSource } >= MAX_DECODERS) {
+                val oldest = sources.entries.filter { it.value.source is DecoderFrameSource && it.value.lastUsed < tick }.minByOrNull { it.value.lastUsed } ?: break
+                oldest.value.source.release()
+                sources.remove(oldest.key)
+            }
+        }
         val source = try {
             when (asset.type) {
                 MediaType.IMAGE -> BitmapFrameSource(context, asset)
@@ -110,7 +125,15 @@ class TimelineRenderer(private val context: Context, luts: LutLibrary?) {
             Log.e(TAG, "Quelle ${asset.name} nicht lesbar", t)
             return null
         }
-        return SourceEntry(source, tick).also { sources[key] = it }
+        return SourceEntry(source, tick).also {
+            sources[key] = it
+            countSources()
+        }
+    }
+
+    private fun countSources() {
+        openSources = sources.size
+        openDecoders = sources.values.count { it.source is DecoderFrameSource }
     }
 
     /** Quellen freigeben, die länger nicht gebraucht wurden ([force]: alle nicht im letzten Bild). */
@@ -124,6 +147,7 @@ class TimelineRenderer(private val context: Context, luts: LutLibrary?) {
                 iterator.remove()
             }
         }
+        countSources()
         compositor.trim()
     }
 
@@ -132,6 +156,7 @@ class TimelineRenderer(private val context: Context, luts: LutLibrary?) {
     fun release() {
         sources.values.forEach { runCatching { it.source.release() } }
         sources.clear()
+        countSources()
         compositor.release()
     }
 
@@ -139,5 +164,8 @@ class TimelineRenderer(private val context: Context, luts: LutLibrary?) {
         private const val TAG = "VideoPreview"
         const val HOLD_BEFORE_END_US = 20_000L
         const val EXACT_BUDGET_MS = 400L
+
+        /** Höchstens so viele Video-Dekoder gleichzeitig (4 Spuren × 2 Seiten eines Übergangs). */
+        const val MAX_DECODERS = 8
     }
 }

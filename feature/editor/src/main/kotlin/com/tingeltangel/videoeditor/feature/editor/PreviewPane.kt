@@ -188,7 +188,7 @@ private fun ClipPlaceholder(clip: Clip) {
         ViewerMessage(
             icon = if (clip.type == MediaType.IMAGE) Icons.Rounded.Image else Icons.Rounded.Movie,
             title = clip.name,
-            subtitle = "Bildausgabe folgt mit der Video-Engine",
+            subtitle = "Keine GPU-Vorschau auf diesem Gerät",
         )
     }
 }

@@ -41,6 +41,7 @@ import com.tingeltangel.videoeditor.engine.api.ExportState
 import com.tingeltangel.videoeditor.engine.api.audio.AudioMixer
 import com.tingeltangel.videoeditor.engine.api.audio.MixPlan
 import com.tingeltangel.videoeditor.engine.api.audio.SourceLookup
+import com.tingeltangel.videoeditor.engine.api.audio.StereoResampler
 import com.tingeltangel.videoeditor.engine.api.video.LutLibrary
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -81,6 +82,11 @@ class AndroidExportEngine(context: Context, private val luts: LutLibrary?) : Exp
     private val busy = AtomicBoolean(false)
 
     @Volatile private var cancelRequested = false
+
+    init {
+        // Reste eines abgebrochenen Prozesses (z. B. App beendet während eines Exports) aufräumen
+        scope.launch(Dispatchers.IO) { File(context.cacheDir, "export").listFiles()?.forEach { if (!busy.get()) it.delete() } }
+    }
 
     override fun capabilities(): ExportCapabilities = EncoderSelector.capabilities()
 
@@ -316,7 +322,10 @@ private class ExportJob(
         val totalFrames = ExportPlan.frameCount(project.timeline.durationUs, fps)
         val videoDurationUs = ExportPlan.frameTimeUs(totalFrames, fps)
         val rate = AudioConformer.MIX_SAMPLE_RATE
-        val audioTotal = ExportPlan.audioFrames(videoDurationUs, rate)
+        // Ton der Datei nach den Projekteinstellungen (Abtastrate, Kanäle); gemischt wird mit 48 kHz Stereo
+        val outRate = project.settings.audio.sampleRate.takeIf { it == 44_100 || it == 48_000 } ?: rate
+        val outChannels = project.settings.audio.channels.count.coerceIn(1, 2)
+        val audioTotal = ExportPlan.audioFrames(videoDurationUs, outRate)
 
         var video: MediaCodec? = null
         var audio: MediaCodec? = null
@@ -371,10 +380,10 @@ private class ExportJob(
             val videoCodec = video ?: throw lastError ?: IllegalStateException("Kein passender ${settings.codec.label}-Encoder")
 
             // Audio-Encoder (AAC-LC, Stereo, 48 kHz)
-            val audioFormat = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, rate, 2).apply {
+            val audioFormat = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, outRate, outChannels).apply {
                 setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
                 setInteger(MediaFormat.KEY_BIT_RATE, settings.audioBitrate)
-                setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, AUDIO_BLOCK * 4)
+                setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, AUDIO_BLOCK * 2 * outChannels)
             }
             // Vorlauf des AAC-Encoders (Priming) messen und ausgleichen: Ton und Bild liegen dann genau übereinander
             primingFrames = AacPriming.measure(audioFormat)
@@ -382,7 +391,7 @@ private class ExportJob(
             audio = audioCodec
             audioCodec.configure(audioFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             audioCodec.start()
-            Log.i(AndroidExportEngine.TAG, "Export ${w}×$h${if (rotated) " (quer kodiert, 90° gedreht)" else ""}, ${fps.label}, ${settings.codec.label} ${settings.videoBitrate / 1000} kbit/s über $encoderName (Hardware $hardware), AAC ${settings.audioBitrateKbps} kbit/s über ${audioCodec.name} (Vorlauf $primingFrames Samples ausgeglichen), $totalFrames Bilder")
+            Log.i(AndroidExportEngine.TAG, "Export ${w}×$h${if (rotated) " (quer kodiert, 90° gedreht)" else ""}, ${fps.label}, ${settings.codec.label} ${settings.videoBitrate / 1000} kbit/s über $encoderName (Hardware $hardware), AAC ${settings.audioBitrateKbps} kbit/s ${outRate / 1000.0} kHz ${if (outChannels == 1) "Mono" else "Stereo"} über ${audioCodec.name} (Vorlauf $primingFrames Samples ausgeglichen), $totalFrames Bilder")
 
             // GPU: dieselbe Bildberechnung wie die Vorschau, direkt in die Encoder-Fläche
             egl = EglCore(recordable = true)
@@ -397,8 +406,8 @@ private class ExportJob(
 
             muxer = MediaMuxer(output.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
             if (rotated) muxer!!.setOrientationHint(90)
-            val mixPlan = MixPlan.build(project, rate)
-            val mixer = AudioMixer(rate, AUDIO_BLOCK)
+            // Der Encoder schiebt primingFrames Stille vor das Signal: Mix um so viel vorziehen
+            val sound = ExportAudio(MixPlan.build(project, rate), audioSources, rate, outRate, (primingFrames.toLong() * rate + outRate / 2) / outRate)
             val pcm = FloatArray(AUDIO_BLOCK * 2)
             var audioFed = 0L
             var audioEos = false
@@ -414,20 +423,25 @@ private class ExportJob(
                     }
                     val buffer = audioCodec.getInputBuffer(index)!!
                     if (audioFed >= audioTotal) {
-                        audioCodec.queueInputBuffer(index, 0, 0, audioFed * 1_000_000L / rate, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                        audioCodec.queueInputBuffer(index, 0, 0, audioFed * 1_000_000L / outRate, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                         audioEos = true
                         return
                     }
-                    val n = minOf(AUDIO_BLOCK.toLong(), audioTotal - audioFed, buffer.capacity() / 4L).toInt()
-                    // Der Encoder schiebt primingFrames Stille vor das Signal: Mix um so viel vorziehen
-                    mixer.render(mixPlan, audioSources, audioFed + primingFrames, pcm, n)
+                    val n = minOf(AUDIO_BLOCK.toLong(), audioTotal - audioFed, buffer.capacity() / (2L * outChannels)).toInt()
+                    sound.read(pcm, n)
                     buffer.clear()
                     buffer.order(ByteOrder.LITTLE_ENDIAN)
-                    for (i in 0 until n * 2) {
-                        val v = (pcm[i] * 32767f).roundToInt().coerceIn(-32768, 32767)
-                        buffer.putShort(v.toShort())
+                    for (i in 0 until n) {
+                        val l = pcm[i * 2]
+                        val r = pcm[i * 2 + 1]
+                        if (outChannels == 1) {
+                            buffer.putShort(((l + r) * 0.5f * 32767f).roundToInt().coerceIn(-32768, 32767).toShort())
+                        } else {
+                            buffer.putShort((l * 32767f).roundToInt().coerceIn(-32768, 32767).toShort())
+                            buffer.putShort((r * 32767f).roundToInt().coerceIn(-32768, 32767).toShort())
+                        }
                     }
-                    audioCodec.queueInputBuffer(index, 0, n * 4, audioFed * 1_000_000L / rate, 0)
+                    audioCodec.queueInputBuffer(index, 0, n * 2 * outChannels, audioFed * 1_000_000L / outRate, 0)
                     audioFed += n
                 }
             }
@@ -450,7 +464,7 @@ private class ExportJob(
                 egl.setPresentationTime(window, t * 1_000L + 500L) // Mitte der Mikrosekunde: Encoder runden unterschiedlich
                 egl.swap(window)
                 drain(videoCodec, isVideo = true, endOfStream = false)
-                feedAudio(MixPlan.usToFrames(t + AUDIO_AHEAD_US, rate))
+                feedAudio(MixPlan.usToFrames(t + AUDIO_AHEAD_US, outRate))
                 drain(audioCodec, isVideo = false, endOfStream = false)
                 progress(ExportPhase.RENDERING, i + 1, totalFrames)
             }
@@ -535,6 +549,47 @@ private class ExportJob(
         /** Ton läuft dem Bild etwas voraus, damit der Muxer gleichmäßig verschachteln kann. */
         const val AUDIO_AHEAD_US = 200_000L
         const val DRAIN_TIMEOUT_MS = 10_000L
+    }
+}
+
+/**
+ * Ton für den Encoder: derselbe Mixer wie die Wiedergabe (48 kHz Stereo) ab [startMixFrame],
+ * bei Bedarf auf [outRate] umgerechnet (zeitgenau, Sinc). Liefert immer Stereo; Mono mischt der
+ * Aufrufer.
+ */
+private class ExportAudio(
+    private val plan: MixPlan,
+    private val sources: SourceLookup,
+    mixRate: Int,
+    outRate: Int,
+    startMixFrame: Long,
+) {
+    private val mixer = AudioMixer(mixRate, BLOCK)
+    private val block = FloatArray(BLOCK * 2)
+    private val resampler = if (outRate != mixRate) StereoResampler(mixRate, outRate) else null
+    private var fifo = FloatArray(BLOCK * 8)
+    private var fifoFrames = 0
+    private var mixPosition = startMixFrame
+
+    fun read(dst: FloatArray, frames: Int) {
+        while (fifoFrames < frames) {
+            mixer.render(plan, sources, mixPosition, block, BLOCK)
+            mixPosition += BLOCK
+            if (resampler != null) resampler.process(block, BLOCK) { buf, n -> append(buf, n) } else append(block, BLOCK)
+        }
+        System.arraycopy(fifo, 0, dst, 0, frames * 2)
+        System.arraycopy(fifo, frames * 2, fifo, 0, (fifoFrames - frames) * 2)
+        fifoFrames -= frames
+    }
+
+    private fun append(src: FloatArray, frames: Int) {
+        if ((fifoFrames + frames) * 2 > fifo.size) fifo = fifo.copyOf(maxOf(fifo.size * 2, (fifoFrames + frames) * 2))
+        System.arraycopy(src, 0, fifo, fifoFrames * 2, frames * 2)
+        fifoFrames += frames
+    }
+
+    companion object {
+        const val BLOCK = 1024
     }
 }
 

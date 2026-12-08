@@ -115,10 +115,15 @@ class FileProjectRepository(
         const val EXTENSION = ".vep.json"
         const val DEFAULT_NAME = "Unbenanntes Projekt"
 
+        /**
+         * Kompakt: Standardwerte werden nicht geschrieben (ein Clip ohne Bearbeitung braucht so
+         * wenige Bytes statt eines vollständigen Looks) – kleinere Dateien, schnelleres Laden und
+         * Speichern. Ältere, ausführliche Dateien lesen sich unverändert.
+         */
         val json = Json {
             ignoreUnknownKeys = true
-            encodeDefaults = true
-            prettyPrint = true
+            encodeDefaults = false
+            prettyPrint = false
         }
     }
 }

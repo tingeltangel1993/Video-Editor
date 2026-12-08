@@ -49,8 +49,9 @@ enum class ToolCategory(val label: String, val icon: ImageVector) {
 }
 
 /**
- * Alle Werkzeuge der Werkzeugleiste. [available] = false bedeutet: Platz in der Oberfläche
- * ist reserviert, die Funktion kommt mit einer späteren Engine-Ausbaustufe.
+ * Werkzeuge der Werkzeugleiste (Kategorien „Schnitt“ und „Text“; Audio, Effekte, Keyframes und
+ * Farbe haben eigene Bedienfelder). [available] = false: noch nicht umgesetzt – die Schaltfläche
+ * ist als „bald“ gekennzeichnet und meldet das beim Antippen (siehe PROJECT_STATUS.md).
  */
 enum class EditorTool(
     val label: String,
@@ -73,26 +74,13 @@ enum class EditorTool(
     REPLACE("Ersetzen", Icons.Rounded.SwapHoriz, ToolCategory.EDIT, false),
     SPEED("Tempo", Icons.Rounded.Speed, ToolCategory.EDIT, false),
 
-    VOLUME("Lautstärke", Icons.AutoMirrored.Rounded.VolumeUp, ToolCategory.AUDIO, false),
-    MUSIC("Musik", Icons.Rounded.MusicNote, ToolCategory.AUDIO, false),
-    VOICEOVER("Voiceover", Icons.Rounded.Mic, ToolCategory.AUDIO, false),
-    EQUALIZER("Equalizer", Icons.Rounded.Equalizer, ToolCategory.AUDIO, false),
     DETACH_AUDIO("Ton lösen", Icons.Rounded.LinkOff, ToolCategory.AUDIO, true),
 
     TITLE("Titel", Icons.Rounded.Title, ToolCategory.TEXT, false),
     SUBTITLES("Untertitel", Icons.Rounded.Subtitles, ToolCategory.TEXT, false),
     TEXT_STYLE("Textstil", Icons.Rounded.FormatColorText, ToolCategory.TEXT, false),
 
-    TRANSITIONS("Übergänge", Icons.Rounded.Animation, ToolCategory.EFFECTS, false),
-    FILTERS("Filter", Icons.Rounded.BlurOn, ToolCategory.EFFECTS, false),
-    TRANSFORM("Transform", Icons.Rounded.Crop, ToolCategory.EFFECTS, false),
-    STABILIZE("Stabilisieren", Icons.Rounded.CenterFocusStrong, ToolCategory.EFFECTS, false),
 
-    COLOR_WHEELS("Farbräder", Icons.Rounded.ColorLens, ToolCategory.COLOR, false),
-    CURVES("Kurven", Icons.Rounded.Timeline, ToolCategory.COLOR, false),
-    LUTS("LUTs", Icons.Rounded.Gradient, ToolCategory.COLOR, false),
-    WHITE_BALANCE("Weißabgleich", Icons.Rounded.WbSunny, ToolCategory.COLOR, false),
-    ADJUST("Anpassen", Icons.Rounded.Tune, ToolCategory.COLOR, false),
     ;
 
     companion object {

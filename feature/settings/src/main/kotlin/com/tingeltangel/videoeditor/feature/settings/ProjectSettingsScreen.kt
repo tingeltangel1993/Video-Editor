@@ -292,7 +292,7 @@ private fun SettingsContent(
         SettingsGroup("Bearbeitung") {
             SwitchRow(
                 title = "Proxy-Medien",
-                subtitle = "Flüssige Vorschau für 4K-Material. Verfügbar mit der Video-Engine.",
+                subtitle = "Noch nicht verfügbar: niedriger aufgelöste Arbeitskopien für 4K-Material.",
                 checked = state.settings.proxyEditing,
                 onCheckedChange = {},
                 enabled = false,

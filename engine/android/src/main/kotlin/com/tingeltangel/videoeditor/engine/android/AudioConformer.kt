@@ -88,11 +88,34 @@ class AudioConformer(context: Context, val sampleRate: Int = MIX_SAMPLE_RATE) {
     private fun load(asset: MediaAsset): MappedPcmSource? {
         cacheDir.mkdirs()
         val file = File(cacheDir, "${key(asset)}.pcm")
-        MappedPcmSource.open(file, sampleRate)?.let { return it }
+        MappedPcmSource.open(file, sampleRate)?.let {
+            file.setLastModified(System.currentTimeMillis()) // zuletzt benutzt (für das Aufräumen)
+            return it
+        }
         val started = System.nanoTime()
         val frames = decodeTo(asset, file) ?: return null
         Log.i(TAG, "Aufbereitet: ${asset.name} → $frames Frames @ $sampleRate Hz in ${(System.nanoTime() - started) / 1_000_000} ms")
+        trimCache(keep = file)
         return MappedPcmSource.open(file, sampleRate)
+    }
+
+    /**
+     * Cache begrenzen (192 KB je Sekunde Ton): über [MAX_CACHE_BYTES] werden die am längsten
+     * unbenutzten Aufbereitungen gelöscht, bis drei Viertel erreicht sind. Gerade gemappte Dateien
+     * bleiben lesbar (Android gibt den Speicher erst frei, wenn die Abbildung endet); sie würden
+     * beim nächsten Öffnen neu aufbereitet.
+     */
+    private fun trimCache(keep: File) {
+        val files = cacheDir.listFiles { f -> f.isFile && f.name.endsWith(".pcm") }?.toList() ?: return
+        var total = files.sumOf { it.length() }
+        if (total <= MAX_CACHE_BYTES) return
+        val inUse = ready.values.mapNotNullTo(mutableSetOf<String>()) { it.path }
+        for (f in files.sortedBy { it.lastModified() }) {
+            if (total <= MAX_CACHE_BYTES * 3 / 4) break
+            if (f == keep || f.path in inUse) continue
+            total -= f.length()
+            f.delete()
+        }
     }
 
     /** Dekodiert die erste Audiospur der Datei nach [target]. @return Anzahl Frames oder null */
@@ -219,6 +242,9 @@ class AudioConformer(context: Context, val sampleRate: Int = MIX_SAMPLE_RATE) {
 
     companion object {
         const val MIX_SAMPLE_RATE = 48_000
+
+        /** Obergrenze des Audio-Caches (≈ 1,5 h Ton). */
+        const val MAX_CACHE_BYTES = 1024L * 1024 * 1024
 
         @Volatile
         private var instance: AudioConformer? = null
@@ -363,7 +389,7 @@ private class PcmWriter(private val file: File, private val sampleRate: Int) {
 }
 
 /** Aufbereitete Quelle im Speicher abgebildet (Memory-Mapping) – lesbar aus dem Audio-Thread. */
-class MappedPcmSource private constructor(private val samples: ShortBuffer, override val frames: Long) : PcmSource {
+class MappedPcmSource private constructor(private val samples: ShortBuffer, override val frames: Long, val path: String? = null) : PcmSource {
 
     override fun read(frame: Long, dst: FloatArray, dstFrame: Int, count: Int) {
         var o = dstFrame * 2
@@ -398,7 +424,7 @@ class MappedPcmSource private constructor(private val samples: ShortBuffer, over
                     if (frames <= 0 || HEADER_BYTES + frames * 4 > file.length()) return null
                     val mapped = raf.channel.map(FileChannel.MapMode.READ_ONLY, HEADER_BYTES.toLong(), frames * 4)
                     mapped.order(ByteOrder.LITTLE_ENDIAN)
-                    MappedPcmSource(mapped.asShortBuffer(), frames)
+                    MappedPcmSource(mapped.asShortBuffer(), frames, file.path)
                 }
             }.getOrNull()
         }

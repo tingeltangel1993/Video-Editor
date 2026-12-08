@@ -207,6 +207,19 @@ class EditorViewModel(
     val mixerMeters: StateFlow<MixerMeters> = engine.audio.mixerMeters
     val audioStatus: StateFlow<AudioStatus> = engine.audio.status
 
+    private val pendingSave = java.util.concurrent.atomic.AtomicReference<Project?>(null)
+    private val saveSignal = Channel<Unit>(Channel.CONFLATED)
+
+    /** Eigener Bereich: ein letzter Speichervorgang läuft auch nach dem Schließen des Editors zu Ende. */
+    private val saveScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO).also { scope ->
+        scope.launch {
+            for (signal in saveSignal) {
+                val project = pendingSave.getAndSet(null) ?: continue
+                runCatching { repository.saveProject(project) }.onFailure { message("Speichern fehlgeschlagen: ${it.message}") }
+            }
+        }
+    }
+
     private val _events = Channel<EditorEvent>(Channel.BUFFERED)
     val events: Flow<EditorEvent> = _events.receiveAsFlow()
 
@@ -1278,7 +1291,10 @@ class EditorViewModel(
                 }
         }
         syncEngine(updated)
-        viewModelScope.launch { repository.saveProject(updated) }
+        // Speichern zusammenfassen: bei schnellen Änderungen (Reglerzug) wird nur der jeweils neueste
+        // Stand geschrieben, nicht jeder Zwischenschritt.
+        pendingSave.set(updated)
+        saveSignal.trySend(Unit)
     }
 
     private fun syncEngine(project: Project) {
@@ -1297,6 +1313,7 @@ class EditorViewModel(
     private fun newId(): String = UUID.randomUUID().toString()
 
     override fun onCleared() {
+        saveSignal.close() // ausstehenden Stand noch schreiben, dann endet die Speicher-Schleife
         engine.release()
     }
 

@@ -88,6 +88,30 @@ jobs:
           adb pull /sdcard/Android/data/com.tingeltangel.videoeditor.debug/files/test-screenshots device-screens/ || true
           adb logcat -d -s DeviceTest:I TestRunner:I Timeline:D AndroidRuntime:E ExoPlayerImpl:E VideoPreview:I Export:I > device-logcat.txt || true
 
+      - name: Release-APK prüfen (Signatur, Installation, Start)
+        run: |
+          set -o pipefail
+          APK=dist/VideoEditor-${{ github.run_number }}.apk
+          BT=$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -n 1)
+          {
+            echo "Release-APK-Prüfung (Build ${{ github.run_number }})"
+            "$ANDROID_HOME/build-tools/$BT/aapt2" dump badging "$APK" | grep -E "^(package|sdkVersion|targetSdkVersion)"
+            "$ANDROID_HOME/build-tools/$BT/apksigner" verify --verbose "$APK" | grep -E "Verified|Number of signers"
+            adb uninstall com.tingeltangel.videoeditor > /dev/null 2>&1 || true
+            adb install -r "$APK"
+            adb logcat -c
+            adb shell am start -W -n com.tingeltangel.videoeditor/.MainActivity
+            sleep 8
+            PID=$(adb shell pidof com.tingeltangel.videoeditor | tr -d '\r')
+            if [ -n "$PID" ] && ! adb logcat -d -s AndroidRuntime:E | grep -q "FATAL EXCEPTION"; then
+              echo "Start: OK (Prozess $PID läuft, kein Absturz)"
+            else
+              echo "Start: FEHLER"; adb logcat -d -s AndroidRuntime:E | tail -n 40; touch release-check-failed
+            fi
+            adb exec-out screencap -p > device-screens/99_release_start.png || true
+          } 2>&1 | tee dist/Release-Pruefung-${{ github.run_number }}.txt
+          [ -f release-check-failed ] && echo "::error::Release-APK startet nicht" && exit 1 || true
+
       - name: Testergebnisse einsammeln
         if: always()
         run: |
