@@ -9,7 +9,11 @@ import kotlinx.serialization.Serializable
  * (stumm, solo, gesperrt, sichtbar, Lautstärke). Alle Zeiten sind Mikrosekunden.
  */
 @Serializable
-data class Timeline(val tracks: List<Track> = emptyList()) {
+data class Timeline(
+    val tracks: List<Track> = emptyList(),
+    /** Master-Bus: Summe aller Audiospuren. */
+    val master: MasterBus = MasterBus(),
+) {
     val durationUs: Long get() = tracks.maxOfOrNull { it.endUs } ?: 0L
     val isEmpty: Boolean get() = tracks.all { it.clips.isEmpty() }
 
@@ -70,6 +74,21 @@ data class Timeline(val tracks: List<Track> = emptyList()) {
 @Serializable
 enum class TrackType { VIDEO, AUDIO }
 
+/** Lautstärkepunkt eines Clips: [sourceUs] = Zeit in der Quelldatei, [gainDb] = Pegel dort. */
+@Serializable
+data class VolumeKeyframe(val sourceUs: Long, val gainDb: Float)
+
+/**
+ * Master-Audiospur: Über sie laufen alle Audiospuren. [gainDb] wirkt auf die Summe, [limiter]
+ * verhindert Übersteuerung der Ausgabe.
+ */
+@Serializable
+data class MasterBus(
+    val gainDb: Float = 0f,
+    val isMuted: Boolean = false,
+    val limiter: Boolean = true,
+)
+
 @Serializable
 data class Track(
     val id: String,
@@ -80,8 +99,10 @@ data class Track(
     val isLocked: Boolean = false,
     val isVisible: Boolean = true,
     val isSolo: Boolean = false,
-    /** Lineare Lautstärke 0 … 1 (nur Audiospuren). */
+    /** Lineare Lautstärke der Spur, 0 … 2 (= −∞ … +6 dB, nur Audiospuren). */
     val volume: Float = 1f,
+    /** Stereo-Position −1 (links) … 0 (Mitte) … +1 (rechts), nur Audiospuren. */
+    val pan: Float = 0f,
 ) {
     val endUs: Long get() = clips.maxOfOrNull { it.endUs } ?: 0L
 
@@ -105,6 +126,17 @@ data class Clip(
     val durationUs: Long,
     val sourceInUs: Long = 0L,
     val linkId: String? = null,
+    /** Clip-Lautstärke in dB (0 = unverändert). Wirkt nur auf Audio. */
+    val gainDb: Float = 0f,
+    /** Länge der Ein- und Ausblendung. */
+    val fadeInUs: Long = 0L,
+    val fadeOutUs: Long = 0L,
+    /**
+     * Lautstärke-Keyframes, verankert an der Quellzeit: Trimmen und Teilen verschieben sie nicht
+     * gegenüber dem Ton. Zwischen Keyframes wird in dB linear interpoliert; der Wert wird zur
+     * Clip-Lautstärke addiert.
+     */
+    val volumeKeyframes: List<VolumeKeyframe> = emptyList(),
 ) {
     val endUs: Long get() = startUs + durationUs
 

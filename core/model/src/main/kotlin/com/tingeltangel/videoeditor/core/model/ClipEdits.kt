@@ -186,8 +186,8 @@ object ClipEdits {
                             startUs = newEdge,
                             durationUs = clip.endUs - newEdge,
                             sourceInUs = (clip.sourceInUs + (newEdge - clip.startUs)).coerceAtLeast(0L),
-                        )
-                        TrimEdge.END -> clip.copy(durationUs = newEdge - clip.startUs)
+                        ).clampFades()
+                        TrimEdge.END -> clip.copy(durationUs = newEdge - clip.startUs).clampFades()
                     }
                 },
             )

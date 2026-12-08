@@ -4,20 +4,28 @@ import com.tingeltangel.videoeditor.core.model.FrameRate
 import com.tingeltangel.videoeditor.core.model.MediaAsset
 import com.tingeltangel.videoeditor.core.model.Project
 import com.tingeltangel.videoeditor.core.model.Resolution
+import com.tingeltangel.videoeditor.engine.api.audio.MixerMeters
 import kotlinx.coroutines.flow.StateFlow
 
 /**
- * Audio-Mischung: jede Audiospur wird unabhängig wiedergegeben (eigene Clips, Lautstärke,
- * stumm/solo) und vom Android-Mixer zusammengeführt.
+ * Audio-Engine: mischt alle Audiospuren in Echtzeit zu einer Stereosumme (Master-Bus).
+ * Jede Spur ist eigenständig (Clips, Lautstärke, Panorama, stumm/solo); Clip-Lautstärke, Fades
+ * und Keyframes wirken samplegenau. Die Einstellungen kommen aus dem Projekt ([load]).
  */
 interface AudioEngine {
+    /** Master-Pegel (Kurzform von [mixerMeters]). */
     val meter: StateFlow<AudioMeter>
+
+    /** Pegel je Spur und Master, Limiter-Reduktion, Übersteuerung (~30 Hz). */
+    val mixerMeters: StateFlow<MixerMeters>
 
     /** Zustand je Audiospur (für Anzeige und Tests). */
     val tracks: StateFlow<Map<String, AudioTrackState>>
 
+    /** Ausgabe: Abtastrate, Latenz, Aussetzer, Aufbereitung der Quellen. */
+    val status: StateFlow<AudioStatus>
+
     fun load(project: Project)
-    fun setMasterGainDb(gainDb: Float)
     fun release()
 }
 
@@ -26,6 +34,7 @@ data class AudioTrackState(
     val clipCount: Int,
     val audible: Boolean,
     val volume: Float,
+    val pan: Float = 0f,
     val isPlaying: Boolean,
     val positionUs: Long,
 )
@@ -38,6 +47,19 @@ data class AudioMeter(
         const val SILENCE_DB = -90f
     }
 }
+
+data class AudioStatus(
+    val sampleRate: Int = 0,
+    /** Gemessene Ausgabelatenz (Puffer + Gerät), 0 = noch unbekannt. */
+    val outputLatencyMs: Int = 0,
+    val blockMs: Float = 0f,
+    val lowLatencyPath: Boolean = false,
+    val underruns: Int = 0,
+    val running: Boolean = false,
+    /** Medien, deren Ton noch aufbereitet wird. */
+    val preparing: Int = 0,
+    val prepared: Int = 0,
+)
 
 /** Liest Metadaten einer Mediendatei (Format, Dauer, Auflösung, Codecs) für den Import. */
 interface MediaProbe {

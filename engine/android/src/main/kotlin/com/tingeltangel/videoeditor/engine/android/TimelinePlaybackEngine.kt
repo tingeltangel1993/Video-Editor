@@ -18,21 +18,16 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * Timeline-Uhr: bewegt die Abspielposition in Echtzeit und steuert die Mehrspur-Audioausgabe
- * ([MultiTrackAudioEngine]) – Start, Stopp, Sprünge und regelmäßige Synchronisation.
- * Videobilder liefert noch keine Dekodierung (Viewer zeigt Filmstreifen-Einzelbilder).
- * Alle Aufrufe auf dem Main-Thread.
+ * Timeline-Uhr. Während der Wiedergabe ist die Audio-Engine die Master-Uhr: Die Abspielposition
+ * (und damit das angezeigte Bild) folgt der tatsächlich hörbaren Audioposition ([AudioTransport.clockUs]).
+ * Nur ohne Audioausgabe läuft die Position nach der Systemzeit. Alle Aufrufe auf dem Main-Thread.
  */
-class TimelinePlaybackEngine(private val audio: MultiTrackAudioEngine? = null) : PlaybackEngine {
+class TimelinePlaybackEngine(private val audio: AudioTransport? = null) : PlaybackEngine {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val _state = MutableStateFlow(PlaybackState())
     override val state: StateFlow<PlaybackState> = _state.asStateFlow()
     private var ticker: Job? = null
-
-    init {
-        audio?.clock = { _state.value.positionUs }
-    }
 
     override fun load(project: Project) {
         val duration = project.timeline.durationUs
@@ -56,27 +51,20 @@ class TimelinePlaybackEngine(private val audio: MultiTrackAudioEngine? = null) :
         ticker?.cancel()
         ticker = scope.launch {
             var last = System.nanoTime()
-            var lastSync = last
             while (isActive) {
                 delay(FRAME_INTERVAL_MS)
                 val now = System.nanoTime()
                 val elapsedUs = (now - last) / 1_000
                 last = now
-                val reachedEnd = _state.value.let { it.positionUs + elapsedUs >= it.durationUs }
+                // Master-Uhr: hörbare Audioposition; ohne Audio die Systemzeit
+                val next = audio?.clockUs() ?: (_state.value.positionUs + elapsedUs)
+                val reachedEnd = next >= _state.value.durationUs
                 _state.update {
-                    if (reachedEnd) {
-                        it.copy(positionUs = it.durationUs, isPlaying = false)
-                    } else {
-                        it.copy(positionUs = it.positionUs + elapsedUs)
-                    }
+                    if (reachedEnd) it.copy(positionUs = it.durationUs, isPlaying = false) else it.copy(positionUs = next)
                 }
                 if (reachedEnd) {
                     audio?.stop()
                     break
-                }
-                if (now - lastSync >= SYNC_INTERVAL_NS) {
-                    audio?.sync(_state.value.positionUs)
-                    lastSync = now
                 }
             }
         }
@@ -113,6 +101,5 @@ class TimelinePlaybackEngine(private val audio: MultiTrackAudioEngine? = null) :
 
     private companion object {
         const val FRAME_INTERVAL_MS = 16L
-        const val SYNC_INTERVAL_NS = 250_000_000L
     }
 }

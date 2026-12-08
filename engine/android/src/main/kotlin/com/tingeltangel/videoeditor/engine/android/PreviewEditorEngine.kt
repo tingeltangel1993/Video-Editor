@@ -4,6 +4,7 @@ import android.content.Context
 import com.tingeltangel.videoeditor.core.model.Project
 import com.tingeltangel.videoeditor.engine.api.AudioEngine
 import com.tingeltangel.videoeditor.engine.api.AudioMeter
+import com.tingeltangel.videoeditor.engine.api.AudioStatus
 import com.tingeltangel.videoeditor.engine.api.AudioTrackState
 import com.tingeltangel.videoeditor.engine.api.EditorEngine
 import com.tingeltangel.videoeditor.engine.api.EditorEngineFactory
@@ -11,20 +12,21 @@ import com.tingeltangel.videoeditor.engine.api.EngineCapabilities
 import com.tingeltangel.videoeditor.engine.api.ExportEngine
 import com.tingeltangel.videoeditor.engine.api.ExportRequest
 import com.tingeltangel.videoeditor.engine.api.ExportResult
+import com.tingeltangel.videoeditor.engine.api.audio.MixerMeters
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Aktuelle Ausbaustufe der Engine: Timeline-Uhr mit echter Mehrspur-Audiowiedergabe,
- * Medien-Analyse; Videobild noch ohne Dekodierung, kein Export.
+ * Aktuelle Ausbaustufe der Engine: Echtzeit-Audiomixer als Master-Uhr (alle Spuren, Fades,
+ * Keyframes, Panorama, Master-Bus), Medien-Analyse; Videobild noch ohne Dekodierung, kein Export.
  * Muss auf dem Main-Thread erzeugt werden.
  */
 class PreviewEditorEngine(context: Context) : EditorEngine {
-    private val mixer = MultiTrackAudioEngine(context)
+    val mixer = MixerAudioEngine(AudioConformer.shared(context))
 
     override val capabilities = EngineCapabilities(
-        name = "Preview-Engine 0.3",
+        name = "Preview-Engine 0.4",
         decodesVideo = false,
         mixesAudio = true,
         canExport = false,
@@ -48,9 +50,10 @@ class AndroidEditorEngineFactory(context: Context) : EditorEngineFactory {
 class SilentAudioEngine : AudioEngine {
     private val _meter = MutableStateFlow(AudioMeter())
     override val meter: StateFlow<AudioMeter> = _meter.asStateFlow()
+    override val mixerMeters: StateFlow<MixerMeters> = MutableStateFlow(MixerMeters.Silent)
     override val tracks: StateFlow<Map<String, AudioTrackState>> = MutableStateFlow(emptyMap())
+    override val status: StateFlow<AudioStatus> = MutableStateFlow(AudioStatus())
     override fun load(project: Project) = Unit
-    override fun setMasterGainDb(gainDb: Float) = Unit
     override fun release() = Unit
 }
 

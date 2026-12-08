@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -289,7 +291,10 @@ fun TransportBar(
         }
         TransportButton(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Ein Bild vor") { actions.onStepFrame(1) }
         TransportButton(Icons.Rounded.SkipNext, "Zum Ende", actions.onJumpToEnd)
-        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+            // Master-Pegel (Stereo) – zeigt in Echtzeit, was gerade ausgegeben wird
+            StereoMeter(trackId = null, horizontal = true, modifier = Modifier.width(if (compact) 40.dp else 34.dp).height(10.dp))
+            Spacer(Modifier.width(4.dp))
             IconButton(onClick = actions.onToggleSafeAreas, modifier = Modifier.size(36.dp)) {
                 Icon(
                     Icons.Rounded.GridOn,

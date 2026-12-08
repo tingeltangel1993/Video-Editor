@@ -117,7 +117,11 @@ import com.tingeltangel.videoeditor.core.model.TimelineOps
 import com.tingeltangel.videoeditor.core.model.Track
 import com.tingeltangel.videoeditor.core.model.TrackType
 import com.tingeltangel.videoeditor.engine.api.PlaybackState
+import com.tingeltangel.videoeditor.core.model.AudioEdits
+import com.tingeltangel.videoeditor.core.model.AudioMath
 import com.tingeltangel.videoeditor.core.model.ClipEdits
+import com.tingeltangel.videoeditor.core.model.envelopeDbAt
+import com.tingeltangel.videoeditor.core.model.gainAt
 import com.tingeltangel.videoeditor.core.model.TrimEdge
 import com.tingeltangel.videoeditor.feature.editor.timeline.ClipDrag
 import com.tingeltangel.videoeditor.feature.editor.timeline.ClipTrim
@@ -528,7 +532,7 @@ private fun TrackMenu(track: Track, canRemove: Boolean, actions: EditorActions) 
                 var volume by remember(track.volume) { mutableFloatStateOf(track.volume) }
                 Column(Modifier.width(220.dp).padding(horizontal = 16.dp, vertical = 8.dp)) {
                     Text(
-                        "Lautstärke ${track.name}: ${(volume * 100).roundToInt()} %",
+                        "Lautstärke ${track.name}: ${formatDb(AudioMath.gainToDb(volume))}",
                         style = MaterialTheme.typography.labelMedium,
                         color = VeColors.TextSecondary,
                     )
@@ -536,6 +540,7 @@ private fun TrackMenu(track: Track, canRemove: Boolean, actions: EditorActions) 
                         value = volume,
                         onValueChange = { volume = it },
                         onValueChangeFinished = { actions.onSetTrackVolume(track.id, volume) },
+                        valueRange = 0f..AudioMath.MAX_TRACK_GAIN,
                         colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = VeColors.Accent),
                     )
                 }
@@ -639,6 +644,9 @@ private const val LOG_TAG = "Timeline"
 /** Getroffener Trim-Griff: Clip, Kante und Spur. */
 private data class HandleHit(val track: Track, val clip: Clip, val edge: TrimEdge)
 
+/** Laufender Zug an einem Fade-Griff (START = Fade-In, END = Fade-Out). */
+private data class FadeDrag(val clipId: String, val edge: TrimEdge, val grabOffsetUs: Long, val valueUs: Long, val preview: Timeline?)
+
 @Composable
 internal fun TrackArea(
     project: Project,
@@ -659,6 +667,7 @@ internal fun TrackArea(
     val textMeasurer = rememberTextMeasurer()
     val drag: MutableState<ClipDrag?> = remember { mutableStateOf(null) }
     val trim: MutableState<ClipTrim?> = remember { mutableStateOf(null) }
+    val fade: MutableState<FadeDrag?> = remember { mutableStateOf(null) }
     val clipLabel = MaterialTheme.typography.labelSmall.copy(color = Color.White, fontWeight = FontWeight.Medium)
     val hintStyle = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, color = Color.White.copy(alpha = 0.6f))
     val infoStyle = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, color = Color.Black, fontWeight = FontWeight.Bold)
@@ -671,6 +680,10 @@ internal fun TrackArea(
     val snapPx = with(density) { 12.dp.toPx() }
     val edgePx = with(density) { 28.dp.toPx() }
     val handleHitPx = with(density) { 20.dp.toPx() }
+    val fadeHitPx = with(density) { 18.dp.toPx() }
+    val laneInsetPx = with(density) { 3.dp.toPx() }
+    val fadeOffsetPx = with(density) { FADE_HANDLE_OFFSET.toPx() }
+    val fadeRadiusPx = with(density) { FADE_HANDLE_SIZE.toPx() / 2 }
     val doubleTapSlopPx = with(density) { 40.dp.toPx() }
     val swipeDownPx = with(density) { 96.dp.toPx() }
     val currentSwipeDown by rememberUpdatedState(onSwipeDown)
@@ -712,6 +725,48 @@ internal fun TrackArea(
             }
         }
         return best
+    }
+
+    /** Fade-Griffe: oben an den Fade-Enden ausgewählter Audioclips auf nicht gesperrten Spuren. */
+    fun hitFadeHandle(position: Offset): Pair<Clip, TrimEdge>? {
+        val index = currentLayout.indexAt(position.y + viewport.scrollY)
+        val track = trackAt(position) ?: return null
+        if (track.isLocked || track.type != TrackType.AUDIO) return null
+        val laneTop = currentLayout.tops[index] - viewport.scrollY + laneInsetPx
+        val handleY = laneTop + fadeOffsetPx
+        if (abs(position.y - handleY) > fadeHitPx) return null
+        var best: Pair<Clip, TrimEdge>? = null
+        var bestDistance = fadeHitPx
+        track.clips.filter { it.id in currentState.selectedClipIds }.forEach { clip ->
+            val r = fadeRadiusPx
+            val left = viewport.xOf(clip.startUs)
+            val right = viewport.xOf(clip.endUs)
+            val inX = (viewport.xOf(clip.startUs + clip.fadeInUs)).coerceIn(left + r + 1f, right - r - 1f)
+            val outX = (viewport.xOf(clip.endUs - clip.fadeOutUs)).coerceIn(left + r + 1f, right - r - 1f)
+            val dIn = abs(position.x - inX)
+            val dOut = abs(position.x - outX)
+            if (dIn < bestDistance) { best = clip to TrimEdge.START; bestDistance = dIn }
+            if (dOut < bestDistance) { best = clip to TrimEdge.END; bestDistance = dOut }
+        }
+        return best
+    }
+
+    fun updateFade(position: Offset) {
+        val current = fade.value ?: return
+        val project = currentProject
+        val clip = project.timeline.findClip(current.clipId) ?: return
+        autoScroll(position)
+        val frameRate = project.settings.frameRate
+        val edgeTime = Timecode.snapToFrame((viewport.timeAt(position.x) - current.grabOffsetUs).coerceAtLeast(0L), frameRate)
+        val value = when (current.edge) {
+            TrimEdge.START -> edgeTime - clip.startUs
+            TrimEdge.END -> clip.endUs - edgeTime
+        }.coerceIn(0L, clip.durationUs)
+        val preview = when (current.edge) {
+            TrimEdge.START -> AudioEdits.setFades(project.timeline, setOf(clip.id), value, null)
+            TrimEdge.END -> AudioEdits.setFades(project.timeline, setOf(clip.id), null, value)
+        }
+        fade.value = current.copy(valueUs = value, preview = preview)
     }
 
     fun autoScroll(position: Offset) {
@@ -812,13 +867,32 @@ internal fun TrackArea(
                     val tracker = VelocityTracker()
                     tracker.addPosition(down.uptimeMillis, down.position)
                     try {
-                        val handle = hitHandle(down.position)
+                        val fadeHandle = hitFadeHandle(down.position)
+                        val handle = if (fadeHandle == null) hitHandle(down.position) else null
                         val longPressMs = viewConfiguration.longPressTimeoutMillis
                         val decision = withTimeoutOrNull(longPressMs) {
                             classify(down, viewConfiguration.touchSlop, longPressMs, tracker)
                         } ?: Decision.LongPress
                         Log.d(LOG_TAG, "Geste: $decision bei ${down.position}${handle?.let { " (Griff ${it.edge} von ${it.clip.name})" } ?: ""}")
                         when {
+                            // Fade-Griff: ohne langes Drücken sofort ziehen
+                            fadeHandle != null && (decision == Decision.Pan || decision == Decision.LongPress) -> {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                val (clip, edge) = fadeHandle
+                                val edgeUs = if (edge == TrimEdge.START) clip.startUs + clip.fadeInUs else clip.endUs - clip.fadeOutUs
+                                fade.value = FadeDrag(clip.id, edge, viewport.timeAt(down.position.x) - edgeUs, if (edge == TrimEdge.START) clip.fadeInUs else clip.fadeOutUs, null)
+                                dragLoop(down) { updateFade(it) }
+                                fade.value?.let { final ->
+                                    Log.d(LOG_TAG, "Fade beendet: ${final.edge} ${final.clipId} = ${final.valueUs} µs")
+                                    if (final.preview != null) {
+                                        if (final.edge == TrimEdge.START) {
+                                            currentActions.onSetFades(setOf(final.clipId), final.valueUs, null)
+                                        } else {
+                                            currentActions.onSetFades(setOf(final.clipId), null, final.valueUs)
+                                        }
+                                    }
+                                }
+                            }
                             // Trim-Griff: ohne langes Drücken sofort ziehen
                             handle != null && (decision == Decision.Pan || decision == Decision.LongPress) -> {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -906,6 +980,7 @@ internal fun TrackArea(
                     } finally {
                         drag.value = null
                         trim.value = null
+                        fade.value = null
                         viewport.isInteracting = false
                     }
                 }
@@ -914,9 +989,10 @@ internal fun TrackArea(
         Canvas(Modifier.fillMaxSize()) {
             val currentDrag = drag.value
             val currentTrim = trim.value
+            val currentFade = fade.value
             val original = project.timeline
             // Während Trim/Zug zeigt die Timeline das Ergebnis live; ungültige Züge als rote Geister.
-            val shown = currentTrim?.preview ?: currentDrag?.preview ?: original
+            val shown = currentFade?.preview ?: currentTrim?.preview ?: currentDrag?.preview ?: original
             val active = currentDrag?.movingIds ?: currentTrim?.clipIds ?: emptySet()
             drawLanes(layout, viewport, shown)
             drawGrid(viewport, project.settings.frameRate)
@@ -958,7 +1034,8 @@ internal fun TrackArea(
             if (x in -4f..size.width + 4f) {
                 drawLine(VeColors.Playhead, Offset(x, 0f), Offset(x, size.height), 2.dp.toPx())
             }
-            editInfo(currentDrag, currentTrim, shown, project)?.let { drawInfoPill(it, textMeasurer, infoStyle, if (currentDrag?.valid == false) VeColors.Danger else SnapColor) }
+            (currentFade?.let { f -> "${if (f.edge == TrimEdge.START) "Fade In" else "Fade Out"} ${Timecode.format(f.valueUs, project.settings.frameRate)}" }
+                ?: editInfo(currentDrag, currentTrim, shown, project))?.let { drawInfoPill(it, textMeasurer, infoStyle, if (currentDrag?.valid == false) VeColors.Danger else SnapColor) }
         }
         if (project.timeline.isEmpty) {
             Text(
@@ -1146,6 +1223,7 @@ private fun DrawScope.drawClip(
         drawRect(base.copy(alpha = 0.9f), rect.topLeft, rect.size)
         if (clip.type == MediaType.AUDIO) {
             drawWaveform(clip, rect, viewport, media, hintStyle, textMeasurer)
+            drawAudioEnvelope(clip, rect, viewport, selected)
         } else {
             drawFilmstrip(clip, rect, viewport, media, asset?.durationUs ?: clip.durationUs)
             drawRect(
@@ -1191,6 +1269,106 @@ private fun DrawScope.drawClip(
     )
 }
 
+/** dB-Bereich der Lautstärkelinie im Clip: unten −60 dB, oben +12 dB. */
+private fun envelopeY(db: Float, rect: Rect): Float {
+    val t = ((db - AudioMath.MIN_DB) / (AudioMath.MAX_CLIP_DB - AudioMath.MIN_DB)).coerceIn(0f, 1f)
+    return rect.bottom - 2f - t * (rect.height - 4f)
+}
+
+/**
+ * Fades (abgedunkelte Ecken mit Kurve), Lautstärkelinie (Clip-Lautstärke + Keyframes) und
+ * Keyframe-Punkte eines Audioclips; bei Auswahl zusätzlich die Fade-Griffe.
+ */
+private fun DrawScope.drawAudioEnvelope(clip: Clip, rect: Rect, viewport: TimelineViewport, selected: Boolean) {
+    val pxPerUs = viewport.pxPerSecond / 1_000_000f
+    val shade = Color.Black.copy(alpha = 0.38f)
+    val curveColor = Color(0xFFFFD166)
+    if (clip.fadeInUs > 0) {
+        val width = clip.fadeInUs * pxPerUs
+        val fadePath = Path().apply {
+            moveTo(rect.left, rect.top)
+            lineTo(rect.left, rect.bottom)
+            for (i in 0..24) {
+                val f = i / 24f
+                lineTo(rect.left + width * f, rect.bottom - AudioMath.fadeCurve(f) * rect.height)
+            }
+            close()
+        }
+        drawPath(fadePath, shade)
+        drawPath(Path().apply {
+            moveTo(rect.left, rect.bottom)
+            for (i in 1..24) lineTo(rect.left + width * i / 24f, rect.bottom - AudioMath.fadeCurve(i / 24f) * rect.height)
+        }, curveColor, style = Stroke(1.5.dp.toPx()))
+    }
+    if (clip.fadeOutUs > 0) {
+        val width = clip.fadeOutUs * pxPerUs
+        val fadePath = Path().apply {
+            moveTo(rect.right, rect.top)
+            lineTo(rect.right, rect.bottom)
+            for (i in 0..24) {
+                val f = i / 24f
+                lineTo(rect.right - width * f, rect.bottom - AudioMath.fadeCurve(f) * rect.height)
+            }
+            close()
+        }
+        drawPath(fadePath, shade)
+        drawPath(Path().apply {
+            moveTo(rect.right, rect.bottom)
+            for (i in 1..24) lineTo(rect.right - width * i / 24f, rect.bottom - AudioMath.fadeCurve(i / 24f) * rect.height)
+        }, curveColor, style = Stroke(1.5.dp.toPx()))
+    }
+    // Lautstärkelinie: nur wenn verändert oder der Clip ausgewählt ist
+    val hasLevel = clip.gainDb != 0f || clip.volumeKeyframes.isNotEmpty()
+    if (hasLevel || selected) {
+        val lineColor = if (hasLevel) curveColor else Color.White.copy(alpha = 0.35f)
+        val from = max(rect.left, 0f)
+        val to = min(rect.right, size.width)
+        val step = 4.dp.toPx()
+        val line = Path()
+        var x = from
+        var first = true
+        while (x <= to) {
+            val t = clip.startUs + ((x - rect.left) / pxPerUs).toLong()
+            val y = envelopeY(clip.gainDb + clip.envelopeDbAt(t), rect)
+            if (first) line.moveTo(x, y) else line.lineTo(x, y)
+            first = false
+            x += step
+        }
+        drawPath(line, lineColor, style = Stroke(1.2.dp.toPx()))
+        val diamond = 4.dp.toPx()
+        for (position in AudioEdits.keyframePositions(clip)) {
+            val kx = rect.left + (position - clip.startUs) * pxPerUs
+            val ky = envelopeY(clip.gainDb + clip.envelopeDbAt(position), rect)
+            drawPath(
+                Path().apply {
+                    moveTo(kx, ky - diamond); lineTo(kx + diamond, ky); lineTo(kx, ky + diamond); lineTo(kx - diamond, ky); close()
+                },
+                curveColor,
+            )
+            drawPath(
+                Path().apply {
+                    moveTo(kx, ky - diamond); lineTo(kx + diamond, ky); lineTo(kx, ky + diamond); lineTo(kx - diamond, ky); close()
+                },
+                Color.Black.copy(alpha = 0.6f),
+                style = Stroke(1f),
+            )
+        }
+    }
+    if (selected) {
+        // Fade-Griffe oben an den Fade-Enden
+        val r = FADE_HANDLE_SIZE.toPx() / 2
+        val y = rect.top + FADE_HANDLE_OFFSET.toPx()
+        for (hx in listOf(rect.left + clip.fadeInUs * pxPerUs, rect.right - clip.fadeOutUs * pxPerUs)) {
+            val cx = hx.coerceIn(rect.left + r + 1f, rect.right - r - 1f)
+            drawRoundRect(Color.White, Offset(cx - r, y - r), Size(r * 2, r * 2), CornerRadius(2.dp.toPx()))
+            drawRoundRect(Color.Black.copy(alpha = 0.7f), Offset(cx - r, y - r), Size(r * 2, r * 2), CornerRadius(2.dp.toPx()), style = Stroke(1f))
+        }
+    }
+}
+
+private val FADE_HANDLE_SIZE = 11.dp
+private val FADE_HANDLE_OFFSET = 9.dp
+
 /** Kacheln des Filmstreifens: jedes Feld zeigt das Bild an seiner Quellzeit. */
 private fun DrawScope.drawFilmstrip(clip: Clip, rect: Rect, viewport: TimelineViewport, media: TimelineMedia, assetDurationUs: Long) {
     val strip = media.filmstrips[clip.assetId] ?: return
@@ -1234,9 +1412,12 @@ private fun DrawScope.drawWaveform(
     val end = min(rect.right, size.width)
     val usPerPx = 1_000_000f / viewport.pxPerSecond
     while (x < end) {
-        val from = clip.sourceInUs + ((x - rect.left) * usPerPx).toLong()
-        val amplitude = waveform?.let { levelToDisplay(it.maxIn(from, from + (step * usPerPx).toLong())) }
-            ?: placeholderAmplitude(seed, from)
+        val offsetUs = ((x - rect.left) * usPerPx).toLong()
+        val from = clip.sourceInUs + offsetUs
+        // Wellenform nach Clip-Lautstärke, Keyframes und Fades – so, wie sie zu hören ist
+        val gain = clip.gainAt(clip.startUs + offsetUs)
+        val amplitude = waveform?.let { levelToDisplay(it.maxIn(from, from + (step * usPerPx).toLong()) * gain) }
+            ?: (placeholderAmplitude(seed, from) * gain.coerceAtMost(1f))
         val half = max(amplitude * maxHalf, 0.6f)
         drawLine(color, Offset(x, centerY - half), Offset(x, centerY + half), barWidth, cap = StrokeCap.Round)
         x += step

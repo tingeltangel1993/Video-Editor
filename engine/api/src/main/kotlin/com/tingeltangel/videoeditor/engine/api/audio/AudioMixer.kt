@@ -1,0 +1,265 @@
+package com.tingeltangel.videoeditor.engine.api.audio
+
+import com.tingeltangel.videoeditor.core.model.gainAt
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.log10
+import kotlin.math.max
+import kotlin.math.min
+
+/** Spitzenpegel eines Stereokanals in dBFS. */
+data class ChannelMeter(val peakLeftDb: Float = SILENCE_DB, val peakRightDb: Float = SILENCE_DB) {
+    val peakDb: Float get() = max(peakLeftDb, peakRightDb)
+
+    companion object {
+        const val SILENCE_DB = -90f
+        val Silent = ChannelMeter()
+
+        fun ofLinear(left: Float, right: Float) = ChannelMeter(toDb(left), toDb(right))
+
+        fun toDb(linear: Float): Float = if (linear <= 0.0000316f) SILENCE_DB else 20f * log10(linear)
+    }
+}
+
+/**
+ * Pegelanzeige des Mixers: je Spur (nach Lautstärke und Panorama), Master (nach Master-Gain und
+ * Limiter), Pegelreduktion des Limiters und ob seit dem letzten Wert übersteuert wurde.
+ */
+data class MixerMeters(
+    val tracks: Map<String, ChannelMeter> = emptyMap(),
+    val master: ChannelMeter = ChannelMeter.Silent,
+    val gainReductionDb: Float = 0f,
+    val clipped: Boolean = false,
+) {
+    companion object {
+        val Silent = MixerMeters()
+    }
+}
+
+/**
+ * Echtzeit-Mixer. Rechnet blockweise (typisch 5–10 ms) aus allen Spuren eines [MixPlan] die
+ * Stereosumme:
+ *
+ * Clip (Lautstärke · Keyframe-Hüllkurve · Fades) → Spur (Lautstärke · stumm/solo · Panorama)
+ * → Master-Bus (Master-Gain, stumm) → Limiter → Ausgabe.
+ *
+ * Sauberer Klang: Verstärkungsänderungen werden über einen Block geglättet (kein „Zipper“-Rauschen
+ * beim Ziehen eines Reglers), Start und Sprünge beginnen mit einer 5-ms-Einblendung, Stopp endet
+ * mit einer 5-ms-Ausblendung (kein Knacken). Der Limiter hält die Summe unter −0,3 dBFS.
+ *
+ * Nach der Initialisierung fordert [render] keinen Speicher an (bis auf die Pegel-Momentaufnahme
+ * etwa alle 33 ms) und ist damit für einen Echtzeit-Thread geeignet. Nicht threadsicher: nur aus
+ * einem Thread aufrufen.
+ */
+class AudioMixer(val sampleRate: Int, val maxBlockFrames: Int = 2048) {
+
+    private class TrackState {
+        var gainLeft = 0f
+        var gainRight = 0f
+        var initialized = false
+        var peakLeft = 0f
+        var peakRight = 0f
+    }
+
+    private val trackBuffer = FloatArray(maxBlockFrames * 2)
+    private val readBuffer = FloatArray(maxBlockFrames * 2)
+    private val states = HashMap<String, TrackState>()
+
+    private var masterGain = -1f
+    private var limiterEnvelope = 1f
+    private val releaseCoefficient = 1f - exp(-1.0 / (LIMITER_RELEASE_S * sampleRate)).toFloat()
+    private val rampFrames = max(1, sampleRate / 200) // 5 ms
+    private var rampInRemaining = 0
+    private var rampOutRemaining = -1
+
+    private var masterPeakLeft = 0f
+    private var masterPeakRight = 0f
+    private var minLimiterGain = 1f
+    private var clipped = false
+    private var framesSinceMeter = 0
+    private val meterIntervalFrames = sampleRate / 30
+
+    /** Letzte Pegel-Momentaufnahme (etwa 30-mal pro Sekunde aktualisiert). */
+    @Volatile
+    var meters: MixerMeters = MixerMeters.Silent
+        private set
+
+    /** Weiche Einblendung beim nächsten Block (Start, Sprung). */
+    fun rampIn() {
+        rampInRemaining = rampFrames
+        rampOutRemaining = -1
+    }
+
+    /** Weiche Ausblendung über die nächsten 5 ms; danach Stille. */
+    fun rampOut() {
+        rampOutRemaining = rampFrames
+    }
+
+    /** true, sobald eine angeforderte Ausblendung vollständig ist. */
+    val isSilencedAfterRampOut: Boolean get() = rampOutRemaining == 0
+
+    /** Setzt Glättung und Limiter zurück (z. B. nach längerer Pause). */
+    fun reset() {
+        states.clear()
+        masterGain = -1f
+        limiterEnvelope = 1f
+        rampOutRemaining = -1
+    }
+
+    /**
+     * Mischt [frames] Stereo-Frames ab Timeline-Frame [startFrame] nach [out] (verschachtelt L/R).
+     */
+    fun render(plan: MixPlan, sources: SourceLookup, startFrame: Long, out: FloatArray, frames: Int) {
+        require(frames <= maxBlockFrames) { "Block zu groß: $frames > $maxBlockFrames" }
+        val samples = frames * 2
+        java.util.Arrays.fill(out, 0, samples, 0f)
+        val endFrame = startFrame + frames
+
+        for (track in plan.tracks) {
+            val state = states.getOrPut(track.id) { TrackState() }
+            val targetLeft = track.gain * track.panLeft
+            val targetRight = track.gain * track.panRight
+            if (!state.initialized) {
+                state.gainLeft = targetLeft
+                state.gainRight = targetRight
+                state.initialized = true
+            }
+            val silent = targetLeft == 0f && targetRight == 0f && state.gainLeft == 0f && state.gainRight == 0f
+            var hasSignal = false
+            if (!silent) {
+                java.util.Arrays.fill(trackBuffer, 0, samples, 0f)
+                for (planClip in track.clips) {
+                    if (planClip.endFrame <= startFrame || planClip.startFrame >= endFrame) continue
+                    val source = sources.source(planClip.clip.assetId) ?: continue
+                    val from = max(startFrame, planClip.startFrame)
+                    val to = min(endFrame, planClip.endFrame)
+                    val count = (to - from).toInt()
+                    if (count <= 0) continue
+                    val offset = (from - startFrame).toInt()
+                    source.read(planClip.sourceStartFrame + (from - planClip.startFrame), readBuffer, 0, count)
+                    // Clip-Verstärkung an Anfang und Ende des Teilstücks, dazwischen linear
+                    val g0 = planClip.clip.gainAt(plan.framesToUs(from))
+                    val g1 = planClip.clip.gainAt(plan.framesToUs(to))
+                    val step = (g1 - g0) / count
+                    var g = g0
+                    for (i in 0 until count) {
+                        val o = (offset + i) * 2
+                        trackBuffer[o] += readBuffer[i * 2] * g
+                        trackBuffer[o + 1] += readBuffer[i * 2 + 1] * g
+                        g += step
+                    }
+                    hasSignal = true
+                }
+            }
+            // Spur-Verstärkung und Panorama, über den Block geglättet
+            val stepLeft = (targetLeft - state.gainLeft) / frames
+            val stepRight = (targetRight - state.gainRight) / frames
+            if (hasSignal) {
+                var gl = state.gainLeft
+                var gr = state.gainRight
+                var peakLeft = state.peakLeft
+                var peakRight = state.peakRight
+                for (i in 0 until frames) {
+                    gl += stepLeft
+                    gr += stepRight
+                    val l = trackBuffer[i * 2] * gl
+                    val r = trackBuffer[i * 2 + 1] * gr
+                    out[i * 2] += l
+                    out[i * 2 + 1] += r
+                    val al = abs(l)
+                    val ar = abs(r)
+                    if (al > peakLeft) peakLeft = al
+                    if (ar > peakRight) peakRight = ar
+                }
+                state.peakLeft = peakLeft
+                state.peakRight = peakRight
+            }
+            state.gainLeft = targetLeft
+            state.gainRight = targetRight
+        }
+
+        processMaster(plan, out, frames)
+        framesSinceMeter += frames
+        if (framesSinceMeter >= meterIntervalFrames) publishMeters(plan)
+    }
+
+    private fun processMaster(plan: MixPlan, out: FloatArray, frames: Int) {
+        val target = plan.masterGain
+        if (masterGain < 0f) masterGain = target
+        val step = (target - masterGain) / frames
+        var gain = masterGain
+        var envelope = limiterEnvelope
+        var peakLeft = masterPeakLeft
+        var peakRight = masterPeakRight
+        var minGain = minLimiterGain
+        for (i in 0 until frames) {
+            gain += step
+            var ramp = 1f
+            if (rampInRemaining > 0) {
+                ramp = 1f - rampInRemaining.toFloat() / rampFrames
+                rampInRemaining--
+            }
+            if (rampOutRemaining >= 0) {
+                ramp *= rampOutRemaining.toFloat() / rampFrames
+                if (rampOutRemaining > 0) rampOutRemaining--
+            }
+            var l = out[i * 2] * gain * ramp
+            var r = out[i * 2 + 1] * gain * ramp
+            if (plan.limiter) {
+                val peak = max(abs(l), abs(r))
+                val needed = if (peak * envelope > LIMITER_CEILING) LIMITER_CEILING / peak else 1f
+                envelope = if (needed < envelope) needed else envelope + (1f - envelope) * releaseCoefficient
+                if (envelope > 1f) envelope = 1f
+                l *= envelope
+                r *= envelope
+                if (envelope < minGain) minGain = envelope
+            }
+            if (l > 1f || l < -1f || r > 1f || r < -1f) clipped = true
+            l = l.coerceIn(-1f, 1f)
+            r = r.coerceIn(-1f, 1f)
+            out[i * 2] = l
+            out[i * 2 + 1] = r
+            val al = abs(l)
+            val ar = abs(r)
+            if (al > peakLeft) peakLeft = al
+            if (ar > peakRight) peakRight = ar
+        }
+        masterGain = target
+        limiterEnvelope = envelope
+        masterPeakLeft = peakLeft
+        masterPeakRight = peakRight
+        minLimiterGain = minGain
+    }
+
+    private fun publishMeters(plan: MixPlan) {
+        val tracks = HashMap<String, ChannelMeter>(plan.tracks.size * 2)
+        for (track in plan.tracks) {
+            val state = states[track.id] ?: continue
+            tracks[track.id] = ChannelMeter.ofLinear(state.peakLeft, state.peakRight)
+            state.peakLeft = 0f
+            state.peakRight = 0f
+        }
+        meters = MixerMeters(
+            tracks = tracks,
+            master = ChannelMeter.ofLinear(masterPeakLeft, masterPeakRight),
+            gainReductionDb = if (minLimiterGain >= 1f) 0f else ChannelMeter.toDb(minLimiterGain),
+            clipped = clipped,
+        )
+        masterPeakLeft = 0f
+        masterPeakRight = 0f
+        minLimiterGain = 1f
+        clipped = false
+        framesSinceMeter = 0
+    }
+
+    /** Pegelanzeige auf Stille setzen (nach Stopp). */
+    fun clearMeters() {
+        meters = MixerMeters.Silent
+    }
+
+    companion object {
+        /** −0,3 dBFS */
+        const val LIMITER_CEILING = 0.966f
+        const val LIMITER_RELEASE_S = 0.08
+    }
+}

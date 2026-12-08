@@ -1,5 +1,12 @@
 package com.tingeltangel.videoeditor.screenshots
 
+import com.tingeltangel.videoeditor.core.model.MasterBus
+import com.tingeltangel.videoeditor.core.model.VolumeKeyframe
+import com.tingeltangel.videoeditor.engine.api.AudioStatus
+import com.tingeltangel.videoeditor.engine.api.audio.ChannelMeter
+import com.tingeltangel.videoeditor.engine.api.audio.MixerMeters
+import com.tingeltangel.videoeditor.feature.editor.AudioFeeds
+import kotlinx.coroutines.flow.MutableStateFlow
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.fillMaxSize
@@ -153,6 +160,21 @@ class ScreenshotTest {
             SnackbarHostState(),
             MediaSamples.timelineMedia(SampleData.multitrack),
         )
+    }
+
+    @Test
+    fun editor_audio_clip() = snap(PORTRAIT, "editor_audio_clip") {
+        EditorContent(SampleData.audioState(mixer = false), SampleData.playback, noopActions, SnackbarHostState(), MediaSamples.timelineMedia(SampleData.multitrack), SampleData.audioFeeds)
+    }
+
+    @Test
+    fun editor_audio_mixer() = snap(PORTRAIT, "editor_audio_mixer") {
+        EditorContent(SampleData.audioState(mixer = true), SampleData.playback, noopActions, SnackbarHostState(), MediaSamples.timelineMedia(SampleData.multitrack), SampleData.audioFeeds)
+    }
+
+    @Test
+    fun editor_audio_mixer_landscape() = snap(LANDSCAPE, "editor_audio_mixer_landscape") {
+        EditorContent(SampleData.audioState(mixer = true), SampleData.playback, noopActions, SnackbarHostState(), MediaSamples.timelineMedia(SampleData.multitrack), SampleData.audioFeeds)
     }
 
     @Test
@@ -350,6 +372,51 @@ private object SampleData {
         timeline = TimelineOps.updateTrack(timeline, "V4") { it.copy(isLocked = true) }
         base.copy(timeline = timeline, mediaPool = base.mediaPool + voice + wind)
     }
+
+    /** Audio-Bereich: Sprecher (A3) ausgewählt mit Fades und Keyframes, A1 halb links, Master −1,5 dB. */
+    fun audioState(mixer: Boolean): EditorUiState {
+        val base = editorState(category = ToolCategory.AUDIO)
+        var timeline = base.project!!.timeline
+        val voice = timeline.track("A3")!!.clips.first()
+        timeline = TimelineOps.updateTrack(timeline, "A3") { track ->
+            track.copy(
+                clips = track.clips.map {
+                    if (it.id != voice.id) it else it.copy(
+                        gainDb = -3f,
+                        fadeInUs = 600_000,
+                        fadeOutUs = 1_200_000,
+                        volumeKeyframes = listOf(
+                            VolumeKeyframe(it.sourceInUs + 1_500_000, 0f),
+                            VolumeKeyframe(it.sourceInUs + 2_500_000, -14f),
+                        ),
+                    )
+                },
+            )
+        }
+        timeline = TimelineOps.updateTrack(timeline, "A1") { it.copy(pan = -0.5f, volume = 0.7f) }
+        timeline = timeline.copy(master = MasterBus(gainDb = -1.5f))
+        return base.copy(
+            project = base.project.copy(timeline = timeline),
+            selectedClipIds = setOf(voice.id),
+            audioMixerTab = mixer,
+        )
+    }
+
+    val audioFeeds = AudioFeeds(
+        MutableStateFlow(
+            MixerMeters(
+                tracks = mapOf(
+                    "A1" to ChannelMeter(-8f, -14f),
+                    "A2" to ChannelMeter(-22f, -21f),
+                    "A3" to ChannelMeter(-4f, -4.5f),
+                    "A4" to ChannelMeter.Silent,
+                ),
+                master = ChannelMeter(-2.5f, -3.2f),
+                gainReductionDb = -1.2f,
+            ),
+        ),
+        MutableStateFlow(AudioStatus(sampleRate = 48_000, outputLatencyMs = 22, running = true)),
+    )
 
     fun editorState(
         category: ToolCategory = ToolCategory.EDIT,

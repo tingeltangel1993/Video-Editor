@@ -86,15 +86,18 @@ object TimelineOps {
                 } else {
                     changed = true
                     val leftDuration = positionUs - clip.startUs
+                    // Fades bleiben außen: Die linke Hälfte behält das Fade-In, die rechte das
+                    // Fade-Out. Keyframes hängen an der Quellzeit und gelten für beide Hälften.
                     listOf(
-                        clip.copy(durationUs = leftDuration),
+                        clip.copy(durationUs = leftDuration, fadeOutUs = 0L).clampFades(),
                         clip.copy(
                             id = newId(),
                             startUs = positionUs,
                             durationUs = clip.durationUs - leftDuration,
                             sourceInUs = clip.sourceInUs + leftDuration,
                             linkId = clip.linkId?.let { rightLinkIds.getOrPut(it) { newId() } },
-                        ),
+                            fadeInUs = 0L,
+                        ).clampFades(),
                     )
                 }
             }

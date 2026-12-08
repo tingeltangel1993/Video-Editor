@@ -41,6 +41,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -112,6 +113,20 @@ class EditorActions(
     val onFocusStep: (Int) -> Unit = {},
     /** Auswahl um n Bilder verschieben. */
     val onNudge: (Int) -> Unit = {},
+    // Audio
+    val onSetClipGain: (Float) -> Unit = {},
+    val onSetFadeIn: (Long) -> Unit = {},
+    val onSetFadeOut: (Long) -> Unit = {},
+    val onSetFades: (clipIds: Set<String>, fadeInUs: Long?, fadeOutUs: Long?) -> Unit = { _, _, _ -> },
+    val onAddKeyframe: () -> Unit = {},
+    val onRemoveKeyframe: () -> Unit = {},
+    val onSetKeyframeGain: (Float) -> Unit = {},
+    val onJumpKeyframe: (Int) -> Unit = {},
+    val onSetTrackPan: (trackId: String, pan: Float) -> Unit = { _, _ -> },
+    val onSetMasterGain: (Float) -> Unit = {},
+    val onToggleMasterMute: () -> Unit = {},
+    val onToggleLimiter: () -> Unit = {},
+    val onShowAudioMixer: (Boolean) -> Unit = {},
 )
 
 @Composable
@@ -137,6 +152,7 @@ fun EditorScreen(
     }
 
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { viewModel.pause() }
+    val audioFeeds = remember(viewModel) { AudioFeeds(viewModel.mixerMeters, viewModel.audioStatus) }
 
     // System-Zurück (Taste oder Wischgeste vom Rand) verlässt zuerst die Einzelspur-Ansicht.
     BackHandler(enabled = state.focusedTrackId != null) { viewModel.exitFocus() }
@@ -179,6 +195,19 @@ fun EditorScreen(
             onExitFocus = viewModel::exitFocus,
             onFocusStep = viewModel::focusStep,
             onNudge = viewModel::nudgeSelection,
+            onSetClipGain = viewModel::setClipGain,
+            onSetFadeIn = viewModel::setFadeIn,
+            onSetFadeOut = viewModel::setFadeOut,
+            onSetFades = { ids, fadeIn, fadeOut -> viewModel.setFades(ids, fadeIn, fadeOut) },
+            onAddKeyframe = viewModel::addKeyframe,
+            onRemoveKeyframe = viewModel::removeKeyframe,
+            onSetKeyframeGain = viewModel::setKeyframeGain,
+            onJumpKeyframe = viewModel::jumpKeyframe,
+            onSetTrackPan = viewModel::setTrackPan,
+            onSetMasterGain = viewModel::setMasterGain,
+            onToggleMasterMute = viewModel::toggleMasterMute,
+            onToggleLimiter = viewModel::toggleLimiter,
+            onShowAudioMixer = viewModel::showAudioMixer,
         )
     }
 
@@ -212,6 +241,7 @@ fun EditorScreen(
         actions = actions,
         snackbarHostState = snackbarHostState,
         media = media,
+        audio = audioFeeds,
     )
 }
 
@@ -221,6 +251,20 @@ private const val FILMSTRIP_HEIGHT_PX = 120
 /** Zustandslose Schnittoberfläche – wählt anhand der verfügbaren Fläche Hoch- oder Querformat. */
 @Composable
 fun EditorContent(
+    state: EditorUiState,
+    playback: PlaybackState,
+    actions: EditorActions,
+    snackbarHostState: SnackbarHostState,
+    media: TimelineMedia,
+    audio: AudioFeeds = AudioFeeds.Idle,
+) {
+    CompositionLocalProvider(LocalAudioFeeds provides audio) {
+        EditorScaffold(state, playback, actions, snackbarHostState, media)
+    }
+}
+
+@Composable
+private fun EditorScaffold(
     state: EditorUiState,
     playback: PlaybackState,
     actions: EditorActions,
@@ -326,7 +370,7 @@ private fun PortraitEditor(
             )
         }
         HorizontalDivider(color = VeColors.Outline)
-        ToolPanelHorizontal(project, state, actions)
+        ToolPanelHorizontal(project, state, playback, actions)
     }
 }
 
@@ -370,6 +414,7 @@ private fun LandscapeEditor(
             ToolPanelVertical(
                 project = project,
                 state = state,
+                playback = playback,
                 actions = actions,
                 modifier = Modifier
                     .width(264.dp)

@@ -33,6 +33,7 @@ import com.tingeltangel.videoeditor.core.designsystem.ToolButton
 import com.tingeltangel.videoeditor.core.designsystem.VeColors
 import com.tingeltangel.videoeditor.core.designsystem.VeTextStyles
 import com.tingeltangel.videoeditor.core.model.Project
+import com.tingeltangel.videoeditor.engine.api.PlaybackState
 
 private fun isToolEnabled(tool: EditorTool, project: Project, state: EditorUiState): Boolean = when (tool) {
     EditorTool.SPLIT, EditorTool.TRIM_START, EditorTool.TRIM_END -> !project.timeline.isEmpty
@@ -53,13 +54,15 @@ private fun toolIcon(tool: EditorTool, state: EditorUiState) =
 
 /** Hochformat: Werkzeuge als horizontale Leiste, Kategorien darunter. */
 @Composable
-fun ToolPanelHorizontal(project: Project, state: EditorUiState, actions: EditorActions) {
+fun ToolPanelHorizontal(project: Project, state: EditorUiState, playback: PlaybackState, actions: EditorActions) {
     Column(
         Modifier
             .fillMaxWidth()
             .background(VeColors.Surface),
     ) {
-        LazyRow(
+        if (state.activeCategory == ToolCategory.AUDIO) {
+            AudioPanel(project, state, playback, actions, Modifier.fillMaxWidth().height(258.dp))
+        } else LazyRow(
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(2.dp),
             modifier = Modifier.fillMaxWidth(),
@@ -97,7 +100,7 @@ fun ToolPanelHorizontal(project: Project, state: EditorUiState, actions: EditorA
 
 /** Querformat: Inspector-artige Seitenleiste mit Kategorie-Symbolen und Werkzeugraster. */
 @Composable
-fun ToolPanelVertical(project: Project, state: EditorUiState, actions: EditorActions, modifier: Modifier = Modifier) {
+fun ToolPanelVertical(project: Project, state: EditorUiState, playback: PlaybackState, actions: EditorActions, modifier: Modifier = Modifier) {
     Column(modifier.background(VeColors.Surface)) {
         Row(
             Modifier
@@ -123,7 +126,9 @@ fun ToolPanelVertical(project: Project, state: EditorUiState, actions: EditorAct
             color = VeColors.TextTertiary,
             modifier = Modifier.padding(start = 12.dp, top = 10.dp, bottom = 2.dp),
         )
-        LazyVerticalGrid(
+        if (state.activeCategory == ToolCategory.AUDIO) {
+            AudioPanel(project, state, playback, actions, Modifier.fillMaxWidth().weight(1f), scrollable = true)
+        } else LazyVerticalGrid(
             columns = GridCells.Fixed(3),
             contentPadding = PaddingValues(6.dp),
             modifier = Modifier.fillMaxWidth(),

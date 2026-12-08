@@ -3,7 +3,12 @@ package com.tingeltangel.videoeditor.feature.editor
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.tingeltangel.videoeditor.core.data.ProjectRepository
+import com.tingeltangel.videoeditor.core.model.AudioEdits
+import com.tingeltangel.videoeditor.core.model.Clip
 import com.tingeltangel.videoeditor.core.model.ClipEdits
+import com.tingeltangel.videoeditor.core.model.MediaType
+import com.tingeltangel.videoeditor.engine.api.AudioStatus
+import com.tingeltangel.videoeditor.engine.api.audio.MixerMeters
 import com.tingeltangel.videoeditor.core.model.ClipboardContent
 import com.tingeltangel.videoeditor.core.model.MediaAsset
 import com.tingeltangel.videoeditor.core.model.Timecode
@@ -49,6 +54,8 @@ data class EditorUiState(
     val hasClipboard: Boolean = false,
     /** Einzelspur-Ansicht: ID der vergrößerten Spur, null = Gesamtübersicht. */
     val focusedTrackId: String? = null,
+    /** Audio-Bereich: Mixer statt Clip-Einstellungen anzeigen. */
+    val audioMixerTab: Boolean = false,
 ) {
     val notFound: Boolean get() = !isLoading && project == null
     val hasSelection: Boolean get() = selectedClipIds.isNotEmpty()
@@ -77,6 +84,10 @@ class EditorViewModel(
     val uiState: StateFlow<EditorUiState> = _uiState.asStateFlow()
 
     val playback: StateFlow<PlaybackState> = engine.playback.state
+
+    /** Pegel je Spur und Master (~30 Hz) und Zustand der Audioausgabe. */
+    val mixerMeters: StateFlow<MixerMeters> = engine.audio.mixerMeters
+    val audioStatus: StateFlow<AudioStatus> = engine.audio.status
 
     private val _events = Channel<EditorEvent>(Channel.BUFFERED)
     val events: Flow<EditorEvent> = _events.receiveAsFlow()
@@ -197,6 +208,8 @@ class EditorViewModel(
     }
 
     fun exitFocus() = _uiState.update { it.copy(focusedTrackId = null) }
+
+    fun showAudioMixer(mixer: Boolean) = _uiState.update { it.copy(audioMixerTab = mixer) }
 
     /** Wechselt in der Einzelspur-Ansicht zur Spur darüber (-1) oder darunter (+1). */
     fun focusStep(direction: Int) {
@@ -416,7 +429,111 @@ class EditorViewModel(
 
     fun toggleTrackSolo(trackId: String) = updateTrack(trackId) { it.copy(isSolo = !it.isSolo) }
 
-    fun setTrackVolume(trackId: String, volume: Float) = updateTrack(trackId) { it.copy(volume = volume.coerceIn(0f, 1f)) }
+    fun setTrackVolume(trackId: String, volume: Float) {
+        val project = _uiState.value.project ?: return
+        applyTimeline(AudioEdits.setTrackVolume(project.timeline, trackId, volume), coalesce = "volume:$trackId")
+    }
+
+    // region Audio
+
+    /** Ausgewählte Audioclips (bei verknüpfter Auswahl auch der Ton eines ausgewählten Videos). */
+    fun selectedAudioClips(): List<Clip> {
+        val timeline = _uiState.value.project?.timeline ?: return emptyList()
+        return effectiveSelection().mapNotNull { timeline.findClip(it) }.filter { it.type == MediaType.AUDIO }.sortedBy { it.startUs }
+    }
+
+    private fun audioSelectionOrMessage(): Set<String>? {
+        val ids = selectedAudioClips().mapTo(mutableSetOf()) { it.id }
+        if (ids.isEmpty()) message("Wähle einen Audioclip aus")
+        return ids.ifEmpty { null }
+    }
+
+    fun setClipGain(gainDb: Float) {
+        val project = _uiState.value.project ?: return
+        val ids = audioSelectionOrMessage() ?: return
+        AudioEdits.setClipGain(project.timeline, ids, gainDb)?.let { applyTimeline(it, coalesce = "gain:$ids") }
+    }
+
+    fun setFadeIn(us: Long) {
+        setFades(audioSelectionOrMessage() ?: return, us, null, coalesce = true)
+    }
+
+    fun setFadeOut(us: Long) {
+        setFades(audioSelectionOrMessage() ?: return, null, us, coalesce = true)
+    }
+
+    /** Fades setzen (null = unverändert), auf Bildgrenzen gerundet. */
+    fun setFades(clipIds: Set<String>, fadeInUs: Long?, fadeOutUs: Long?, coalesce: Boolean = false) {
+        val project = _uiState.value.project ?: return
+        val result = AudioEdits.setFades(
+            project.timeline,
+            clipIds,
+            fadeInUs?.let { Timecode.snapToFrame(it.coerceAtLeast(0L), frameRate) },
+            fadeOutUs?.let { Timecode.snapToFrame(it.coerceAtLeast(0L), frameRate) },
+        ) ?: return
+        applyTimeline(result, coalesce = if (coalesce) "fade:${fadeInUs != null}:$clipIds" else null)
+    }
+
+    private val keyframeTolerance get() = frameRate.frameDurationUs / 2
+
+    /** Audioclip der Auswahl unter dem Abspielkopf. */
+    private fun audioClipAtPlayhead(): Clip? {
+        val position = playback.value.positionUs
+        return selectedAudioClips().firstOrNull { position >= it.startUs && position <= it.endUs }
+    }
+
+    /** Keyframe an der Abspielposition setzen (Wert = aktueller Pegel der Hüllkurve). */
+    fun addKeyframe() {
+        val project = _uiState.value.project ?: return
+        val clip = audioClipAtPlayhead() ?: return message("Der Abspielkopf liegt in keinem ausgewählten Audioclip")
+        val position = playheadFrame()
+        AudioEdits.addKeyframe(project.timeline, clip.id, position, toleranceUs = keyframeTolerance)?.let { applyTimeline(it) }
+    }
+
+    fun removeKeyframe() {
+        val project = _uiState.value.project ?: return
+        val clip = audioClipAtPlayhead() ?: return
+        val key = AudioEdits.keyframeAt(clip, playback.value.positionUs, keyframeTolerance) ?: return message("Kein Keyframe an dieser Position")
+        AudioEdits.removeKeyframe(project.timeline, clip.id, key)?.let { applyTimeline(it) }
+    }
+
+    fun setKeyframeGain(gainDb: Float) {
+        val project = _uiState.value.project ?: return
+        val clip = audioClipAtPlayhead() ?: return
+        val key = AudioEdits.keyframeAt(clip, playback.value.positionUs, keyframeTolerance) ?: return
+        AudioEdits.setKeyframeGain(project.timeline, clip.id, key, gainDb)?.let { applyTimeline(it, coalesce = "keyframe:${clip.id}:${key.sourceUs}") }
+    }
+
+    /** Zum vorherigen (−1) oder nächsten (+1) Keyframe der ausgewählten Audioclips springen. */
+    fun jumpKeyframe(direction: Int) {
+        val position = playback.value.positionUs
+        val tolerance = keyframeTolerance
+        val positions = selectedAudioClips().flatMap { AudioEdits.keyframePositions(it) }.sorted()
+        val target = if (direction > 0) positions.firstOrNull { it > position + tolerance } else positions.lastOrNull { it < position - tolerance }
+        if (target != null) engine.playback.seekTo(target) else message("Kein weiterer Keyframe")
+    }
+
+    fun setTrackPan(trackId: String, pan: Float) {
+        val project = _uiState.value.project ?: return
+        applyTimeline(AudioEdits.setTrackPan(project.timeline, trackId, pan), coalesce = "pan:$trackId")
+    }
+
+    fun setMasterGain(gainDb: Float) {
+        val project = _uiState.value.project ?: return
+        applyTimeline(AudioEdits.setMaster(project.timeline) { it.copy(gainDb = gainDb) }, coalesce = "master")
+    }
+
+    fun toggleMasterMute() {
+        val project = _uiState.value.project ?: return
+        applyTimeline(AudioEdits.setMaster(project.timeline) { it.copy(isMuted = !it.isMuted) })
+    }
+
+    fun toggleLimiter() {
+        val project = _uiState.value.project ?: return
+        applyTimeline(AudioEdits.setMaster(project.timeline) { it.copy(limiter = !it.limiter) })
+    }
+
+    // endregion
 
     fun addTrack(type: TrackType) {
         val project = _uiState.value.project ?: return
@@ -452,6 +569,7 @@ class EditorViewModel(
     suspend fun waveform(asset: MediaAsset): Waveform? = media.waveforms.waveform(asset)
 
     fun undo() {
+        lastCoalesceKey = null
         val project = _uiState.value.project ?: return
         val previous = undoStack.removeLastOrNull() ?: return
         redoStack.addLast(project.timeline)
@@ -459,6 +577,7 @@ class EditorViewModel(
     }
 
     fun redo() {
+        lastCoalesceKey = null
         val project = _uiState.value.project ?: return
         val next = redoStack.removeLastOrNull() ?: return
         undoStack.addLast(project.timeline)
@@ -486,12 +605,23 @@ class EditorViewModel(
         applyTimeline(TimelineOps.updateTrack(project.timeline, trackId, transform))
     }
 
-    private fun applyTimeline(timeline: Timeline) {
+    /**
+     * Übernimmt eine Bearbeitung. Mit [coalesce] werden fortlaufende Änderungen desselben Reglers
+     * (z. B. beim Ziehen eines Faders) zu einem einzigen Undo-Schritt zusammengefasst.
+     */
+    private fun applyTimeline(timeline: Timeline, coalesce: String? = null) {
         val project = _uiState.value.project ?: return
         if (timeline == project.timeline) return
-        pushHistory(project.timeline)
+        val now = System.currentTimeMillis()
+        val continues = coalesce != null && coalesce == lastCoalesceKey && now - lastCoalesceAt < COALESCE_WINDOW_MS
+        if (!continues) pushHistory(project.timeline) else redoStack.clear()
+        lastCoalesceKey = coalesce
+        lastCoalesceAt = now
         commit(project.copy(timeline = timeline))
     }
+
+    private var lastCoalesceKey: String? = null
+    private var lastCoalesceAt = 0L
 
     private fun pushHistory(timeline: Timeline) {
         undoStack.addLast(timeline)
@@ -532,5 +662,6 @@ class EditorViewModel(
 
     companion object {
         private const val MAX_HISTORY = 100
+        private const val COALESCE_WINDOW_MS = 1_500L
     }
 }
