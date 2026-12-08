@@ -145,8 +145,9 @@ fun LookStudio(
         } else {
             val fixed = HeaderHeight + ScrubHeight + CompareHeight + TabsHeight + 3.dp
             val split = StudioLayout.portrait(maxWidth.value, (maxHeight - fixed).value, ratio)
+            val narrow = maxWidth < 380.dp
             Column(Modifier.fillMaxSize()) {
-                StudioHeader(state, studio, actions, compact = maxWidth < 380.dp)
+                StudioHeader(state, studio, actions, compact = narrow)
                 StudioPreview(
                     project, state, studio, playback, actions, media,
                     Modifier
