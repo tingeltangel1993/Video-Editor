@@ -1,6 +1,6 @@
 # Video Editor – Projektstatus
 
-**Version:** 0.6.0 (Audio-Engine)
+**Version:** 0.7.0 (Audiobearbeitung: EQ und Effekte)
 **Stand:** 08.12.2026
 **Plattform:** Android 8.0+ (minSdk 26, targetSdk 35) · Kotlin 2.1 · Jetpack Compose (Material 3) · Media3 1.6
 
@@ -15,11 +15,49 @@
 | 0.3.0 | Multitrack-Timeline: 4 Video- und 4 Audiospuren, beliebig erweiterbar; Clips überlagern sich auf verschiedenen Spuren; echte gleichzeitige Mehrspur-Audiowiedergabe; Touch-Timeline mit Scrollen, Zoom, Lineal, Playhead, Filmstreifen und Wellenformen |
 | 0.4.0 | Schnittfunktionen: Auswahl und Mehrfachauswahl, Verschieben (auch auf andere Spuren, ganze Gruppen), Trimmen an Griffen, Teilen, Löschen, Ripple-Löschen, Kopieren/Einfügen, Duplizieren, Undo/Redo, magnetisches Einrasten, bildgenaues Verschieben, Bild und Ton getrennt oder verknüpft bearbeiten – alles framegenau |
 | 0.5.0 | Einzelspur-Ansicht: jede Video- und Audiospur einzeln vergrößert über die volle Breite – große Filmstreifen/Wellenformen, Zoom bis auf Einzelbilder, Positionsanzeige als Timecode, Auswahl, Verschieben (auch ±1/±10 Bilder), Trimmen, Schneiden; fünf Wege zurück zur Übersicht ohne Datenverlust |
-| **0.6.0** | **Professionelle Audio-Engine:** Echtzeit-Mixer (eigener Audio-Thread, 5-ms-Blöcke, ein Low-Latency-Ausgang) mit Master-Bus und Limiter; Clip-Lautstärke, Lautstärke-Keyframes, Fade In/Out, Spur-Lautstärke, Panorama, stumm, solo; Audio als Master-Uhr für das Bild; Mixer mit Pegelanzeigen; samplegenaue Verarbeitung |
+| 0.6.0 | Professionelle Audio-Engine: Echtzeit-Mixer (eigener Audio-Thread, 5-ms-Blöcke, ein Low-Latency-Ausgang) mit Master-Bus und Limiter; Clip-Lautstärke, Lautstärke-Keyframes, Fade In/Out, Spur-Lautstärke, Panorama, stumm, solo; Audio als Master-Uhr für das Bild; Mixer mit Pegelanzeigen; samplegenaue Verarbeitung |
+| **0.7.0** | **Professionelle Audiobearbeitung:** grafischer parametrischer Equalizer je Audiospur (Low/High Cut, Low/High Shelf, drei parametrische Mitten, Frequenz/Gain/Q, ziehbare EQ-Kurve, Presets); Compressor, Limiter, Noise Gate, Noise Reduction, Reverb, Delay, Distortion, Stereo Width, De-Esser; beliebig viele Effekte je Spur in änderbarer Reihenfolge; Master-Kette mit EQ, Compressor und Limiter; alles in Echtzeit im Mixer, mit Latenzausgleich |
 
 ## 2. Was funktioniert
 
-### 2.1 Audio-Engine (neu in 0.6.0)
+### 2.1 Audiobearbeitung: Equalizer und Effekte (neu in 0.7.0)
+
+Signalweg (alle Effekte rechnen im Echtzeit-Mixer, also genau im Signal, das man hört):
+
+```
+Clips der Spur (Lautstärke · Keyframes · Fades)
+  → Effektkette der Spur (vor dem Fader, oben zuerst: z. B. EQ → Gate → Compressor → De-Esser → Reverb)
+  → Spur: Lautstärke · stumm/solo · Panorama
+  → Σ Master-Fader → Master-Kette (Standard: EQ → Compressor (aus) → Limiter −1 dBFS)
+  → Ausgangsschutz −0,3 dBFS → Ausgabe
+```
+
+| Effekt | Umsetzung (`engine/api/audio/fx`) | Regler |
+|---|---|---|
+| **Equalizer** | Kaskade von Biquad-Filtern (RBJ-Entwurf, Transposed Direct Form II in `double`). 7 Bänder: **Low Cut** und **High Cut** (12/24/48 dB/Oktave, Butterworth-Kaskaden), **Low Shelf**, **High Shelf**, **drei parametrische Mitten**. Bänder mit 0 dB kosten keine Rechenzeit. | je Band: an/aus, Frequenz 20 Hz–20 kHz (log), Gain ±18 dB, Q 0,1–18, Flanke |
+| **Compressor** | Feed-forward, Stereo verkoppelt, Spitzenwert-Detektor, weiches Knie, Attack/Release in dB, Make-up | Schwelle, Ratio, Attack, Release, Knie, Make-up |
+| **Limiter** | Brickwall mit 1,5 ms Vorausschau (Absenkung beginnt vor der Spitze), harte Grenze als Sicherung – kein Sample über der Obergrenze | Eingang, Obergrenze, Release |
+| **Noise Gate** | Spitzenwert-Hüllkurve, Hold, Öffnen/Schließen als Rampe in dB, einstellbare Dämpfung statt hartem Abschalten | Schwelle, Dämpfung, Attack, Hold, Release |
+| **Noise Reduction** | Spektrale Subtraktion: STFT (512 Punkte, 75 % Überlappung, Hann), Rauschboden je Frequenzband per Minimum-Statistik (≈ 1 s), Glättung gegen „Musical Noise“; beide Kanäle in einer komplexen FFT | Reduktion, Empfindlichkeit, Glättung |
+| **Reverb** | Freeverb-Prinzip (8 Kammfilter + 4 Allpässe je Kanal, auf 48 kHz skaliert) mit Pre-Delay | Raumgröße, Dämpfung, Pre-Delay, Breite, Mix |
+| **Delay** | Stereo-Verzögerung bis 2 s, Feedback mit Höhendämpfung, Ping-Pong | Zeit, Feedback, Höhen, Ping-Pong, Mix |
+| **Distortion** | Drive → weiche Sättigungskennlinie (tanh-Näherung) → Tonfilter → Ausgang, mit Mischung | Drive, Ton, Ausgang, Mix |
+| **Stereo Width** | Mitte/Seite: 0 % = mono, 100 % = unverändert, 200 % = doppelte Breite | Breite |
+| **De-Esser** | Bandpass-Detektor um die Zischfrequenz steuert eine Absenkung nur des hohen Bandes (komplementäre Bandteilung – ohne Zischen exakt das Original) | Frequenz, Schwelle, max. Reduktion |
+
+| Bereich | Umsetzung |
+|---|---|
+| **Effektketten** | Jede Audiospur hat eine eigene Kette (neue Spur: ein neutraler EQ), beliebig viele Effekte, auch mehrfach desselben Typs. Effekte hinzufügen, entfernen, **nach oben/unten verschieben**, an/aus (Bypass). |
+| **Master-Kette** | Master-EQ, Master-Compressor (Standard aus, „Glue“) und Master-Limiter (−1 dBFS), danach weiterhin der Ausgangsschutz. Die Master-Kette lässt sich genauso erweitern und umsortieren. |
+| **Echtzeit** | Effekt-Prozessoren leben im Audio-Thread und behalten ihren Zustand, wenn Regler bewegt werden (kein Knacken, Hall klingt weiter). Neue Einstellungen gelten ab dem nächsten 5-ms-Block. Kein Speicherbedarf beim Rechnen, Prozessoren werden über Projektstände hinweg wiederverwendet. |
+| **Latenzausgleich** | Limiter (72 Samples) und Noise Reduction (512 Samples) verzögern das Signal. Jede Spur liest ihre Quellen um die Latenz ihrer Kette plus der Master-Kette früher – der Ton bleibt **samplegenau synchron zum Bild**. |
+| **Ausklingen** | Hall und Echo werden nach dem letzten Clip einer Spur bis zu 10 s weitergerechnet; beim Sprung werden sie gelöscht (kein alter Hall an der neuen Position). Wieder eingeschaltete Effekte starten leer. |
+| **Grafischer EQ** | Frequenzgang aus **denselben Filterkoeffizienten**, die das Audiosignal bearbeiten (logarithmische Achse 20 Hz–20 kHz, ±20 dB), gefüllte Gesamtkurve plus gestrichelte Kurve des gewählten Bands. Bandpunkte ziehen: waagrecht = Frequenz, senkrecht = Gain; Doppeltippen = 0 dB (Cuts: an/aus); Ziehen schaltet ein ausgeschaltetes Band ein. Darunter Bandwahl und Regler. |
+| **Presets** | Werkspresets – EQ: Neutral, Stimme klar, Bass-Boost, Telefon, Präsenz, Rumpeln entfernen, Mumpf weg; Compressor: Sprache, Glue (Master); Reverb: Kleiner Raum, Halle; Delay: Slapback, Ping-Pong 1/4. **Eigene Presets** für jeden Effekttyp speichern (gleicher Name ersetzt), laden, löschen – projektübergreifend in `files/presets/effects.json`. |
+| **Pegelreduktion** | Compressor, Limiter, Gate, Noise Reduction und De-Esser melden ihre Absenkung (~30 Hz): in der Kette („GR −4,6“) und im Effekt-Editor als Balken. |
+| **Bedienung** | Audio → Reiter **„Effekte“**: Ziel wählen (A1 … / Master), Kette in Signalreihenfolge, „+ Effekt“. Antippen öffnet den **Effekt-Editor**, der die Timeline ersetzt – Bild, Transport und Werkzeugleiste bleiben, die Wiedergabe läuft weiter und jede Änderung ist sofort hörbar. Im Mixer führt der **FX-Knopf** jedes Kanalzugs (leuchtet, wenn Effekte klanglich wirken) direkt zur Kette. Zurück per Pfeil oder System-Zurück. Ein Reglerzug ist ein Undo-Schritt; alles wird mit dem Projekt gespeichert. |
+
+### 2.2 Audio-Engine (seit 0.6.0)
 
 Signalweg je Abtastwert (48 kHz, 32-Bit-Float, Stereo):
 
@@ -47,7 +85,7 @@ Quelle (aufbereitet) → Clip: Lautstärke · Keyframe-Hüllkurve · Fade In/Out
 | **Wellenformen** | Echte Wellenformen, jetzt **so gezeichnet, wie sie zu hören sind** (Clip-Lautstärke, Keyframes, Fades). Dazu Fade-Kurven, Lautstärkelinie und Keyframe-Punkte im Clip. |
 | **Bedienung** | Kategorie **Audio** in der Werkzeugleiste: Reiter „Clip“ (ausgewählte Audioclips, auch der Ton eines ausgewählten Videos) und „Mixer“ (Kanalzüge aller Audiospuren + Master). Die Timeline holt dabei die betroffene Audiospur in den sichtbaren Bereich. Ein Reglerzug ist ein einziger Undo-Schritt. |
 
-### 2.2 Einzelspur-Ansicht (seit 0.5.0)
+### 2.3 Einzelspur-Ansicht (seit 0.5.0)
 
 Jede Spur – Video wie Audio – lässt sich einzeln vergrößern. Die Spur nutzt dann die **volle
 Bildschirmbreite** (keine Spurköpfe) und die ganze verfügbare Höhe; der Viewer wird kleiner.
@@ -67,7 +105,7 @@ Bildschirmbreite** (keine Spurköpfe) und die ganze verfügbare Höhe; der Viewe
 | **Audio-Wellenformen** | Echte Wellenformen in voller Spurhöhe. |
 | **Hoch- und Querformat** | Hochformat: Kopfzeile, Zoom/Nudge-Zeile, Schnittleiste, Positionsanzeige, Lineal, Spur. Querformat: Zoom und Nudge in der Kopfzeile, Positionsanzeige einzeilig, damit die Spur hoch bleibt; der kleine Viewer blendet dann seine Einblendungen aus. |
 
-### 2.3 Schnittfunktionen (seit 0.4.0)
+### 2.4 Schnittfunktionen (seit 0.4.0)
 
 Alle Funktionen sind echte Operationen auf dem Projektmodell (`core/model/ClipEdits.kt`). Jede
 Bearbeitung wird sofort gespeichert, ist ein Schritt im Undo-Verlauf und wirkt sofort auf die
@@ -100,7 +138,7 @@ und Duplikate beginnen dann auf der nächsten Bildgrenze.
 **Meldungen** (z. B. „Dort ist kein Platz“, „1 Clip kopiert“) erscheinen jetzt oben unter der
 Kopfzeile, damit Werkzeuge und Timeline im Daumenbereich frei bleiben.
 
-### 2.4 Multitrack-Timeline (seit 0.3.0)
+### 2.5 Multitrack-Timeline (seit 0.3.0)
 
 | Bereich | Stand |
 |---|---|
@@ -119,7 +157,7 @@ Kopfzeile, damit Werkzeuge und Timeline im Daumenbereich frei bleiben.
 | **Audio-Clips mit Wellenform** | **Echte Wellenformen:** Die Tonspur wird dekodiert (MediaCodec, WAV direkt gelesen), 50 Spitzenwerte pro Sekunde, gecacht und logarithmisch (dB) dargestellt. Bis zur Berechnung erscheint ein deutlich blasser Platzhalter mit dem Hinweis „Wellenform wird berechnet …“. |
 | **Viewer** | Zeigt beim Scrubben und Abspielen das Filmstreifen-Bild der obersten Ebene an der aktuellen Quellzeit, bis die Video-Engine echte Bilder liefert. |
 
-### 2.5 Medienmanagement (seit 0.2.0)
+### 2.6 Medienmanagement (seit 0.2.0)
 
 | Bereich | Stand |
 |---|---|
@@ -134,7 +172,7 @@ Kopfzeile, damit Werkzeuge und Timeline im Daumenbereich frei bleiben.
 | **Dateiinformationen** | Detailbereich im Player: Datei, Video/Bild, Audio, Status und Verwendung in der Timeline. Im Hochformat unter dem Bild, im Querformat als Seitenleiste. |
 | **Zur Timeline** | Aus dem Pool (einzeln oder Mehrfachauswahl, in Import-Reihenfolge) oder direkt aus dem Player. Video → V1 und Originalton verknüpft auf A1; Audio → A2; Bilder → V1 mit 5 s. Der Editor übernimmt die Änderung sofort und kann sie rückgängig machen. |
 
-### 2.6 Grundgerüst (seit 0.1.0)
+### 2.7 Grundgerüst (seit 0.1.0)
 
 | Bereich | Stand |
 |---|---|
@@ -160,10 +198,10 @@ app                     Einstieg, Navigation, manuelle DI (AppContainer), Gerät
 ├── feature/media       Medienpool + Player (neu)
 │
 ├── core/designsystem   Theme, Komponenten, AsyncFileImage + Speicher-Cache für Bilder
-├── core/data           ProjectRepository + FileProjectRepository (JSON)
-├── core/model          Reines Kotlin: Projekt, Timeline, MediaAsset, MediaFileFormat, MediaInfo, TimelineOps
+├── core/data           ProjectRepository + FileProjectRepository (JSON), PresetRepository (eigene Effekt-Presets)
+├── core/model          Reines Kotlin: Projekt, Timeline, MediaAsset, MediaFileFormat, MediaInfo, TimelineOps, AudioEffects
 │
-├── engine/api          Reines Kotlin: Engine-Schnittstellen inkl. MediaServices, Audio-DSP (Mixer, Resampler)
+├── engine/api          Reines Kotlin: Engine-Schnittstellen inkl. MediaServices, Audio-DSP (Mixer, Resampler, Effekte)
 ├── engine/android      Android-Implementierung (Bordmittel + Media3)
 │
 └── tools/screenshots   Screenshot-Tests aller Bildschirme (Paparazzi, ohne Gerät)
@@ -190,6 +228,11 @@ UI (Compose) ──Aktion──▶ ViewModel ──ClipEdits/TimelineOps──�
 ```
 
 - Das Modell ist unveränderlich. Undo/Redo ist ein Stapel von Timeline-Ständen.
+- **Effekte im Modell:** `Track.effects` und `MasterBus.effects` sind Listen von `AudioEffect`
+  (ID, Typ, an/aus, Parameter, beim EQ die Bänder). `AudioEffectEdits` bearbeitet sie als reine
+  Funktionen (hinzufügen, entfernen, verschieben, an/aus, Parameter mit Begrenzung, Band, Preset).
+  Alte Projektdateien ohne Effekte laden mit der Standardkette. Der Mixer übernimmt eine neue Kette
+  über den unveränderlichen `MixPlan`; die Prozessoren mit ihrem Zustand bleiben im Audio-Thread.
 - **Schnittoperationen** (`ClipEdits`) sind reine Funktionen `Timeline → Timeline?`: `moveClips`,
   `nudge`, `trim`, `trimToPosition`, `rippleDelete`, `delete`, `copy`/`paste`, `duplicate`,
   `link`/`unlink`. `null` bedeutet „nicht möglich“; die Oberfläche nutzt dieselben Funktionen für die
@@ -216,7 +259,8 @@ UI (Compose) ──Aktion──▶ ViewModel ──ClipEdits/TimelineOps──�
 | `WaveformProvider` | Wellenform (Spitzenwerte) | `AndroidWaveformProvider`: MediaExtractor + MediaCodec, Festplatten- und Speicher-Cache |
 | `PlaybackEngine` | Timeline-Uhr; folgt während der Wiedergabe der Audio-Master-Uhr | `TimelinePlaybackEngine` (über `AudioTransport`: start/stop/seek/clockUs) |
 | `AudioEngine` | Echtzeit-Mischung, Pegel (`mixerMeters`), Zustand je Spur, Ausgabestatus | `MixerAudioEngine` (Audio-Thread + `AudioTrack`), `AudioConformer` (Aufbereitung, Memory-Mapping) |
-| `engine/api/audio` (reines Kotlin, JVM-getestet) | `MixPlan` (unveränderlicher Mischplan aus dem Projekt), `AudioMixer` (Signalkette, Glättung, Limiter, Pegel), `StereoResampler` (Sinc), `ChannelMapping` | – |
+| `engine/api/audio` (reines Kotlin, JVM-getestet) | `MixPlan` (unveränderlicher Mischplan aus dem Projekt, inkl. Effektketten), `AudioMixer` (Signalkette, Effektketten, Latenzausgleich, Glättung, Limiter, Pegel), `StereoResampler` (Sinc), `ChannelMapping` | – |
+| `engine/api/audio/fx` (reines Kotlin, JVM-getestet) | `Biquad`/`EqDesign` (Filterentwurf, Frequenzgang für die Kurve), `Fft`, `AudioProcessor` und die zehn Prozessoren, `EffectChain` (Prozessoren je Effekt-ID mit Zustand, Latenz, Ausklingen, Pegelreduktion) | – |
 | `ExportEngine` | Export | Platzhalter |
 
 ### 3.4 Timeline-Oberfläche
@@ -270,7 +314,7 @@ UI (Compose) ──Aktion──▶ ViewModel ──ClipEdits/TimelineOps──�
 | Build | Gradle 8.14.3, AGP 8.10.1, Version-Catalog |
 | UI | Compose BOM 2025.05.00, Material 3, Navigation Compose 2.9 (typsichere Routen) |
 | Medien | Media3 ExoPlayer 1.6.1 (Medienpool-Player); Android MediaExtractor/MediaCodec/MediaMetadataRetriever |
-| Audio | 48 kHz, 32-Bit-Float intern, 5-ms-Blöcke, `AudioTrack` Low-Latency, Cache 16-Bit-PCM (192 KB/s) |
+| Audio | 48 kHz, 32-Bit-Float intern, 5-ms-Blöcke, `AudioTrack` Low-Latency, Cache 16-Bit-PCM (192 KB/s); Filter in `double` |
 | Persistenz | kotlinx.serialization (JSON), atomar, abwärtskompatibel |
 | Release-Build | R8 + Ressourcen-Shrinking (APK ca. 2 MB) |
 
@@ -278,11 +322,38 @@ UI (Compose) ──Aktion──▶ ViewModel ──ClipEdits/TimelineOps──�
 
 | Ebene | Inhalt |
 |---|---|
-| **Unit-Tests (JVM)** | **Audio-DSP** (`AudioMixerTest`, `ResamplerTest`, 15 Tests: Summe der Spuren, Clip-/Spur-/Master-Verstärkung, stumm/solo/Master stumm, Panorama, samplegenauer Clipstart, Quell-In, Fades, Keyframes, Limiter und Übersteuerung, Glättung von Reglersprüngen, Ein-/Ausblendung ohne Knacken, Pegelanzeige; Resampling 44,1 → 48 kHz mit < 0,3 % Abweichung, Anti-Aliasing > 40 dB, stückweise = am Stück, Kanalabbildung), **Audio-Modell** (`AudioMixTest`, 8 Tests: dB, Panorama-Gesetz, Fade-Kurve, Keyframe-Interpolation und -Verankerung beim Trimmen, Teilen, Fade-Begrenzung, alle Audio-Bearbeitungen), **Schnittfunktionen** (`ClipEditsTest`, 24 Tests: Gruppenverschiebung, Spurwechsel mit Ausweichen, Kollision, Nudge, Trim an Bildgrenzen, Quell- und Nachbargrenzen, Quellende, Mindestlänge, Standbilder, Trim zum Abspielkopf, Teilen mit Quellkontinuität, Ripple-Löschen, Kopieren/Einfügen mit Verknüpfung und Ausweichen, Duplizieren, Verknüpfen, Sperren), Timeline-Operationen, **Multitrack** (Standardspuren, Spuren hinzufügen/löschen, eindeutige IDs, Überlagerung auf verschiedenen Spuren, Kollision auf derselben Spur, Typ- und Sperrprüfung, verknüpfter Ton weicht aus, stumm/solo), Timecode, Formaterkennung, Medienbeschreibungen, alte Projektdateien, Repository |
-| **Screenshots (Paparazzi)** | 28 Bildschirmzustände, darunter Audio-Bereich Clip und Mixer (hoch und quer), darunter Einzelspur-Ansicht Video (hoch) und Audio (quer), darunter Mehrfachauswahl mit Trim-Griffen, darunter Multitrack-Editor hoch/quer mit Filmstreifen, Wellenformen und Überlagerung sowie Platzhalter-Zustand |
+| **Unit-Tests (JVM)** | **Effekte** (`EffectsTest`, 13 Tests, Messsignale mit Goertzel/RMS: gemessener EQ-Frequenzgang = gezeichnete Kurve (± 0,3 dB), Low Cut/High Shelf, flacher EQ bitgenau neutral; Compressor-Kennlinie und Make-up; Limiter überschreitet nie die Obergrenze und klirrt kaum (< −30 dB); Gate schließt/öffnet; Noise Reduction senkt Rauschen > 12 dB und erhält einen Ton (± 1,5 dB); Hall mit Pre-Delay und Abklingen; Delay-Zeit, Feedback und Ping-Pong; Distortion erzeugt Oberwellen; Stereobreite 0 % = mono, 200 % = vierfache Seitenenergie; De-Esser senkt 7 kHz > 6 dB, 200 Hz unverändert; Reihenfolge und Bypass in der Kette, Zustand bleibt bei Parameteränderung, Latenzsumme), **Mixer mit Effekten** (`MixerEffectsTest`, 6 Tests: Spur-EQ wirkt nur auf seine Spur, Master-Compressor und Pegelreduktions-Meldung, Master-Limiter hält −1 dBFS, Latenzausgleich (Clipstart trotz 584 Samples Effektlatenz), Reihenfolge Distortion/Gate, Hall klingt nach dem Clipende aus und wird beim Sprung gelöscht), **Effekt-Modell** (`AudioEffectsTest`, 5 Tests) und **Presets** (`PresetRepositoryTest`: eigene Presets überstehen den Neustart, gleicher Name ersetzt, Effektketten werden mit dem Projekt gespeichert), **Audio-DSP** (`AudioMixerTest`, `ResamplerTest`, 15 Tests: Summe der Spuren, Clip-/Spur-/Master-Verstärkung, stumm/solo/Master stumm, Panorama, samplegenauer Clipstart, Quell-In, Fades, Keyframes, Limiter und Übersteuerung, Glättung von Reglersprüngen, Ein-/Ausblendung ohne Knacken, Pegelanzeige; Resampling 44,1 → 48 kHz mit < 0,3 % Abweichung, Anti-Aliasing > 40 dB, stückweise = am Stück, Kanalabbildung), **Audio-Modell** (`AudioMixTest`, 8 Tests: dB, Panorama-Gesetz, Fade-Kurve, Keyframe-Interpolation und -Verankerung beim Trimmen, Teilen, Fade-Begrenzung, alle Audio-Bearbeitungen), **Schnittfunktionen** (`ClipEditsTest`, 24 Tests: Gruppenverschiebung, Spurwechsel mit Ausweichen, Kollision, Nudge, Trim an Bildgrenzen, Quell- und Nachbargrenzen, Quellende, Mindestlänge, Standbilder, Trim zum Abspielkopf, Teilen mit Quellkontinuität, Ripple-Löschen, Kopieren/Einfügen mit Verknüpfung und Ausweichen, Duplizieren, Verknüpfen, Sperren), Timeline-Operationen, **Multitrack** (Standardspuren, Spuren hinzufügen/löschen, eindeutige IDs, Überlagerung auf verschiedenen Spuren, Kollision auf derselben Spur, Typ- und Sperrprüfung, verknüpfter Ton weicht aus, stumm/solo), Timecode, Formaterkennung, Medienbeschreibungen, alte Projektdateien, Repository |
+| **Screenshots (Paparazzi)** | 33 Bildschirmzustände, darunter Effektkette, EQ-Editor (hoch und quer), Compressor-Editor und Master-Kette, darunter Audio-Bereich Clip und Mixer (hoch und quer), darunter Einzelspur-Ansicht Video (hoch) und Audio (quer), darunter Mehrfachauswahl mit Trim-Griffen, darunter Multitrack-Editor hoch/quer mit Filmstreifen, Wellenformen und Überlagerung sowie Platzhalter-Zustand |
 | **Gerätetests (Emulator, Android 10)** | Mit echten, per ffmpeg erzeugten Dateien in allen 7 Formaten (`app/src/androidTest/assets/media`). Siehe unten. |
 
 **Gerätetests im Detail**
+
+- `AudioEffectsDeviceTest.everyEffectChangesTheRealSignal` – Effekte am echten, aufbereiteten
+  Signal (WAV/MP3/AAC über die Engine), Messwerte aus dem Emulator-Lauf:
+  - EQ-Glocke −12 dB bei 1100 Hz → **−12,0 dB**; Low Cut 1 kHz/48 dB auf 300 Hz → **−84 dB**;
+    andere Spuren unverändert (± 0,5 dB).
+  - Compressor 4:1 ab −30 dB: −17,3 → **−26,8 dB** (rechnerisch −26,8).
+  - Distortion: 3. Harmonische −15 dB (ohne Effekt −91 dB).
+  - Stereo Width 0 % im Master: links = rechts (−20,0/−20,0 dB).
+  - Reverb: Hallfahne nach dem Clipende −24 dB (ohne Hall Stille); Delay 500 ms: Echo exakt so laut
+    wie das Direktsignal bei 50 % Mix, danach Stille.
+  - Noise Reduction an verrauschter Sprache: Rauschen in den Pausen −38,8 → **−52,6 dB**, Silben
+    unverändert (−10,5 → −10,5 dB); Noise Gate: Rauschen **−40 dB**, Silben unverändert.
+  - De-Esser: Zischlaut −16,5 → **−30,2 dB**, Stimme unverändert (−14,0 → −14,0 dB); Master-Kette
+    bleibt unter −6 dBFS;
+    Reihenfolge Distortion→Gate vs. Gate→Distortion > 40 dB Unterschied; Latenzausgleich: Clipstart
+    trotz Noise Reduction + Limiter bei Frame 24001 (Soll 24000, erstes Sample des Sinus ist 0).
+- `…heavyEffectChainsRunInRealTime`: 4 Spuren × 9 Effekte (voller EQ, Gate, Noise Reduction,
+  Compressor, De-Esser, Distortion, Delay, Reverb, Stereo Width) + Master-Kette: **10 s Audio in
+  864 ms gerechnet (8,6 % eines Emulator-Kerns)**. Echtzeit-Wiedergabe damit, während 40-mal am EQ
+  gedreht wird: Uhr-Verhältnis 1,001, **0 Aussetzer**, Pegelreduktion aller Compressoren gemeldet.
+- `EffectsUiTest` (per Touch in der echten App): Audio → Effekte; Compressor hinzufügen (Editor
+  öffnet sich), Schwelle −30 dB und Make-up per Regler, als Preset „Mein Sprecher“ speichern
+  (Dialog), verstellen und Preset wieder laden; Reverb hinzufügen, nach oben schieben, ausschalten;
+  EQ öffnen, Band „Mitten 2“ auf +6 dB/2 kHz per Regler, Bandpunkt „Mitten 1“ im Diagramm nach oben
+  ziehen (→ +9,4 dB, Frequenz bleibt 400 Hz); Werkspreset „Telefon“; Master-Kette: Compressor an,
+  Limiter-Obergrenze −3 dB und Rückgängig; FX-Knopf im Mixer öffnet die Kette von A2; Wiedergabe
+  mit allen Effekten. Jede Bedienung wird am gespeicherten Projekt geprüft. Bildschirmfotos 23–25.
 
 - `AudioEngineDeviceTest` – mit vier Testtönen (300 Hz WAV 44,1 kHz mono, 700 Hz MP3, 1100 Hz AAC,
   1900 Hz WAV 48 kHz), jede Frequenz im Ausgangssignal einzeln gemessen (Goertzel):
@@ -342,7 +413,7 @@ UI (Compose) ──Aktion──▶ ViewModel ──ClipEdits/TimelineOps──�
   hinzufügen, Wiedergabe (Timecode läuft von 2 s bis zum Ende, 7 s) und Querformat. Dabei
   entstehen Bildschirmfotos.
 
-Stand Build 36 (Version 0.6.0): **23 von 23 Gerätetests bestanden** auf dem Emulator (Android 10, Pixel-6-Profil).
+Stand Build 38 (Version 0.7.0): **26 von 26 Gerätetests bestanden** auf dem Emulator (Android 10, Pixel-6-Profil).
 
 - `MediaEngineDeviceTest.probeReadsAllSupportedFormats`: Format, Typ, Dauer (±150 ms),
   Auflösung, Bildrate, Abtastrate, Kanäle und Codecs aller 7 Formate
@@ -395,7 +466,14 @@ Store-Veröffentlichung ist er durch einen geheimen Schlüssel zu ersetzen.
   (auf einem echten Gerät noch nicht gemessen). Kein Audiofokus während der Timeline-Wiedergabe.
 - Der Audio-Cache (192 KB je Sekunde Ton) wird noch nicht automatisch aufgeräumt. Neue Medien
   sind stumm, bis sie aufbereitet sind (meist unter einer Sekunde; der Status zeigt es an).
-- Panorama gibt es je Spur, nicht je Clip; EQ und Effekte fehlen noch.
+- Panorama und Effekte gibt es je Spur und im Master, nicht je Clip. Keine Effekt-Automation
+  (Keyframes für Effektparameter), kein Sidechain, kein Spektrum-Analyzer.
+- Effekte wurden mit Messsignalen und auf dem Emulator geprüft, noch nicht auf einem echten Gerät
+  angehört. Noise Reduction lernt den Rauschboden laufend (≈ 1 s); ein „Rauschprofil lernen“ per
+  Knopf gibt es noch nicht. Ein neu eingefügter Effekt mit großem Puffer (Delay) wird im Audio-Thread
+  angelegt – auf sehr langsamen Geräten kann das einmal kurz knacken.
+- Zwei Limiter: der Master-Limiter (Effektkette, −1 dBFS, einstellbar) und der Ausgangsschutz
+  (−0,3 dBFS, Schalter „L“ im Master-Kanalzug).
 - Hinzufügen aus dem Medienpool hängt hinten an V1 an (noch kein Drag & Drop an eine Position).
 - Ripple wirkt beim Löschen; Ripple-Trimmen, Rollen, Slip und Slide fehlen noch. Einfügen
   überschreibt nie, sondern weicht auf freie Spuren aus.
@@ -415,8 +493,9 @@ Store-Veröffentlichung ist er durch einen geheimen Schlüssel zu ersetzen.
    (echtes Bild, Überlagerung mit Deckkraft und Bild-in-Bild).
 2. **Erweiterter Schnitt:** Ripple-/Roll-Trim, Slip und Slide, Einfügen/Überschreiben-Modus,
    Drag & Drop aus dem Medienpool an eine Position, Marker, Spuren umbenennen und umsortieren.
-3. **Audio:** EQ und Kompressor je Spur, Audio-Export über denselben Mixer (`renderOffline`
-   existiert bereits), Cache-Verwaltung, Lautheitsmessung (LUFS), Aufnahme (Voiceover).
+3. **Audio:** Audio-Export über denselben Mixer samt Effekten (`renderOffline` existiert bereits),
+   Effekt-Automation, Spektrum-Analyzer im EQ, Sidechain/Ducking (Musik unter Sprache),
+   Rauschprofil lernen, Cache-Verwaltung, Lautheitsmessung (LUFS), Aufnahme (Voiceover).
 4. **Medienpool:** Ordner/Bins, Sortierung, Suche, Proxy-Erzeugung für 4K, URI-Berechtigungen
    beim Entfernen freigeben.
 5. **Export** mit Media3 Transformer und Foreground-Service.
@@ -426,15 +505,18 @@ Store-Veröffentlichung ist er durch einen geheimen Schlüssel zu ersetzen.
 ```
 .github/workflows/android.yml       CI: Tests, APKs, Screenshots, Emulator-Gerätetests, Release
 app/src/androidTest/                Gerätetests + Testmedien (MP4, MOV, WAV, MP3, AAC, JPG, PNG)
-core/model/                         Projekt, Timeline, TimelineOps, ClipEdits (Schnitt), AudioMix (Audio-Mathematik, AudioEdits), MediaAsset (+ Tests)
-core/data/                          ProjectRepository, FileProjectRepository (+ Tests)
+core/model/                         Projekt, Timeline, TimelineOps, ClipEdits (Schnitt), AudioMix (Audio-Mathematik, AudioEdits),
+                                    AudioEffects (Effekte, EQ, Presets, AudioEffectEdits), MediaAsset (+ Tests)
+core/data/                          ProjectRepository, FileProjectRepository, PresetRepository (+ Tests)
 core/designsystem/                  Theme, Komponenten, AsyncFileImage/ImageMemoryCache
-engine/api/                         Schnittstellen: MediaServices, AudioEngine, MediaProbe …; audio/: MixPlan, AudioMixer, StereoResampler (+ Tests)
+engine/api/                         Schnittstellen: MediaServices, AudioEngine, MediaProbe …; audio/: MixPlan, AudioMixer, StereoResampler;
+                                    audio/fx/: Filters (Biquad, EqDesign, FFT), Processors (10 Effekte, EffectChain) (+ Tests)
 engine/android/                     AndroidMediaProbe, AndroidThumbnailProvider, AndroidWaveformProvider, Media3PreviewPlayer,
                                     MixerAudioEngine, AudioConformer, TimelinePlaybackEngine, PreviewEditorEngine
 feature/media/                      MediaPoolScreen, MediaPlayerScreen (+ ViewModels)
 feature/editor/                     EditorScreen, TimelinePane (Lineal, Spurköpfe, Spurfläche, Gesten, Trim-Griffe),
-                                    FocusTrackPane (Einzelspur-Ansicht), TimelineEditBar, timeline/TimelineState
+                                    FocusTrackPane (Einzelspur-Ansicht), AudioPanel (Clip/Mixer), EffectsUi (Kette, EQ-Editor,
+                                    Effekt-Editor, Presets), TimelineEditBar, timeline/TimelineState
 feature/projects/ … feature/settings/ Übrige Bildschirme
 tools/screenshots/                  Paparazzi-Screenshot-Tests
 keystore/preview.jks                Öffentlicher Vorschau-Signaturschlüssel
