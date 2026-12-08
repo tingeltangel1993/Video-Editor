@@ -198,12 +198,13 @@ class AudioUiTest {
             val start = x(0.0) + 2
             compose.onNodeWithTag("timeline_ruler").performTouchInput { click(Offset(start, height / 2f)) }
             compose.onNodeWithContentDescription("Wiedergabe").performClick()
+            // Während der Wiedergabe zeichnen die Pegel 30-mal pro Sekunde neu – das Foto daher ohne
+            // Warten auf Ruhe; erst danach (nach Ende der Wiedergabe) den Status lesen.
             Thread.sleep(1_500)
-            val status = compose.text("audio_status")
-            Log.i("DeviceTest", "Audio-Status während der Wiedergabe: $status")
-            assertTrue("Status zeigt Abtastrate und Latenz ($status)", status.contains("48 kHz") && status.contains("Latenz"))
             TestMedia.screenshot("22_audio_mixer_wiedergabe")
-            compose.onNodeWithContentDescription("Pause").performClick()
+            val status = compose.text("audio_status")
+            Log.i("DeviceTest", "Audio-Status: $status")
+            assertTrue("Status zeigt Abtastrate und Latenz ($status)", status.contains("48 kHz") && status.contains("Latenz"))
             val final = stored()
             Log.i("DeviceTest", "Audio-UI: Musik ${final.findClip("musik")}, A1 ${final.track("A1")!!.volume}, A2 pan ${final.track("A2")!!.pan}, Master ${final.master}")
         }

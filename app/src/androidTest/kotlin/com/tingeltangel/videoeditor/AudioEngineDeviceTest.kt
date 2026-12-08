@@ -103,7 +103,7 @@ class AudioEngineDeviceTest {
     }
 
     @Test
-    fun conformsAllFormatsToMixRate() = runBlocking {
+    fun conformsAllFormatsToMixRate(): Unit = runBlocking {
         val conformer = AudioConformer.shared(context)
         val files = listOf("mix_300.wav", "mix_700.mp3", "mix_1100.aac", "mix_1900.wav", "clip.mp4", "voice.aac", "song.mp3", "tone.wav")
         for (file in files) {
@@ -118,7 +118,7 @@ class AudioEngineDeviceTest {
     }
 
     @Test
-    fun offlineMixContainsEveryTrackAndRespectsEverySetting() = runBlocking {
+    fun offlineMixContainsEveryTrackAndRespectsEverySetting(): Unit = runBlocking {
         onMain { engine ->
             val mixer = engine.mixer
             assertEquals(4, mixer.awaitPrepared(project()))
@@ -200,7 +200,7 @@ class AudioEngineDeviceTest {
     }
 
     @Test
-    fun realtimePlaybackOfFourTracksIsSynchronousAndLive() = runBlocking {
+    fun realtimePlaybackOfFourTracksIsSynchronousAndLive(): Unit = runBlocking {
         onMain { engine ->
             val mixer = engine.mixer
             var p = project()

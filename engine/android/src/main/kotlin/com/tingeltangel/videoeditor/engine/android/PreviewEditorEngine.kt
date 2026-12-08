@@ -1,6 +1,7 @@
 package com.tingeltangel.videoeditor.engine.android
 
 import android.content.Context
+import android.media.AudioManager
 import com.tingeltangel.videoeditor.core.model.Project
 import com.tingeltangel.videoeditor.engine.api.AudioEngine
 import com.tingeltangel.videoeditor.engine.api.AudioMeter
@@ -23,7 +24,7 @@ import kotlinx.coroutines.flow.asStateFlow
  * Muss auf dem Main-Thread erzeugt werden.
  */
 class PreviewEditorEngine(context: Context) : EditorEngine {
-    val mixer = MixerAudioEngine(AudioConformer.shared(context))
+    val mixer = MixerAudioEngine(AudioConformer.shared(context), framesPerBurst(context))
 
     override val capabilities = EngineCapabilities(
         name = "Preview-Engine 0.4",
@@ -63,4 +64,10 @@ class UnavailableExportEngine : ExportEngine {
         request: ExportRequest,
         onProgress: (Float) -> Unit,
     ): ExportResult = ExportResult.NotAvailable
+}
+
+/** Natürliche Blockgröße der Audioausgabe des Geräts (für niedrige Latenz). */
+private fun framesPerBurst(context: Context): Int {
+    val manager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    return manager?.getProperty(AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER)?.toIntOrNull()?.takeIf { it > 0 } ?: 192
 }

@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
@@ -342,7 +343,7 @@ private fun MixerStrips(project: Project, actions: EditorActions, modifier: Modi
     }
 }
 
-private val StripWidth = 78.dp
+private val StripWidth = 70.dp
 private val FaderHeight = 104.dp
 
 @Composable
@@ -375,15 +376,14 @@ private fun ChannelStrip(track: Track, project: Project, actions: EditorActions)
             )
         }
         Text(formatDb(volumeDb, short = true), style = MonoSmall, color = VeColors.TextPrimary, modifier = Modifier.testTag("mixer_db_${track.id}"))
-        Slider(
-            value = track.pan,
-            onValueChange = { actions.onSetTrackPan(track.id, it) },
-            valueRange = -1f..1f,
-            colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = VeColors.SurfaceHigh, inactiveTrackColor = VeColors.Outline),
+        PanControl(
+            pan = track.pan,
+            description = "Mixer ${track.name} Panorama",
+            onChange = { actions.onSetTrackPan(track.id, it) },
             modifier = Modifier
-                .height(26.dp)
-                .semantics { contentDescription = "Mixer ${track.name} Panorama" }
-                .pointerInput(track.id) { detectTapGestures(onDoubleTap = { actions.onSetTrackPan(track.id, 0f) }) },
+                .fillMaxWidth()
+                .height(22.dp)
+                .padding(top = 4.dp),
         )
         Text(formatPan(track.pan), style = MonoSmall, color = VeColors.TextSecondary, modifier = Modifier.testTag("mixer_pan_${track.id}"))
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 3.dp)) {
@@ -399,7 +399,7 @@ private fun MasterStrip(project: Project, actions: EditorActions) {
     val meters by LocalAudioFeeds.current.meters.collectAsState()
     Column(
         Modifier
-            .width(StripWidth + 10.dp)
+            .width(StripWidth + 8.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(VeColors.SurfaceHigh)
             .border(1.dp, VeColors.Accent.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
@@ -462,6 +462,47 @@ private fun StripToggle(label: String, description: String, active: Boolean, act
         contentAlignment = Alignment.Center,
     ) {
         Text(label, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = if (active) Color.Black else VeColors.TextSecondary)
+    }
+}
+
+/**
+ * Kompakter Panoramaregler: waagrechte Leiste mit Mittelmarke, Ziehen verschiebt, Doppeltippen
+ * zentriert. Bedienungshilfen und Tests setzen den Wert direkt (−1 … +1).
+ */
+@Composable
+private fun PanControl(pan: Float, description: String, onChange: (Float) -> Unit, modifier: Modifier) {
+    val currentPan by rememberUpdatedState(pan)
+    val currentOnChange by rememberUpdatedState(onChange)
+    Canvas(
+        modifier
+            .semantics {
+                contentDescription = description
+                stateDescription = formatPan(pan)
+                progressBarRangeInfo = ProgressBarRangeInfo(pan, -1f..1f)
+                setProgress { target ->
+                    currentOnChange(target.coerceIn(-1f, 1f))
+                    true
+                }
+            }
+            .pointerInput(Unit) { detectTapGestures(onDoubleTap = { currentOnChange(0f) }) }
+            .pointerInput(Unit) {
+                var value = 0f
+                detectHorizontalDragGestures(onDragStart = { value = currentPan }) { change, amount ->
+                    change.consume()
+                    value = (value + amount / (size.width / 2f)).coerceIn(-1f, 1f)
+                    // in der Mitte leicht einrasten
+                    currentOnChange(if (abs(value) < 0.04f) 0f else value)
+                }
+            },
+    ) {
+        val h = 6.dp.toPx()
+        val y = (size.height - h) / 2
+        val cx = size.width / 2
+        drawRoundRect(Color.Black.copy(alpha = 0.55f), Offset(0f, y), Size(size.width, h), CornerRadius(h / 2))
+        val x = cx + pan * (size.width / 2 - 3.dp.toPx())
+        drawRect(VeColors.TrackAudioLabel.copy(alpha = 0.8f), Offset(minOf(cx, x), y), Size(abs(x - cx), h))
+        drawLine(Color.White.copy(alpha = 0.5f), Offset(cx, y - 2.dp.toPx()), Offset(cx, y + h + 2.dp.toPx()), 1f)
+        drawRoundRect(Color.White, Offset(x - 2.dp.toPx(), y - 3.dp.toPx()), Size(4.dp.toPx(), h + 6.dp.toPx()), CornerRadius(2.dp.toPx()))
     }
 }
 

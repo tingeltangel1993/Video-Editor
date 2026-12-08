@@ -58,6 +58,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -202,6 +203,23 @@ fun TimelinePane(
 
     // Playhead sichtbar halten (Wiedergabe und Sprünge), außer der Nutzer bewegt gerade die Timeline.
     val currentPosition by rememberUpdatedState(playback.positionUs)
+    // Audio-Bereich geöffnet: die Spur des ausgewählten Audioclips (sonst A1) in den sichtbaren Bereich holen,
+    // damit Fades, Lautstärkelinie und Keyframes beim Einstellen zu sehen sind.
+    val audioLane = if (state.activeCategory == ToolCategory.AUDIO) {
+        val selectedAudio = state.selectedClipIds.mapNotNull { timeline.trackOf(it) }.firstOrNull { it.type == TrackType.AUDIO }
+        layout.tracks.indexOfFirst { it.id == (selectedAudio ?: layout.tracks.firstOrNull { t -> t.type == TrackType.AUDIO })?.id }
+    } else {
+        -1
+    }
+    LaunchedEffect(audioLane, layout) {
+        if (audioLane < 0) return@LaunchedEffect
+        while (viewport.viewportHeight <= 0f) withFrameNanos { }
+        val top = layout.tops[audioLane]
+        val bottom = top + layout.heights[audioLane]
+        if (top < viewport.scrollY || bottom > viewport.scrollY + viewport.viewportHeight) {
+            viewport.scrollBy(0f, top - viewport.scrollY)
+        }
+    }
     LaunchedEffect(viewport) {
         snapshotFlow { currentPosition }.collect { if (!viewport.isInteracting) viewport.follow(it) }
     }

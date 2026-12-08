@@ -50,7 +50,8 @@ interface AudioTransport {
  * - **Aufbereitung**: [AudioConformer] wandelt jede Quelle einmal in 48-kHz-Stereo-PCM um.
  * - **Mischung**: ein eigener Audio-Thread (höchste Audio-Priorität) rechnet mit [AudioMixer]
  *   Blöcke von 5 ms aus allen Spuren und schreibt sie in einen einzigen [AudioTrack] im
- *   Low-Latency-Modus (Float-PCM). Keine Sperren und keine Speicheranforderungen im Echtzeitpfad;
+ *   Low-Latency-Modus (Float-PCM). Der Puffer startet klein (2 Bursts des Geräts, mind. 20 ms) und
+ *   wächst nur, wenn das Gerät Aussetzer meldet – so niedrig wie möglich, so groß wie nötig. Keine Sperren und keine Speicheranforderungen im Echtzeitpfad;
  *   Projektänderungen kommen als neuer [MixPlan] (eine volatile Referenz) und wirken ab dem nächsten
  *   Block – geglättet, ohne Knacken.
  * - **Synchronisation**: Die Engine ist die Master-Uhr. [clockUs] liefert die tatsächlich hörbare
@@ -59,7 +60,11 @@ interface AudioTransport {
  *
  * Steuerung ([start], [stop], [seek], [load]) vom Main-Thread.
  */
-class MixerAudioEngine(private val conformer: AudioConformer) : AudioEngine, AudioTransport {
+class MixerAudioEngine(
+    private val conformer: AudioConformer,
+    /** Natürliche Blockgröße des Ausgabegeräts („Burst“), Basis der Puffer-Abstimmung. */
+    private val framesPerBurst: Int = 192,
+) : AudioEngine, AudioTransport {
 
     val sampleRate = conformer.sampleRate
     private val blockFrames = BLOCK_FRAMES
@@ -231,8 +236,16 @@ class MixerAudioEngine(private val conformer: AudioConformer) : AudioEngine, Aud
         val buffer = FloatArray(blockFrames * 2)
         var timelineFrame = startFrame
         var written = 0L
+        var underruns = output.underrunCount
         try {
             while (true) {
+                // Puffer-Abstimmung: bei jedem Aussetzer um einen Burst vergrößern
+                val now = output.underrunCount
+                if (now > underruns) {
+                    underruns = now
+                    val grown = minOf(output.bufferCapacityInFrames, output.bufferSizeInFrames + maxOf(framesPerBurst, blockFrames))
+                    if (grown > output.bufferSizeInFrames) output.bufferSizeInFrames = grown
+                }
                 val seek = pendingSeek.get()
                 if (seek >= 0) {
                     timelineFrame = seek
@@ -267,6 +280,7 @@ class MixerAudioEngine(private val conformer: AudioConformer) : AudioEngine, Aud
         track?.let { return it }
         return try {
             val minBytes = AudioTrack.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_FLOAT)
+            // Kapazität großzügig (Reserve für die Abstimmung), genutzt wird nur bufferSizeInFrames
             val bytes = maxOf(minBytes, blockFrames * 2 * 4 * BUFFER_BLOCKS)
             AudioTrack.Builder()
                 .setAudioAttributes(
@@ -288,7 +302,10 @@ class MixerAudioEngine(private val conformer: AudioConformer) : AudioEngine, Aud
                 .build()
                 .also {
                     track = it
-                    Log.i(TAG, "Ausgabe: $sampleRate Hz Float-Stereo, Puffer ${it.bufferSizeInFrames} Frames, Low-Latency=${it.performanceMode == AudioTrack.PERFORMANCE_MODE_LOW_LATENCY}")
+                    // Klein anfangen: 2 Bursts, mindestens 20 ms
+                    val target = maxOf(framesPerBurst * 2, blockFrames * 4).coerceAtMost(it.bufferCapacityInFrames)
+                    it.bufferSizeInFrames = target
+                    Log.i(TAG, "Ausgabe: $sampleRate Hz Float-Stereo, Puffer ${it.bufferSizeInFrames}/${it.bufferCapacityInFrames} Frames (Burst $framesPerBurst), Low-Latency=${it.performanceMode == AudioTrack.PERFORMANCE_MODE_LOW_LATENCY}")
                 }
         } catch (e: Exception) {
             Log.e(TAG, "AudioTrack nicht verfügbar", e)
@@ -383,7 +400,7 @@ class MixerAudioEngine(private val conformer: AudioConformer) : AudioEngine, Aud
 
         /** 5 ms bei 48 kHz */
         const val BLOCK_FRAMES = 240
-        private const val BUFFER_BLOCKS = 4
+        private const val BUFFER_BLOCKS = 16
         private const val STOP_TIMEOUT_MS = 300L
         private const val METER_INTERVAL_MS = 33L
     }
