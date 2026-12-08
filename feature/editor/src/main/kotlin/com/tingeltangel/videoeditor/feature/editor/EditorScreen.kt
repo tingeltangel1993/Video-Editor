@@ -1,5 +1,17 @@
 package com.tingeltangel.videoeditor.feature.editor
 
+import android.app.Activity
+import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.movableContentOf
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import android.content.Intent
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -121,6 +133,10 @@ class EditorActions(
     val onStepFrame: (Int) -> Unit = {},
     val onJumpToStart: () -> Unit = {},
     val onJumpToEnd: () -> Unit = {},
+    /** Vollbild-Schnittmodus (true = aus dem Hochformat, Querformat erzwingen). */
+    val onEnterFullscreen: (Boolean) -> Unit = {},
+    val onExitFullscreen: () -> Unit = {},
+    val onPortraitShown: () -> Unit = {},
     /** Tippen auf einen Clip bzw. ins Leere (null). */
     val onTapClip: (String?) -> Unit = {},
     /** Langes Drücken auf einen Clip: wählt ihn aus und liefert die zu bewegenden Clips. */
@@ -268,6 +284,9 @@ fun EditorScreen(
             onStepFrame = viewModel::stepFrame,
             onJumpToStart = viewModel::jumpToStart,
             onJumpToEnd = viewModel::jumpToEnd,
+            onEnterFullscreen = viewModel::enterFullscreen,
+            onExitFullscreen = viewModel::exitFullscreen,
+            onPortraitShown = viewModel::onPortraitShown,
             onTapClip = viewModel::tapClip,
             onBeginDrag = viewModel::beginDrag,
             onTrimGroup = viewModel::trimGroup,
@@ -410,6 +429,11 @@ fun EditorScreen(
         )
     }
 
+    EditorSystemUi(
+        immersive = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE && state.landscapeFullscreen && state.project != null,
+        forceLandscape = state.forceLandscape,
+    )
+
     Box(Modifier.fillMaxSize()) {
         EditorContent(
             state = state,
@@ -438,6 +462,36 @@ fun EditorScreen(
             )
         }
     }
+}
+
+/**
+ * Vollbild-Schnittmodus: System-Leisten ausblenden (Wischen vom Rand zeigt sie kurz) und – wenn von Hand
+ * aus dem Hochformat gestartet – das Querformat erzwingen. Beim Verlassen wird beides zurückgesetzt.
+ */
+@Composable
+private fun EditorSystemUi(immersive: Boolean, forceLandscape: Boolean) {
+    val view = LocalView.current
+    val activity = LocalContext.current.findActivity() ?: return
+    DisposableEffect(activity, view, immersive) {
+        val controller = WindowCompat.getInsetsController(activity.window, view)
+        if (immersive) {
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose { if (immersive) controller.show(WindowInsetsCompat.Type.systemBars()) }
+    }
+    DisposableEffect(activity, forceLandscape) {
+        if (!forceLandscape) return@DisposableEffect onDispose { }
+        val previous = activity.requestedOrientation
+        activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        onDispose { activity.requestedOrientation = previous }
+    }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
 
 /** Name und Inhalt einer Textdatei (höchstens 32 MB). */
@@ -512,7 +566,12 @@ fun EditorContent(
     videoStats: StateFlow<VideoPreviewStats> = MutableStateFlow(VideoPreviewStats()),
     videoSurface: (@Composable (Modifier) -> Unit)? = null,
 ) {
-    CompositionLocalProvider(LocalAudioFeeds provides audio, LocalVideoStats provides videoStats, LocalVideoSurface provides videoSurface) {
+    // Die GPU-Bildfläche wird bei Hoch ↔ Quer nicht neu angelegt, sondern an die neue Stelle verschoben
+    // (kein schwarzes Bild, kein erneutes Anbinden der Engine).
+    val movableSurface = remember(videoSurface) {
+        videoSurface?.let { surface -> movableContentOf<Modifier> { modifier -> surface(modifier) } }
+    }
+    CompositionLocalProvider(LocalAudioFeeds provides audio, LocalVideoStats provides videoStats, LocalVideoSurface provides movableSurface) {
         EditorScaffold(state, playback, actions, snackbarHostState, media)
     }
 }
@@ -550,10 +609,14 @@ private fun EditorScaffold(
                 )
 
                 else -> BoxWithConstraints(Modifier.fillMaxSize()) {
-                    if (maxWidth > maxHeight) {
-                        LandscapeEditor(project, state, playback, actions, media, viewports)
-                    } else {
-                        PortraitEditor(project, state, playback, actions, media, viewports)
+                    val landscape = maxWidth > maxHeight
+                    // Im Hochformat wird der Querformat-Schnittmodus für die nächste Drehung wieder scharf geschaltet.
+                    LaunchedEffect(landscape) { if (!landscape) actions.onPortraitShown() }
+                    when {
+                        landscape && state.landscapeFullscreen ->
+                            LandscapeFullscreenEditor(project, state, playback, actions, media, viewports, maxWidth, maxHeight)
+                        landscape -> LandscapeEditor(project, state, playback, actions, media, viewports)
+                        else -> PortraitEditor(project, state, playback, actions, media, viewports)
                     }
                 }
             }
@@ -583,7 +646,7 @@ private fun PortraitEditor(
     val focused = state.focusedTrackId?.let { project.timeline.track(it) }
     val effect = state.openEffect
     Column(Modifier.fillMaxSize()) {
-        EditorTopBar(project, state, actions, compact = false)
+        EditorTopBar(project, state, actions, compact = false, onFullscreen = { actions.onEnterFullscreen(true) })
         PreviewPane(
             project = project,
             playback = playback,
@@ -591,7 +654,8 @@ private fun PortraitEditor(
             media = media,
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(if (focused != null || effect != null) 0.5f else 0.75f),
+                // Einzelspur: Spur möglichst groß, die Vorschau darüber bleibt erkennbar
+                .weight(if (focused != null) 0.4f else if (effect != null) 0.5f else 0.75f),
         )
         TransportBar(playback, project.settings.frameRate, state.showSafeAreas, actions, compact = false)
         HorizontalDivider(color = VeColors.Outline)
@@ -656,7 +720,7 @@ private fun LandscapeEditor(
     val focused = state.focusedTrackId?.let { project.timeline.track(it) }
     val effect = state.openEffect
     Column(Modifier.fillMaxSize()) {
-        EditorTopBar(project, state, actions, compact = true)
+        EditorTopBar(project, state, actions, compact = true, onFullscreen = { actions.onEnterFullscreen(false) })
         Row(
             Modifier
                 .fillMaxWidth()
@@ -735,7 +799,7 @@ private fun LandscapeEditor(
 }
 
 @Composable
-private fun EditorTopBar(project: Project, state: EditorUiState, actions: EditorActions, compact: Boolean) {
+private fun EditorTopBar(project: Project, state: EditorUiState, actions: EditorActions, compact: Boolean, onFullscreen: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -744,7 +808,7 @@ private fun EditorTopBar(project: Project, state: EditorUiState, actions: Editor
             .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = actions.onBack) {
+        IconButton(onClick = actions.onBack, modifier = Modifier.size(40.dp)) {
             Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Zurück")
         }
         Column(Modifier.weight(1f)) {
@@ -763,13 +827,16 @@ private fun EditorTopBar(project: Project, state: EditorUiState, actions: Editor
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        IconButton(onClick = actions.onUndo, enabled = state.canUndo) {
+        IconButton(onClick = actions.onUndo, enabled = state.canUndo, modifier = Modifier.size(40.dp)) {
             Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = "Rückgängig")
         }
-        IconButton(onClick = actions.onRedo, enabled = state.canRedo) {
+        IconButton(onClick = actions.onRedo, enabled = state.canRedo, modifier = Modifier.size(40.dp)) {
             Icon(Icons.AutoMirrored.Rounded.Redo, contentDescription = "Wiederholen")
         }
-        IconButton(onClick = actions.onOpenSettings) {
+        IconButton(onClick = onFullscreen, modifier = Modifier.size(40.dp)) {
+            Icon(Icons.Rounded.Fullscreen, contentDescription = "Vollbild-Schnittmodus")
+        }
+        IconButton(onClick = actions.onOpenSettings, modifier = Modifier.size(40.dp)) {
             Icon(Icons.Rounded.Settings, contentDescription = "Projekteinstellungen")
         }
         Button(

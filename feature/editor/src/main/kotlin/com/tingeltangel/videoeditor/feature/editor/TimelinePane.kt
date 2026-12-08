@@ -907,6 +907,8 @@ internal fun TrackArea(
                 viewport.viewportWidth = it.width.toFloat()
                 viewport.viewportHeight = it.height.toFloat()
                 viewport.clamp()
+                // Neue Breite (z. B. nach dem Drehen): Zoom und Bildlauf bleiben, der Abspielkopf bleibt sichtbar
+                viewport.follow(currentPlayhead)
             }
             .testTag(areaTag)
             .semantics { this[TimelineMappingKey] = viewport.scrollX to viewport.pxPerSecond }

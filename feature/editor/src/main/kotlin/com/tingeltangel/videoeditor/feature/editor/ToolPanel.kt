@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -68,21 +69,7 @@ fun ToolPanelHorizontal(project: Project, state: EditorUiState, playback: Playba
             VideoFxPanel(project, state, actions, Modifier.fillMaxWidth().height(258.dp), playback.positionUs)
         } else if (state.activeCategory == ToolCategory.KEYFRAMES) {
             KeyframePanel(project, state, playback, actions, Modifier.fillMaxWidth().height(258.dp))
-        } else LazyRow(
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            items(EditorTool.forCategory(state.activeCategory), key = { it.name }) { tool ->
-                ToolButton(
-                    icon = toolIcon(tool, state),
-                    label = toolLabel(tool, state),
-                    onClick = { actions.onToolClick(tool) },
-                    enabled = isToolEnabled(tool, project, state),
-                    comingSoon = !tool.available,
-                )
-            }
-        }
+        } else ToolRow(project, state, actions, Modifier.fillMaxWidth())
         HorizontalDivider(color = VeColors.Outline)
         Row(
             Modifier
@@ -132,6 +119,38 @@ fun ToolPanelVertical(project: Project, state: EditorUiState, playback: Playback
             color = VeColors.TextTertiary,
             modifier = Modifier.padding(start = 12.dp, top = 10.dp, bottom = 2.dp),
         )
+        CategoryContent(project, state, playback, actions)
+    }
+}
+
+/** Kategorien mit eigenem Bedienfeld (statt einer Werkzeugleiste). */
+internal val ToolCategory.hasPanel: Boolean
+    get() = this == ToolCategory.AUDIO || this == ToolCategory.COLOR || this == ToolCategory.EFFECTS || this == ToolCategory.KEYFRAMES
+
+/** Werkzeuge der aktiven Kategorie als waagrechte, scrollbare Leiste. */
+@Composable
+internal fun ToolRow(project: Project, state: EditorUiState, actions: EditorActions, modifier: Modifier = Modifier) {
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        modifier = modifier,
+    ) {
+        items(EditorTool.forCategory(state.activeCategory), key = { it.name }) { tool ->
+            ToolButton(
+                icon = toolIcon(tool, state),
+                label = toolLabel(tool, state),
+                onClick = { actions.onToolClick(tool) },
+                enabled = isToolEnabled(tool, project, state),
+                comingSoon = !tool.available,
+            )
+        }
+    }
+}
+
+/** Inhalt der aktiven Kategorie: Bedienfeld (Audio, Farbe, Effekte, Keyframes) oder Werkzeugraster. */
+@Composable
+internal fun ColumnScope.CategoryContent(project: Project, state: EditorUiState, playback: PlaybackState, actions: EditorActions) {
+    run {
         if (state.activeCategory == ToolCategory.AUDIO) {
             AudioPanel(project, state, playback, actions, Modifier.fillMaxWidth().weight(1f), scrollable = true)
         } else if (state.activeCategory == ToolCategory.COLOR) {

@@ -86,6 +86,13 @@ data class EditorUiState(
     val canRedo: Boolean = false,
     val activeCategory: ToolCategory = ToolCategory.EDIT,
     val showSafeAreas: Boolean = false,
+    /**
+     * Querformat-Schnittmodus: Im Querformat Vollbild (System-Leisten aus, Schnittfläche links,
+     * Vorschau rechts). Abschaltbar; beim nächsten Wechsel ins Hochformat wieder eingeschaltet.
+     */
+    val landscapeFullscreen: Boolean = true,
+    /** Vollbild-Schnittmodus von Hand aus dem Hochformat gestartet: Querformat wird erzwungen. */
+    val forceLandscape: Boolean = false,
     val engineName: String = "",
     /** Tippen fügt Clips zur Auswahl hinzu bzw. entfernt sie, statt die Auswahl zu ersetzen. */
     val multiSelect: Boolean = false,
@@ -683,6 +690,16 @@ class EditorViewModel(
     fun selectCategory(category: ToolCategory) = _uiState.update { it.copy(activeCategory = category) }
 
     fun toggleSafeAreas() = _uiState.update { it.copy(showSafeAreas = !it.showSafeAreas) }
+
+    /** Vollbild-Schnittmodus einschalten; aus dem Hochformat heraus wird ins Querformat gedreht. */
+    fun enterFullscreen(forceLandscape: Boolean) =
+        _uiState.update { it.copy(landscapeFullscreen = true, forceLandscape = it.forceLandscape || forceLandscape) }
+
+    /** Vollbild verlassen: normale Ansicht, erzwungenes Querformat wird aufgehoben. */
+    fun exitFullscreen() = _uiState.update { it.copy(landscapeFullscreen = false, forceLandscape = false) }
+
+    /** Gerät im Hochformat: beim nächsten Drehen wieder automatisch im Vollbild-Schnittmodus. */
+    fun onPortraitShown() = _uiState.update { if (it.landscapeFullscreen) it else it.copy(landscapeFullscreen = true) }
 
     // endregion
 

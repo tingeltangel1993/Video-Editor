@@ -75,6 +75,7 @@ fun PreviewPane(
     showSafeAreas: Boolean,
     media: TimelineMedia,
     modifier: Modifier = Modifier,
+    padding: androidx.compose.ui.unit.Dp = 10.dp,
 ) {
     val ratio = project.settings.resolution.aspectRatio
     val layers = project.timeline.videoLayersAt(playback.positionUs)
@@ -83,7 +84,7 @@ fun PreviewPane(
     BoxWithConstraints(
         modifier = modifier
             .background(VeColors.ViewerBackground)
-            .padding(10.dp),
+            .padding(padding),
         contentAlignment = Alignment.Center,
     ) {
         if (maxWidth.value <= 0f || maxHeight.value <= 0f) return@BoxWithConstraints
@@ -98,7 +99,8 @@ fun PreviewPane(
             modifier = Modifier
                 .size(frameWidth, frameHeight)
                 .background(Color.Black)
-                .border(1.dp, VeColors.Outline),
+                .border(1.dp, VeColors.Outline)
+                .testTag("viewer_frame"),
         ) {
             val videoStats by LocalVideoStats.current.collectAsState()
             // Ohne GPU (Fehler beim Start) bleibt es bei Filmstreifen-Einzelbildern

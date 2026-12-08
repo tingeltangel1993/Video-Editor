@@ -172,6 +172,50 @@ class ScreenshotTest {
         EditorContent(SampleData.editorState(), SampleData.playback, noopActions, SnackbarHostState(), MediaSamples.timelineMedia(SampleData.multitrack))
     }
 
+    // region Querformat-Schnittmodus: Hoch- und Querformatprojekte auf verschiedenen Bildschirmgrößen
+
+    private fun vertical(state: EditorUiState): EditorUiState =
+        state.copy(project = state.project!!.copy(settings = state.project!!.settings.copy(resolution = Resolution(1080, 1920))))
+
+    private fun editorSnap(device: DeviceConfig, name: String, state: EditorUiState) = snap(device, name) {
+        EditorContent(state, SampleData.playback, noopActions, SnackbarHostState(), MediaSamples.timelineMedia(SampleData.multitrack))
+    }
+
+    @Test
+    fun editor_landscape_9x16() = editorSnap(LANDSCAPE, "editor_landscape_9x16", vertical(SampleData.editorState()))
+
+    @Test
+    fun editor_landscape_9x16_audio() = editorSnap(LANDSCAPE, "editor_landscape_9x16_audio", vertical(SampleData.editorState(category = ToolCategory.AUDIO)))
+
+    @Test
+    fun editor_landscape_small_16x9() = editorSnap(SMALL_LANDSCAPE, "editor_landscape_small_16x9", SampleData.editorState())
+
+    @Test
+    fun editor_landscape_small_9x16() = editorSnap(SMALL_LANDSCAPE, "editor_landscape_small_9x16", vertical(SampleData.editorState()))
+
+    @Test
+    fun editor_landscape_tablet_16x9() = editorSnap(TABLET_LANDSCAPE, "editor_landscape_tablet_16x9", SampleData.editorState())
+
+    @Test
+    fun editor_landscape_tablet_9x16() = editorSnap(TABLET_LANDSCAPE, "editor_landscape_tablet_9x16", vertical(SampleData.editorState()))
+
+    @Test
+    fun editor_landscape_classic() = editorSnap(LANDSCAPE, "editor_landscape_classic", SampleData.editorState().copy(landscapeFullscreen = false))
+
+    @Test
+    fun editor_focus_landscape_9x16() = editorSnap(LANDSCAPE, "editor_focus_landscape_9x16", vertical(SampleData.editorState()).copy(focusedTrackId = "V1"))
+
+    @Test
+    fun editor_focus_landscape_16x9() = editorSnap(LANDSCAPE, "editor_focus_landscape_16x9", SampleData.editorState().copy(focusedTrackId = "V1"))
+
+    @Test
+    fun editor_focus_portrait_small() = editorSnap(SMALL_PORTRAIT, "editor_focus_portrait_small", vertical(SampleData.editorState()).copy(focusedTrackId = "V1"))
+
+    @Test
+    fun editor_portrait_tablet() = editorSnap(TABLET_PORTRAIT, "editor_portrait_tablet", SampleData.editorState())
+
+    // endregion
+
     @Test
     fun editor_multitrack_no_media_loaded() = snap(PORTRAIT, "editor_multitrack_placeholders") {
         EditorContent(SampleData.editorState(), SampleData.playback, noopActions, SnackbarHostState(), TimelineMedia())
@@ -457,6 +501,24 @@ class ScreenshotTest {
             screenWidth = DeviceConfig.PIXEL_6.screenHeight,
             screenHeight = DeviceConfig.PIXEL_6.screenWidth,
             orientation = ScreenOrientation.LANDSCAPE,
+        )
+
+        /** Kleines Handy (360 × 640 dp) und Tablet (1280 × 900 dp), jeweils hoch und quer. */
+        val SMALL_PORTRAIT = DeviceConfig.NEXUS_5
+        val SMALL_LANDSCAPE = DeviceConfig.NEXUS_5.copy(
+            screenWidth = DeviceConfig.NEXUS_5.screenHeight,
+            screenHeight = DeviceConfig.NEXUS_5.screenWidth,
+            orientation = ScreenOrientation.LANDSCAPE,
+        )
+        val TABLET_LANDSCAPE = DeviceConfig.PIXEL_C.copy(
+            screenWidth = maxOf(DeviceConfig.PIXEL_C.screenWidth, DeviceConfig.PIXEL_C.screenHeight),
+            screenHeight = minOf(DeviceConfig.PIXEL_C.screenWidth, DeviceConfig.PIXEL_C.screenHeight),
+            orientation = ScreenOrientation.LANDSCAPE,
+        )
+        val TABLET_PORTRAIT = TABLET_LANDSCAPE.copy(
+            screenWidth = TABLET_LANDSCAPE.screenHeight,
+            screenHeight = TABLET_LANDSCAPE.screenWidth,
+            orientation = ScreenOrientation.PORTRAIT,
         )
 
         val newProjectCallbacks = NewProjectCallbacks({}, {}, {}, {})

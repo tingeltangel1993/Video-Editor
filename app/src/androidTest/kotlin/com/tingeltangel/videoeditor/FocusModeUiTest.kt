@@ -239,12 +239,15 @@ class FocusModeUiTest {
             scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
             Thread.sleep(2_000)
             compose.waitFor(hasTestTag("focus_pane"))
-            // Volle nutzbare Breite (im Querformat liegt die Navigationsleiste seitlich)
+            // Querformat-Schnittmodus: bearbeitete Spur links über die volle Breite der Schnittfläche, Vorschau ganz rechts
             val usable = compose.bounds("focus_pane").width
-            val lane = compose.bounds("focus_track_area").width
+            val lane = compose.bounds("focus_track_area")
+            val preview = compose.bounds("landscape_preview_column")
             val landscapeWidth = compose.onRoot().fetchSemanticsNode().size.width
-            Log.i("DeviceTest", "Querformat: Spur $lane px, nutzbar $usable px, Bildschirm $landscapeWidth px")
-            assertTrue("volle nutzbare Breite im Querformat ($lane von $usable)", lane >= usable - 2f && lane >= landscapeWidth * 0.9f)
+            Log.i("DeviceTest", "Querformat: Spur ${lane.width} px, Schnittfläche $usable px, Vorschau ${preview.width} px, Bildschirm $landscapeWidth px")
+            assertTrue("Spur füllt die Schnittfläche (${lane.width} von $usable)", lane.width >= usable - 2f)
+            assertTrue("Spur ≥ 55 % der Breite (${lane.width} von $landscapeWidth)", lane.width >= landscapeWidth * 0.55f)
+            assertTrue("Vorschau rechts neben der Spur", preview.left >= lane.right - 2f && preview.right >= landscapeWidth - 2f)
             shot("20_einzelspur_querformat")
             compose.onNodeWithTag("focus_track_area").performTouchInput { doubleClick(Offset(width * 0.9f, height * 0.5f)) }
             compose.waitFor(hasTestTag("track_header_V1"))
