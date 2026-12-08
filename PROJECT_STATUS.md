@@ -1,23 +1,25 @@
 # Video Editor – Projektstatus
 
-**Version:** 1.1.0 (Querformat-Schnittmodus)
+**Version:** 1.2.0 (SFX-Bibliothek)
 **Stand:** 08.12.2026
 **Plattform:** Android 8.0+ (minSdk 26, targetSdk 35) · Kotlin 2.1 · Jetpack Compose (Material 3) · Media3 1.6
 
 ---
 
-## Aktuelle Version 1.1.0 auf einen Blick
+## Aktuelle Version 1.2.0 auf einen Blick
 
 | | |
 |---|---|
-| **APK** | Vorab-Release **`build-76`** im Repository `tingeltangel1993/Video-Editor`, Datei **`VideoEditor-76.apk`** (Version 1.1.0) – <https://github.com/tingeltangel1993/Video-Editor/releases/download/build-76/VideoEditor-76.apk> |
-| **Gebaut von** | CI-Lauf 76, Commit `760bbaa` |
-| **Prüfsumme** | SHA-256 `d5cd002a60c7b20e09236ab9aac39e87845d93133a4977c0e02fd6067d23910d` (2 433 307 Byte) |
-| **Paket** | `com.tingeltangel.videoeditor`, versionCode 13, versionName 1.1.0, minSdk 26, targetSdk 35, R8-verkleinert (ca. 2,4 MB) |
-| **Signatur** | APK Signature Scheme v2, öffentlicher Vorschau-Schlüssel `keystore/preview.jks` (nicht für den Play Store); installiert sich als Update über 1.0.0 |
+| **APK** | Vorab-Release **`build-__B__`** im Repository `tingeltangel1993/Video-Editor`, Datei **`VideoEditor-__B__.apk`** (Version 1.2.0) – <https://github.com/tingeltangel1993/Video-Editor/releases/download/build-__B__/VideoEditor-__B__.apk> |
+| **Gebaut von** | CI-Lauf __B__, Commit `__SHA__` |
+| **Prüfsumme** | SHA-256 `__APKSHA__` (__SIZE__ Byte) |
+| **Paket** | `com.tingeltangel.videoeditor`, versionCode 14, versionName 1.2.0, minSdk 26, targetSdk 35, R8-verkleinert (ca. 2,5 MB) |
+| **Signatur** | APK Signature Scheme v2, öffentlicher Vorschau-Schlüssel `keystore/preview.jks` (nicht für den Play Store); installiert sich als Update über 1.0.0 und 1.1.0 |
 | **Installationsprüfung** | In jedem CI-Lauf automatisch: `apksigner verify`, `adb install -r` → „Success“, Kaltstart der `MainActivity` ohne Absturz (`Release-Pruefung-<Nr>.txt`) |
-| **Tests** | 144 Unit-Tests (JVM), 62 Screenshot-Zustände (Paparazzi), **52 von 52 Gerätetests bestanden** auf dem Emulator (Android 10) |
+| **Tests** | __UNIT__ Unit-Tests (JVM), __SNAPS__ Screenshot-Zustände (Paparazzi), **__DEV__ Gerätetests bestanden** auf dem Emulator (Android 10) |
 
+**Version 1.1.0** (Querformat-Schnittmodus) liegt als `VideoEditor-76.apk` im Vorab-Release `build-76`
+(SHA-256 `d5cd002a60c7b20e09236ab9aac39e87845d93133a4977c0e02fd6067d23910d`).
 **Version 1.0.0** liegt weiterhin als `VideoEditor-71.apk` im Vorab-Release `build-71`
 (SHA-256 `60848738e113f11121d10f41588e12072f2aa64b13c4b076b75c56348ed4c3a5`). Ein endgültiges
 GitHub-Release (`v1.0.0`, `v1.1.0`) konnte aus der Arbeitssitzung nicht angelegt werden (Releases und
@@ -28,7 +30,7 @@ veröffentlicht bei Erfolg `VideoEditor-<Version>.apk` als „Latest release“.
 nur Software-Encoder). Auf echter Hardware ist die App noch nicht gemessen worden – siehe
 „Bekannte Einschränkungen“.
 
-## Funktionsübersicht (Stand 1.1.0, tatsächlich geprüft)
+## Funktionsübersicht (Stand 1.2.0, tatsächlich geprüft)
 
 ✅ = funktioniert und ist durch automatische Tests auf dem Emulator belegt · ⚠️ = funktioniert mit
 Einschränkung · ⛔ = nur als Platzhalter vorhanden (siehe unten)
@@ -41,6 +43,7 @@ Einschränkung · ⛔ = nur als Platzhalter vorhanden (siehe unten)
 | **Schneidefunktionen** | ✅ | Auswahl/Mehrfachauswahl, Verschieben (auch spurübergreifend), Trimmen, Teilen, Löschen, Ripple-Löschen, Kopieren/Einfügen, Duplizieren, ±1 Bild, Verknüpfen/Lösen, Undo/Redo, Magnet – bildgenau | `ClipEditsTest` (24), `EditingUiTest`, `LongProjectUiTest` |
 | **Querformat-Schnittmodus** | ✅ | Beim Drehen automatisch Vollbild: System-Leisten aus, Schnittfläche links, Vorschau ganz rechts. 9:16-Projekte: Vorschau über die volle Höhe; 16:9-Projekte: Vorschau oben rechts, Werkzeuge darunter. Bild immer im Projektformat. Manuell aus dem Hochformat startbar, „Vollbild beenden“ zurück. Position, Auswahl, Zoom, offene Bedienfelder und Bearbeitungen bleiben beim Drehen | `EditorLayoutTest`, `LandscapeModeUiTest` (Pixel 6, kleines Handy 640 × 360 dp, Tablet 1280 × 800 dp), Paparazzi |
 | **Einzelspur-Vollbildmodus** | ✅ | Jede Spur einzeln groß, Zoom bis auf Einzelbilder, Bearbeiten wie in der Übersicht, fünf Wege zurück. Quer: Spur links, Vorschau rechts; hoch: Vorschau oben, Spur darunter (über 45 % der Höhe) | `FocusModeUiTest`, `LandscapeModeUiTest` |
+| **SFX-Bibliothek** | ✅ | Projektübergreifende Soundeffekte: Import mehrerer WAV-, MP3-, AAC- und M4A-Dateien als Kopie in den App-Speicher (Original unverändert), dauerhaft gespeichert; umbenennen, Kategorien, Suche, Anhören/Pause, Wellenformen, Löschen ohne Schaden für Projekte; im Editor antippen → „Zur Timeline hinzufügen“ oder lange drücken und auf eine Audiospur ziehen; danach ein normaler Audioclip | `SoundEffectsTest`, `SfxRepositoryTest`, `SfxLibraryUiTest`, Paparazzi |
 | **Audio-Engine** | ✅ | Eigener Audio-Thread, 48 kHz Float, 5-ms-Blöcke, Master-Bus, Limiter, Fades, Lautstärke-Keyframes, Audio als Master-Uhr | `AudioEngineDeviceTest`, `AudioUiTest`, `AudioMixerTest` |
 | **Equalizer** | ✅ | Parametrischer 7-Band-EQ je Spur und im Master, ziehbare Kurve, Presets | `EffectsTest` (gemessener Frequenzgang = Kurve ± 0,3 dB) |
 | **Audioeffekte** | ✅ | Compressor, Limiter, Noise Gate, Noise Reduction, Reverb, Delay, Distortion, Stereo Width, De-Esser; Ketten mit Reihenfolge und Bypass, Latenzausgleich | `EffectsTest`, `MixerEffectsTest`, `AudioEffectsDeviceTest` |
@@ -120,11 +123,26 @@ Minute, A1–A4 Töne in 4-s-Clips (A1 mit Lautstärke-Keyframes, A2 mit EQ und 
 | 0.10.0 | Keyframe-System: Position, Skalierung, Rotation, Transparenz, Effektintensität (je Videoeffekt) und Lautstärke animierbar; Keyframes setzen, verschieben (bildgenau, auch mehrere), löschen, kopieren/einfügen (auch in andere Clips); Linear, Ease In, Ease Out, Ease In/Out; Keyframe-Editor mit Spuren und Kurvenansicht, Werte-Regler mit Auto-Keyframe, Rauten in der Timeline; eine Auswertung für Vorschau, Offline-Rendering und Audiomix |
 | 0.11.0 | Export-Engine: MP4 mit H.264 oder H.265 (sofern das Gerät es kann) und AAC mit einstellbarer Bitrate; 1080p, 4K und individuelle Auflösungen; 16:9, 9:16, 1:1; 24/25/30/50/60 fps; alle Video- und Audiospuren mit Überlagerungen, Übergängen, Farbe, Effekten, Keyframes, Audioeffekten und Lautstärkeverläufen – über dieselbe GPU-Bildberechnung und denselben Mixer wie die Vorschau; Fortschritt mit Restzeit, Abbrechen, Speicherung in der Mediathek, Fehlerbehandlung, Hardware-Encoder bevorzugt, Vordergrund-Dienst mit Benachrichtigung |
 | 1.0.0 | Qualitätscheck und erste Release-Version: Prüfung aller Bereiche, 9 behobene Fehler (Dekoder-Obergrenze, Speichern im Hintergrund, Projekt-Audio im Export, Cache-Pflege, „Einpassen“ für lange Projekte, Übergangsberechnung über 1000× schneller, antippbare Clips bei kleinem Zoom, tote Schaltflächen, Versionsanzeige), Stresstests mit 10-Minuten-Projekten auf 8 Spuren, automatische Prüfung von Signatur, Installation und Start der Release-APK |
-| **1.1.0** | **Querformat-Schnittmodus:** automatisches Vollbild beim Drehen, Schnittfläche links und Vorschau rechts (Hochkant-Projekte über die volle Höhe, Querformat-Projekte kompakt oben mit Werkzeugen darunter), Einzelspur quer (Spur links, Vorschau rechts) und hoch (Vorschau oben, Spur groß), manuelles Vollbild auch bei gesperrter Drehung, Zustand bleibt beim Drehen erhalten; Vorschau ohne schwarze Zwischenbilder beim Öffnen neuer Clips; Screenshot-Tests laufen wieder |
+| 1.1.0 | Querformat-Schnittmodus: automatisches Vollbild beim Drehen, Schnittfläche links und Vorschau rechts (Hochkant-Projekte über die volle Höhe, Querformat-Projekte kompakt oben mit Werkzeugen darunter), Einzelspur quer (Spur links, Vorschau rechts) und hoch (Vorschau oben, Spur groß), manuelles Vollbild auch bei gesperrter Drehung, Zustand bleibt beim Drehen erhalten; Vorschau ohne schwarze Zwischenbilder beim Öffnen neuer Clips; Screenshot-Tests laufen wieder |
+| **1.2.0** | **SFX-Bibliothek:** projektübergreifende Soundeffekte – Import mehrerer WAV/MP3/AAC/M4A-Dateien als Kopie in den App-Speicher, dauerhaft gespeichert; umbenennen, Kategorien, Suche, Anhören/Pause, Wellenformen; im Editor antippen („Zur Timeline hinzufügen“) oder auf eine Audiospur ziehen; Löschen bewahrt die Dateien, die Projekte noch verwenden; Aufräumen beim App-Start |
 
 ## 2. Was funktioniert
 
-### 2.0 Querformat-Schnittmodus (neu in 1.1.0)
+### 2.00 SFX-Bibliothek (neu in 1.2.0)
+
+| Bereich | Umsetzung |
+|---|---|
+| **Zugang** | Startseite: Kachel **„SFX-Bibliothek“**. Im Editor: Kategorie **Audio → Reiter „SFX“** (Suche, Kategorien, Liste) und dort „Verwalten“ für die volle Bibliothek. |
+| **Import** | Schaltfläche „Soundeffekte importieren“ öffnet den Android-Dateimanager mit **Mehrfachauswahl**. Unterstützt: **WAV, MP3, AAC, M4A** (nach Endung, sonst MIME-Typ). Andere Dateien (z. B. OGG, FLAC, Videos) werden mit Namen als „nicht unterstützt“ gemeldet, beschädigte als „nicht lesbar“, schon vorhandene (gleicher Name und Größe) als „bereits vorhanden“. Fortschritt „Importiere 2 von 5 …“, danach eine Zusammenfassung. |
+| **Dauerhafte Speicherung** | Jede Datei wird **kopiert** nach `files/sfx/<id>.<endung>` im privaten App-Speicher (erst als `.part`, dann umbenannt). Das Original wird nur gelesen – nicht verändert, nicht verschoben, nicht gelöscht. Das Inhaltsverzeichnis `files/sfx/library.json` (Name, Kategorie, Dauer, Format, Abtastrate, Kanäle, Größe, Originalname) wird atomar geschrieben. Die Bibliothek ist unabhängig von Projekten und übersteht App-Neustarts und Updates. |
+| **Verwaltung** | **Umbenennen** (Menü ⋮), **Kategorien** erstellen („+ Kategorie“ oder beim Zuweisen „Neue Kategorie …“), zuweisen, nach Kategorie filtern („Alle“, jede Kategorie, „Ohne Kategorie“), Kategorie löschen (Soundeffekte bleiben). **Suche** über Name, Originaldateiname, Kategorie und Format – alle Wörter müssen passen, Groß-/Kleinschreibung und Umlaute egal („tur“ findet „Tür“). |
+| **Anhören** | Abspielen/Pause je Soundeffekt mit eigenem Player (Media3); ein anderer Soundeffekt ersetzt den laufenden, nach dem Ende spielt erneutes Antippen von vorn. Im Editor hält das Anhören die Timeline-Wiedergabe an und umgekehrt. |
+| **Wellenformen** | Aus dem Ton berechnet (derselbe Wellenform-Cache wie in der Timeline), als Vorschaubild in jeder Zeile; beim Anhören zeigt sie die Abspielposition. |
+| **In die Timeline** | **Antippen** → Dialog **„Zur Timeline hinzufügen“**: Audiospur wählen (vorgeschlagen: erste freie, nicht gesperrte Spur am Abspielkopf; gesperrte Spuren nicht wählbar), Anhören, Einfügen am Abspielkopf. **Lange drücken und ziehen**: Eine Karte mit Name, Wellenform, Zielspur und Zeitcode folgt dem Finger; auf der Zielspur erscheint ein grüner Rahmen in der Länge des Soundeffekts; Loslassen fügt ihn genau dort ein (auf ein Bild gerundet). Funktioniert in der Übersicht und in der Einzelspur-Ansicht, hoch und quer. Ist die Stelle belegt, weicht der Clip auf die nächste freie Audiospur aus, notfalls auf eine neue. |
+| **Normaler Audioclip** | Der Soundeffekt kommt einmal in den Medienpool des Projekts (`sfx-<id>`, mehrfaches Einfügen nutzt denselben Eintrag) und ist ein gewöhnlicher Audioclip: verschieben, trimmen, teilen, löschen, Lautstärke, Fades, Keyframes, Spureffekte, Export – mit Rückgängig. |
+| **Löschen ohne Schaden** | Vor dem Löschen prüft die App alle Projekte und nennt die, die den Soundeffekt verwenden. Gelöscht wird nur der Bibliothekseintrag; die Audiodatei bleibt liegen, solange ein Projekt auf sie verweist. Beim App-Start räumt die App den SFX-Ordner auf: entfernt werden nur Dateien, die weder in der Bibliothek stehen noch von irgendeinem Projekt verwendet werden (und keine, die jünger als 10 Minuten sind). Dass der Rückgängig-Verlauf eines offenen Editors noch auf eine Datei zeigt, ist dabei ausgeschlossen – beim Start gibt es noch keinen. |
+
+### 2.0 Querformat-Schnittmodus (seit 1.1.0)
 
 | Bereich | Umsetzung |
 |---|---|
@@ -435,10 +453,11 @@ app                     Einstieg, Navigation, manuelle DI (AppContainer), Gerät
 ├── feature/newproject  Neues Projekt anlegen
 ├── feature/editor      Schnittoberfläche: Viewer, Transport, Timeline, Werkzeuge
 ├── feature/settings    Projekteinstellungen
-├── feature/media       Medienpool + Player (neu)
+├── feature/media       Medienpool + Player
+├── feature/sfx         SFX-Bibliothek (Bildschirm, Zeilen, Wellenform, Anhören); vom Editor für den SFX-Reiter genutzt
 │
 ├── core/designsystem   Theme, Komponenten, AsyncFileImage + Speicher-Cache für Bilder
-├── core/data           ProjectRepository + FileProjectRepository (JSON), PresetRepository (Effekt-Presets), LutRepository (.cube)
+├── core/data           ProjectRepository + FileProjectRepository (JSON), PresetRepository (Effekt-Presets), LutRepository (.cube), SfxRepository (SFX-Bibliothek)
 ├── core/model          Reines Kotlin: Projekt, Timeline, MediaAsset, MediaFileFormat, MediaInfo, TimelineOps, AudioEffects, VideoLook, CubeLut
 │
 ├── engine/api          Reines Kotlin: Engine-Schnittstellen inkl. MediaServices, Audio-DSP, Farb-Pipeline (GLSL + CPU-Referenz)
@@ -452,7 +471,8 @@ app                     Einstieg, Navigation, manuelle DI (AppContainer), Gerät
 - `core/model`, `core/data` und `engine/api` sind **reine JVM-Module ohne Android**.
 - Feature-Module kennen nur `core/*` und `engine/api`, nie eine konkrete Implementierung. Auch
   `feature/media` kennt weder ExoPlayer noch `MediaMetadataRetriever`.
-- Nur `app` verdrahtet konkrete Klassen (`AppContainer`).
+- Nur `app` verdrahtet konkrete Klassen (`AppContainer`); dort liegt auch `AndroidSfxImporter`
+  (liest gewählte Dateien über den ContentResolver und kopiert sie in die SFX-Bibliothek).
 - Jeder Bildschirm besteht aus einem Wrapper (ViewModel, Dialoge, Effekte) und einem
   **zustandslosen** Inhalt (`MediaPoolContent`, `MediaPlayerContent` usw.). Plattformabhängiges wie
   Vorschaubild oder Videofläche wird als Composable-Slot hineingereicht. So lassen sich die Inhalte
@@ -586,11 +606,22 @@ UI (Compose) ──Aktion──▶ ViewModel ──ClipEdits/TimelineOps──�
 | Ebene | Inhalt |
 |---|---|
 | **Unit-Tests (JVM)** | **Export** (`ExportTest`, 6 Tests: Bildgrößen für 1080p/4K × 16:9/9:16/1:1 und individuell (gerade Kanten), Prüfung von Bildrate, Bitrate, Größe und Seitenverhältnis, Videobitrate nach Qualität und Codec, Dateigröße, Bildanzahl und Bildzeitpunkte für alle Bildraten (gleich den Bildanfängen der Vorschau, auch 29,97 fps), Restzeit, Dateinamen, Vorgaben aus dem Projekt), **Keyframes** (`KeyframesTest`, 11 Tests: alle vier Verläufe (Endpunkte, Mittelwerte, monoton), Interpolation mit Halten vor/nach den Keyframes und Verlauf je Abschnitt, „Video wächst von 40 % auf 100 %“ linear und mit Ease In/Out, „Musik beginnt laut und wird leiser“, alle Eigenschaften samt Begrenzung, Effektintensität skaliert den Blur-Radius, nicht animiert = fester Wert, nur passende Clips, gesperrte Spur; Setzen ersetzt innerhalb eines halben Bildes, Setzen mit aktuellem Wert verändert das Bild nicht; Verschieben einzeln/gemeinsam/begrenzt/auf einen anderen Keyframe; Löschen, Verlauf, Wert; Kopieren und Einfügen mit Abständen, in Bild und Ton und in einen anderen Clip mit gleichem Effekttyp; Keyframes bleiben beim Trimmen am Inhalt, Teilen ohne Sprung, Effekt entfernen entfernt seine Keyframes; Übernahme alter Lautstärke-Keyframes), **Mixer** (`AudioMixerTest.easedVolumeKeyframesAreSampleExactAndIndependentOfBlockSize`: Ease-In/Out-Lautstärke in 256er-, 2048er- und 333er-Blöcken **bitgleich**, Pegel folgt der Kurve auf 0,05 dB), **Übergänge** (`TransitionsTest`, 5 Tests: Schnittübergang mittig auf dem Schnitt und am folgenden Clip gespeichert, Quellzeiten mit Handles, Begrenzung und Einstellen der Dauer, Art wechseln behält die Dauer, Fades nur am passenden Rand, Randübergänge überschneiden sich nie, Übergang über die Spur darunter, Teilen behält Übergänge außen, auseinandergeschobene Clips → Randübergang, Entfernen, „auf alle Schnitte“), **Farb-Pipeline** (`ColorPipelineTest`, 9 Tests: neutral = unverändert und ohne Shader-Stufen, Belichtung verdoppelt lineares Licht, Temperatur/Tönung, Kontrast/Helligkeit/Schatten/Lichter, Sättigung −100 = grau, Farbton 120° = Rot → Grün, Farbräder (Lift hebt Schwarz, Weiß bleibt), Kurven inkl. Invertieren, LUT mit Intensität und fehlender LUT, Rundung wie eine RGBA8-Fläche), **Bild-Modell** (`VideoLookTest`, 6 Tests: Begrenzung, nur Videoclips, Effektliste/Reihenfolge, Transformation übersteht Teilen, monotone Kurven und Punktbearbeitung, .cube 3D/1D/Rundreise/Fehlerfälle, Werks-LUTs), **Effekte** (`EffectsTest`, 13 Tests, Messsignale mit Goertzel/RMS: gemessener EQ-Frequenzgang = gezeichnete Kurve (± 0,3 dB), Low Cut/High Shelf, flacher EQ bitgenau neutral; Compressor-Kennlinie und Make-up; Limiter überschreitet nie die Obergrenze und klirrt kaum (< −30 dB); Gate schließt/öffnet; Noise Reduction senkt Rauschen > 12 dB und erhält einen Ton (± 1,5 dB); Hall mit Pre-Delay und Abklingen; Delay-Zeit, Feedback und Ping-Pong; Distortion erzeugt Oberwellen; Stereobreite 0 % = mono, 200 % = vierfache Seitenenergie; De-Esser senkt 7 kHz > 6 dB, 200 Hz unverändert; Reihenfolge und Bypass in der Kette, Zustand bleibt bei Parameteränderung, Latenzsumme), **Mixer mit Effekten** (`MixerEffectsTest`, 6 Tests: Spur-EQ wirkt nur auf seine Spur, Master-Compressor und Pegelreduktions-Meldung, Master-Limiter hält −1 dBFS, Latenzausgleich (Clipstart trotz 584 Samples Effektlatenz), Reihenfolge Distortion/Gate, Hall klingt nach dem Clipende aus und wird beim Sprung gelöscht), **Effekt-Modell** (`AudioEffectsTest`, 5 Tests) und **Presets** (`PresetRepositoryTest`: eigene Presets überstehen den Neustart, gleicher Name ersetzt, Effektketten werden mit dem Projekt gespeichert), **Audio-DSP** (`AudioMixerTest`, `ResamplerTest`, 15 Tests: Summe der Spuren, Clip-/Spur-/Master-Verstärkung, stumm/solo/Master stumm, Panorama, samplegenauer Clipstart, Quell-In, Fades, Keyframes, Limiter und Übersteuerung, Glättung von Reglersprüngen, Ein-/Ausblendung ohne Knacken, Pegelanzeige; Resampling 44,1 → 48 kHz mit < 0,3 % Abweichung, Anti-Aliasing > 40 dB, stückweise = am Stück, Kanalabbildung), **Audio-Modell** (`AudioMixTest`, 8 Tests: dB, Panorama-Gesetz, Fade-Kurve, Keyframe-Interpolation und -Verankerung beim Trimmen, Teilen, Fade-Begrenzung, alle Audio-Bearbeitungen), **Schnittfunktionen** (`ClipEditsTest`, 24 Tests: Gruppenverschiebung, Spurwechsel mit Ausweichen, Kollision, Nudge, Trim an Bildgrenzen, Quell- und Nachbargrenzen, Quellende, Mindestlänge, Standbilder, Trim zum Abspielkopf, Teilen mit Quellkontinuität, Ripple-Löschen, Kopieren/Einfügen mit Verknüpfung und Ausweichen, Duplizieren, Verknüpfen, Sperren), Timeline-Operationen, **Multitrack** (Standardspuren, Spuren hinzufügen/löschen, eindeutige IDs, Überlagerung auf verschiedenen Spuren, Kollision auf derselben Spur, Typ- und Sperrprüfung, verknüpfter Ton weicht aus, stumm/solo), Timecode, Formaterkennung, Medienbeschreibungen, alte Projektdateien, Repository |
-| **Screenshots (Paparazzi)** | 62 Bildschirmzustände, darunter der Querformat-Schnittmodus mit 9:16- und 16:9-Projekt auf kleinem Handy (Nexus 5), Pixel 6 und Tablet (Pixel C), mit Audio-Bedienfeld, Einzelspur quer (9:16, 16:9) und hoch (kleines Handy), die bisherige Querformat-Ansicht und der Editor auf dem Tablet hochkant; außerdem darunter Export (Einstellungen, individuell mit H.265, Fortschritt, fertig, Fehler), darunter Keyframe-Editor (Skalierung aktiv mit Kurve, Lautstärke aktiv, quer), darunter Übergangsbibliothek und -bearbeitung (hoch und quer) mit Marken in der Timeline, darunter Farbe (Korrektur, Farbräder, Kurven, LUT, quer) und Effekte (Liste, Transform), darunter Effektkette, EQ-Editor (hoch und quer), Compressor-Editor und Master-Kette, darunter Audio-Bereich Clip und Mixer (hoch und quer), darunter Einzelspur-Ansicht Video (hoch) und Audio (quer), darunter Mehrfachauswahl mit Trim-Griffen, darunter Multitrack-Editor hoch/quer mit Filmstreifen, Wellenformen und Überlagerung sowie Platzhalter-Zustand |
+| **Screenshots (Paparazzi)** | 70 Bildschirmzustände, darunter die SFX-Bibliothek (Liste mit Wellenformen und laufender Wiedergabe, Suche mit Kategorie, Löschen mit Projekthinweis, leer, quer), der SFX-Reiter im Editor (hoch und im Querformat-Schnittmodus) und die Startseite mit SFX-Kachel; ferner darunter der Querformat-Schnittmodus mit 9:16- und 16:9-Projekt auf kleinem Handy (Nexus 5), Pixel 6 und Tablet (Pixel C), mit Audio-Bedienfeld, Einzelspur quer (9:16, 16:9) und hoch (kleines Handy), die bisherige Querformat-Ansicht und der Editor auf dem Tablet hochkant; außerdem darunter Export (Einstellungen, individuell mit H.265, Fortschritt, fertig, Fehler), darunter Keyframe-Editor (Skalierung aktiv mit Kurve, Lautstärke aktiv, quer), darunter Übergangsbibliothek und -bearbeitung (hoch und quer) mit Marken in der Timeline, darunter Farbe (Korrektur, Farbräder, Kurven, LUT, quer) und Effekte (Liste, Transform), darunter Effektkette, EQ-Editor (hoch und quer), Compressor-Editor und Master-Kette, darunter Audio-Bereich Clip und Mixer (hoch und quer), darunter Einzelspur-Ansicht Video (hoch) und Audio (quer), darunter Mehrfachauswahl mit Trim-Griffen, darunter Multitrack-Editor hoch/quer mit Filmstreifen, Wellenformen und Überlagerung sowie Platzhalter-Zustand |
 | **Hinweis Screenshots** | Beim Qualitätscheck 1.1.0 fiel auf, dass die Paparazzi-Screenshots seit etwa Build 31 nicht mehr gerendert wurden: Ein Kompilierfehler im Testcode wurde durch `continue-on-error` in der CI verschluckt, die „51 Screenshot-Zustände“ in 1.0.0 waren also nicht aktuell geprüft. Behoben in Build 73; der Schritt bricht den CI-Lauf jetzt bei Fehlern ab. |
 | **Gerätetests (Emulator, Android 10)** | Mit echten, per ffmpeg erzeugten Dateien in allen 7 Formaten (`app/src/androidTest/assets/media`). Siehe unten. |
 
 **Gerätetests im Detail**
+
+- `SfxLibraryUiTest` (neu in 1.2.0) – SFX-Bibliothek in der echten App: Import von sechs Dateien auf
+  einmal (WAV, MP3, AAC, M4A importiert; OGG „nicht unterstützt“, kaputte WAV „nicht lesbar“), Kopien
+  im SFX-Ordner byte-gleich, Originale per SHA-256 und Änderungszeit unverändert, neue
+  Repository-Instanz liest dieselbe Bibliothek, Doppelimport erkannt; Bibliothek über die Startseite,
+  alle Wellenformen geladen, Suche, Kategorie erstellen/zuweisen/filtern, Umbenennen, Anhören und
+  Pause, unbenutzten Soundeffekt löschen; im Editor „Zur Timeline hinzufügen“ auf A2 (Projekt
+  verweist auf die Kopie), langes Drücken und Ziehen auf eine Audiospur bei 3,5 s (landet auf genau
+  dieser Spur bei 3,5 s), danach Löschen und Rückgängig wie bei jedem Clip; verwendeten Soundeffekt
+  löschen → Dialog nennt das Projekt, Datei bleibt und ist lesbar, übersteht das Aufräumen, die
+  unbenutzte gelöschte Datei verschwindet; ein zweites Projekt sieht dieselbe Bibliothek
 
 - `LandscapeModeUiTest` (neu in 1.1.0) – Querformat-Schnittmodus in der echten App:
   - `rotationSwitchesLayoutsAndKeepsEverything`: 9:16-Projekt im Hochformat auf 2 s, Clip gewählt,
@@ -821,7 +852,7 @@ jede Sekunde angefordert.
   hinzufügen, Wiedergabe (Timecode läuft von 2 s bis zum Ende, 7 s) und Querformat. Dabei
   entstehen Bildschirmfotos.
 
-Stand Build 76 (Version 1.1.0): **52 von 52 Gerätetests bestanden** auf dem Emulator (Android 10, Pixel-6-Profil).
+Stand Build __B__ (Version 1.2.0): **__DEV__ Gerätetests bestanden** auf dem Emulator (Android 10, Pixel-6-Profil).
 
 - `MediaEngineDeviceTest.probeReadsAllSupportedFormats`: Format, Typ, Dauer (±150 ms),
   Auflösung, Bildrate, Abtastrate, Kanäle und Codecs aller 7 Formate
@@ -875,6 +906,14 @@ Store-Veröffentlichung ist er durch einen geheimen Schlüssel zu ersetzen.
 
 ## 6. Bekannte Einschränkungen
 
+- **SFX-Bibliothek:** Der Import über den System-Dateimanager selbst ist nicht automatisiert getestet
+  (fremde System-Oberfläche); die Tests nutzen dieselbe Import-Logik mit Dateien aus dem App-Cache.
+  Gelöschte Soundeffekte belegen Speicher bis zum nächsten App-Start (bzw. solange ein Projekt sie
+  verwendet). Kein Export/Teilen der Bibliothek, keine Ordnerstruktur, keine Mehrfachauswahl zum
+  Löschen; Duplikate werden nur an Name und Größe erkannt. Beim Ziehen scrollt die Timeline nicht
+  automatisch mit – das Ziel muss sichtbar sein. Umbenennen in der Bibliothek ändert die Namen bereits
+  eingefügter Clips nicht. Projekte verweisen auf die Kopie im App-Speicher; wird die App
+  deinstalliert, sind auch diese Dateien weg.
 - **Querformat-Schnittmodus:** Bei 9:16-Projekten teilt sich die Schnittfläche ein geöffnetes
   Bedienfeld (Audio, Farbe, Effekte, Keyframes; bis 280 dp) mit der Timeline – auf dem Pixel 6 bleiben
   dann 260 dp für die Spuren; zum präzisen Schneiden das Bedienfeld über die Kategorie schließen. Auf
@@ -977,8 +1016,10 @@ core/model/                         Projekt, Timeline, TimelineOps, ClipEdits (S
                                     VideoLook (Farbe, Effekte, Transform, LookEdits), CubeLut (.cube, Werks-LUTs),
                                     Transitions (Übergänge, TransitionLayout, TransitionEdits),
                                     Keyframes (Animation, Verläufe, KeyframeEdits, ProjectMigrations),
-                                    Export (ExportSettings, ExportPlan), EditorLayout (Aufteilung im Querformat), MediaAsset (+ Tests)
-core/data/                          ProjectRepository, FileProjectRepository, PresetRepository, LutRepository (+ Tests)
+                                    Export (ExportSettings, ExportPlan), EditorLayout (Aufteilung im Querformat),
+                                    SoundEffects (SoundEffect, SfxLibraryOps, SfxPlacement, SfxUsage), MediaAsset (+ Tests)
+core/data/                          ProjectRepository, FileProjectRepository, PresetRepository, LutRepository,
+                                    SfxRepository (SFX-Bibliothek, Import, Aufräumen) (+ Tests)
 core/designsystem/                  Theme, Komponenten, AsyncFileImage/ImageMemoryCache
 engine/api/                         Schnittstellen: MediaServices, AudioEngine, MediaProbe …; audio/: MixPlan, AudioMixer, StereoResampler;
                                     audio/fx/: Filters (Biquad, EqDesign, FFT), Processors (10 Effekte, EffectChain);
@@ -989,11 +1030,12 @@ engine/android/                     AndroidMediaProbe, AndroidThumbnailProvider,
                                     TimelineRenderer (Bild für Vorschau und Export), GlVideoPreview;
                                     export/: AndroidExportEngine (Encoder-Auswahl, Rendern, Muxer, Mediathek)
 feature/media/                      MediaPoolScreen, MediaPlayerScreen (+ ViewModels)
+feature/sfx/                        SfxLibraryScreen (+ ViewModel), SfxComponents (Zeile, Wellenform, Dialoge), SfxPreview (Anhören)
 feature/editor/                     EditorScreen, TimelinePane (Lineal, Spurköpfe, Spurfläche, Gesten, Trim-Griffe),
                                     FocusTrackPane (Einzelspur-Ansicht), AudioPanel (Clip/Mixer), EffectsUi (Kette, EQ-Editor,
                                     Effekt-Editor, Presets), VideoLookUi (Farbe, Farbräder, Kurven,
                                     LUT, Videoeffekte, Transform), TransitionsUi (Übergangsbibliothek),
-                                    KeyframesUi (Keyframe-Editor), ExportUi (Export-Dialog), LandscapeEditMode (Querformat-Schnittmodus),
+                                    KeyframesUi (Keyframe-Editor), ExportUi (Export-Dialog), LandscapeEditMode (Querformat-Schnittmodus), SfxEditorPanel (SFX-Reiter, Ziehen in die Timeline),
                                     TimelineEditBar, timeline/TimelineState
 feature/projects/ … feature/settings/ Übrige Bildschirme
 tools/screenshots/                  Paparazzi-Screenshot-Tests

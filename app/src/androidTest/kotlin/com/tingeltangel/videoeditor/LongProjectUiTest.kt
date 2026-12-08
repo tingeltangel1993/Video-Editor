@@ -183,8 +183,16 @@ class LongProjectUiTest {
             val lane = compose.onNodeWithTag("track_header_V1", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
             val (scrollX, pps) = compose.onNodeWithTag("timeline_tracks").fetchSemanticsNode().config[TimelineMappingKey]
             // Mitte des Clips unter dem Abspielkopf antippen (bei „Einpassen“ sind Clips nur wenige Pixel breit)
-            val playheadUs = (timecodeSeconds() * 1e6).toLong()
-            val target = stored().track("V1")!!.clips.first { playheadUs >= it.startUs && playheadUs < it.endUs }
+            var playheadUs = (timecodeSeconds() * 1e6).toLong()
+            var target = stored().track("V1")!!.clips.first { playheadUs >= it.startUs && playheadUs < it.endUs }
+            // Liegt der Abspielkopf (fast) auf einer Clipgrenze, gäbe es nichts zu teilen: einige Bilder weiter
+            if (playheadUs - target.startUs < 200_000 || target.endUs - playheadUs < 200_000) {
+                val forward = playheadUs - target.startUs < 200_000
+                repeat(8) { compose.onNodeWithContentDescription(if (forward) "Ein Bild vor" else "Ein Bild zurück").performClick() }
+                compose.waitForIdle()
+                playheadUs = (timecodeSeconds() * 1e6).toLong()
+                target = stored().track("V1")!!.clips.first { playheadUs >= it.startUs && playheadUs < it.endUs }
+            }
             val x = ((target.startUs + target.endUs) / 2e6 * pps - scrollX).toFloat()
             compose.onNodeWithTag("timeline_tracks").performTouchInput { click(Offset(x, (maxOf(lane.top, tracks.top) + minOf(lane.bottom, tracks.bottom)) / 2f - tracks.top - 12f)) }
             compose.waitFor(hasText("1 Clip"))
