@@ -1,6 +1,7 @@
 package com.tingeltangel.videoeditor.core.data
 
 import com.tingeltangel.videoeditor.core.model.Project
+import com.tingeltangel.videoeditor.core.model.ProjectMigrations
 import com.tingeltangel.videoeditor.core.model.ProjectSettings
 import com.tingeltangel.videoeditor.core.model.Timeline
 import kotlinx.coroutines.CoroutineDispatcher
@@ -93,7 +94,7 @@ class FileProjectRepository(
         if (!directory.exists()) directory.mkdirs()
         val files = directory.listFiles { file -> file.isFile && file.name.endsWith(EXTENSION) }.orEmpty()
         return files
-            .mapNotNull { file -> runCatching { json.decodeFromString(Project.serializer(), file.readText()) }.getOrNull() }
+            .mapNotNull { file -> runCatching { ProjectMigrations.migrate(json.decodeFromString(Project.serializer(), file.readText())) }.getOrNull() }
             .associateBy { it.id }
     }
 

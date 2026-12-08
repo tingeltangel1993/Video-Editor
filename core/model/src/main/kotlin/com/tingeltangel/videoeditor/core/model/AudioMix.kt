@@ -45,20 +45,6 @@ object AudioMath {
     private val SQRT2 = sqrt(2f)
 }
 
-/** Keyframe-Hüllkurve in dB an der Timeline-Position (0 dB ohne Keyframes). */
-fun Clip.envelopeDbAt(timelineUs: Long): Float {
-    if (volumeKeyframes.isEmpty()) return 0f
-    val source = sourceInUs + (timelineUs - startUs)
-    val keys = volumeKeyframes
-    if (source <= keys.first().sourceUs) return keys.first().gainDb
-    if (source >= keys.last().sourceUs) return keys.last().gainDb
-    val index = keys.indexOfLast { it.sourceUs <= source }
-    val a = keys[index]
-    val b = keys[index + 1]
-    val t = (source - a.sourceUs).toFloat() / (b.sourceUs - a.sourceUs).coerceAtLeast(1L)
-    return a.gainDb + (b.gainDb - a.gainDb) * t
-}
-
 /** Verstärkung durch Ein- und Ausblendung an der Timeline-Position. */
 fun Clip.fadeGainAt(timelineUs: Long): Float {
     var gain = 1f
@@ -105,39 +91,27 @@ object AudioEdits {
         }
 
     /**
-     * Setzt einen Keyframe an der Timeline-Position [timelineUs] mit dem aktuellen Hüllkurvenwert
-     * (oder [gainDb]). Ein Keyframe innerhalb eines Bildes wird ersetzt.
+     * Lautstärke-Keyframe an der Timeline-Position [timelineUs] mit dem aktuellen Hüllkurvenwert
+     * (oder [gainDb]). Ein Keyframe innerhalb von [toleranceUs] wird ersetzt.
      */
     fun addKeyframe(timeline: Timeline, clipId: String, timelineUs: Long, gainDb: Float? = null, toleranceUs: Long = 0L): Timeline? {
         val clip = timeline.findClip(clipId) ?: return null
         if (timelineUs < clip.startUs || timelineUs > clip.endUs) return null
-        val source = clip.sourceInUs + (timelineUs - clip.startUs)
-        val value = (gainDb ?: clip.envelopeDbAt(timelineUs)).coerceIn(AudioMath.MIN_DB, AudioMath.MAX_CLIP_DB)
-        val keys = clip.volumeKeyframes.filterNot { abs(it.sourceUs - source) <= toleranceUs } + VolumeKeyframe(source, value)
-        return updateClips(timeline, setOf(clipId)) { it.copy(volumeKeyframes = keys.sortedBy { k -> k.sourceUs }) }
+        val value = gainDb ?: clip.envelopeDbAt(timelineUs)
+        return KeyframeEdits.setKey(timeline, clipId, AnimTarget.VOLUME, clip.sourceAt(timelineUs), value, toleranceUs = toleranceUs)
     }
 
-    /** Keyframe des Clips an der Position (± [toleranceUs]) oder null. */
-    fun keyframeAt(clip: Clip, timelineUs: Long, toleranceUs: Long): VolumeKeyframe? {
-        val source = clip.sourceInUs + (timelineUs - clip.startUs)
-        return clip.volumeKeyframes.filter { abs(it.sourceUs - source) <= toleranceUs }.minByOrNull { abs(it.sourceUs - source) }
-    }
+    /** Lautstärke-Keyframe des Clips an der Position (± [toleranceUs]) oder null. */
+    fun keyframeAt(clip: Clip, timelineUs: Long, toleranceUs: Long): Keyframe? = KeyframeEdits.keyAt(clip, AnimTarget.VOLUME, timelineUs, toleranceUs)
 
-    fun removeKeyframe(timeline: Timeline, clipId: String, keyframe: VolumeKeyframe): Timeline? =
-        updateClips(timeline, setOf(clipId)) { it.copy(volumeKeyframes = it.volumeKeyframes - keyframe) }
+    fun removeKeyframe(timeline: Timeline, clipId: String, keyframe: Keyframe): Timeline? =
+        KeyframeEdits.remove(timeline, clipId, AnimTarget.VOLUME, setOf(keyframe.sourceUs))
 
-    fun setKeyframeGain(timeline: Timeline, clipId: String, keyframe: VolumeKeyframe, gainDb: Float): Timeline? =
-        updateClips(timeline, setOf(clipId)) { clip ->
-            clip.copy(
-                volumeKeyframes = clip.volumeKeyframes.map {
-                    if (it == keyframe) it.copy(gainDb = gainDb.coerceIn(AudioMath.MIN_DB, AudioMath.MAX_CLIP_DB)) else it
-                },
-            )
-        }
+    fun setKeyframeGain(timeline: Timeline, clipId: String, keyframe: Keyframe, gainDb: Float): Timeline? =
+        KeyframeEdits.setValue(timeline, KeyframeRef(clipId, AnimTarget.VOLUME.key, keyframe.sourceUs), gainDb)
 
-    /** Timeline-Positionen aller Keyframes, die innerhalb des Clips liegen. */
-    fun keyframePositions(clip: Clip): List<Long> =
-        clip.volumeKeyframes.map { clip.startUs + (it.sourceUs - clip.sourceInUs) }.filter { it in clip.startUs..clip.endUs }
+    /** Timeline-Positionen aller Lautstärke-Keyframes, die innerhalb des Clips liegen. */
+    fun keyframePositions(clip: Clip): List<Long> = KeyframeEdits.positions(clip, AnimTarget.VOLUME)
 
     fun setTrackPan(timeline: Timeline, trackId: String, pan: Float): Timeline =
         TimelineOps.updateTrack(timeline, trackId) { it.copy(pan = pan.coerceIn(-1f, 1f)) }

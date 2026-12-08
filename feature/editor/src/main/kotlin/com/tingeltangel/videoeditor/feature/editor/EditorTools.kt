@@ -44,6 +44,7 @@ enum class ToolCategory(val label: String, val icon: ImageVector) {
     AUDIO("Audio", Icons.Rounded.GraphicEq),
     TEXT("Text", Icons.Rounded.TextFields),
     EFFECTS("Effekte", Icons.Rounded.AutoAwesome),
+    KEYFRAMES("Keyframes", Icons.Rounded.Animation),
     COLOR("Farbe", Icons.Rounded.Palette),
 }
 

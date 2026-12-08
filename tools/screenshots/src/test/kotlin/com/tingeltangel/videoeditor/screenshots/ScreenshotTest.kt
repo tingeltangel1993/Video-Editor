@@ -26,11 +26,18 @@ import com.tingeltangel.videoeditor.core.model.EffectPreset
 import com.tingeltangel.videoeditor.core.model.EffectTargets
 import com.tingeltangel.videoeditor.core.model.EffectType
 import com.tingeltangel.videoeditor.core.model.MasterBus
-import com.tingeltangel.videoeditor.core.model.VolumeKeyframe
+import com.tingeltangel.videoeditor.core.model.AnimProperty
+import com.tingeltangel.videoeditor.core.model.AnimTarget
+import com.tingeltangel.videoeditor.core.model.Easing
+import com.tingeltangel.videoeditor.core.model.KeyframeEdits
+import com.tingeltangel.videoeditor.core.model.KeyframeRef
+import com.tingeltangel.videoeditor.core.model.sourceAt
+import com.tingeltangel.videoeditor.core.model.Keyframe
 import com.tingeltangel.videoeditor.engine.api.AudioStatus
 import com.tingeltangel.videoeditor.engine.api.audio.ChannelMeter
 import com.tingeltangel.videoeditor.engine.api.audio.MixerMeters
 import com.tingeltangel.videoeditor.feature.editor.AudioFeeds
+import com.tingeltangel.videoeditor.feature.editor.LaneKey
 import com.tingeltangel.videoeditor.feature.editor.AudioTab
 import kotlinx.coroutines.flow.MutableStateFlow
 import android.graphics.BitmapFactory
@@ -274,6 +281,21 @@ class ScreenshotTest {
     }
 
     @Test
+    fun editor_keyframes() = snap(PORTRAIT, "editor_keyframes") {
+        EditorContent(SampleData.keyframeState(), SampleData.playback, noopActions, SnackbarHostState(), MediaSamples.timelineMedia(SampleData.multitrack))
+    }
+
+    @Test
+    fun editor_keyframes_volume() = snap(PORTRAIT, "editor_keyframes_volume") {
+        EditorContent(SampleData.keyframeState(volume = true), SampleData.playback, noopActions, SnackbarHostState(), MediaSamples.timelineMedia(SampleData.multitrack))
+    }
+
+    @Test
+    fun editor_keyframes_landscape() = snap(LANDSCAPE, "editor_keyframes_landscape") {
+        EditorContent(SampleData.keyframeState(), SampleData.playback, noopActions, SnackbarHostState(), MediaSamples.timelineMedia(SampleData.multitrack))
+    }
+
+    @Test
     fun editor_audio_mixer_landscape() = snap(LANDSCAPE, "editor_audio_mixer_landscape") {
         EditorContent(SampleData.audioState(AudioTab.MIXER), SampleData.playback, noopActions, SnackbarHostState(), MediaSamples.timelineMedia(SampleData.multitrack), SampleData.audioFeeds)
     }
@@ -486,9 +508,11 @@ private object SampleData {
                         gainDb = -3f,
                         fadeInUs = 600_000,
                         fadeOutUs = 1_200_000,
-                        volumeKeyframes = listOf(
-                            VolumeKeyframe(it.sourceInUs + 1_500_000, 0f),
-                            VolumeKeyframe(it.sourceInUs + 2_500_000, -14f),
+                        keyframes = mapOf(
+                            AnimProperty.VOLUME.key to listOf(
+                                Keyframe(it.sourceInUs + 1_500_000, 0f),
+                                Keyframe(it.sourceInUs + 2_500_000, -14f),
+                            ),
                         ),
                     )
                 },
@@ -565,6 +589,40 @@ private object SampleData {
             selectedClipIds = setOf(clips[0].id),
             fxTab = FxTab.TRANSITIONS,
             selectedTransition = if (selected) ref else null,
+        )
+    }
+
+    /** Keyframes: Videoclip unter dem Abspielkopf wächst (Ease In/Out), Ton wird leiser. */
+    fun keyframeState(volume: Boolean = false): EditorUiState {
+        val base = editorState(category = ToolCategory.KEYFRAMES)
+        var timeline = base.project!!.timeline
+        val position = playback.positionUs
+        val video = timeline.track("V1")!!.clips.firstOrNull { position in it.startUs until it.endUs } ?: timeline.track("V1")!!.clips[1]
+        timeline = TimelineOps.updateTrack(timeline, "V1") { t ->
+            t.copy(clips = t.clips.map { if (it.id == video.id) it.copy(look = it.look.copy(effects = listOf(VideoEffect("blur", VideoEffectType.GAUSSIAN_BLUR)))) else it })
+        }
+        val v = timeline.findClip(video.id)!!
+        fun src(f: Double) = v.sourceAt(v.startUs + (v.durationUs * f).toLong())
+        timeline = KeyframeEdits.setKey(timeline, v.id, AnimTarget.SCALE, src(0.0), 0.4f, easing = Easing.EASE_IN_OUT)!!
+        timeline = KeyframeEdits.setKey(timeline, v.id, AnimTarget.SCALE, src(0.7), 1.0f)!!
+        timeline = KeyframeEdits.setKey(timeline, v.id, AnimTarget.POSITION, src(0.0), -0.2f, 0.1f, Easing.EASE_OUT)!!
+        timeline = KeyframeEdits.setKey(timeline, v.id, AnimTarget.POSITION, src(0.7), 0f, 0f)!!
+        timeline = KeyframeEdits.setKey(timeline, v.id, AnimTarget.OPACITY, src(0.0), 0f)!!
+        timeline = KeyframeEdits.setKey(timeline, v.id, AnimTarget.OPACITY, src(0.25), 1f)!!
+        timeline = KeyframeEdits.setKey(timeline, v.id, AnimTarget.effect("blur"), src(0.5), 1f, easing = Easing.EASE_IN)!!
+        timeline = KeyframeEdits.setKey(timeline, v.id, AnimTarget.effect("blur"), src(1.0), 0f)!!
+        val audio = TimelineOps.linkedClipIds(timeline, v.id).mapNotNull { timeline.findClip(it) }.firstOrNull { it.type == MediaType.AUDIO }
+        if (audio != null) {
+            timeline = KeyframeEdits.setKey(timeline, audio.id, AnimTarget.VOLUME, audio.sourceAt(audio.startUs), 0f, easing = Easing.EASE_IN)!!
+            timeline = KeyframeEdits.setKey(timeline, audio.id, AnimTarget.VOLUME, audio.sourceAt(audio.endUs), -40f)!!
+        }
+        val lane = if (volume && audio != null) LaneKey(audio.id, AnimTarget.VOLUME.key) else LaneKey(v.id, AnimTarget.SCALE.key)
+        return base.copy(
+            project = base.project.copy(timeline = timeline),
+            selectedClipIds = TimelineOps.linkedClipIds(timeline, v.id),
+            activeLane = lane,
+            selectedKeyframes = if (volume) emptySet() else setOf(KeyframeRef(v.id, AnimTarget.SCALE.key, src(0.7))),
+            hasKeyframeClipboard = true,
         )
     }
 

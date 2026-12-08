@@ -3,6 +3,7 @@ package com.tingeltangel.videoeditor.engine.android.video
 import android.opengl.GLES11Ext
 import android.opengl.GLES30
 import com.tingeltangel.videoeditor.core.model.ClipLook
+import com.tingeltangel.videoeditor.core.model.ClipTransform
 import com.tingeltangel.videoeditor.core.model.ColorParam
 import com.tingeltangel.videoeditor.core.model.ResolvedTransition
 import com.tingeltangel.videoeditor.core.model.TransitionType
@@ -71,7 +72,14 @@ class VideoCompositor(luts: LutLibrary?) {
         setups.clear()
     }
 
-    fun setupFor(look: ClipLook): GradeSetup = setups.getOrPut(look) { GradeSetup(look, luts) }
+    /**
+     * Farbstufen hängen nur von der Farbkorrektur ab – Schlüssel ohne Effekte und Transformation,
+     * damit animierte Clips (neuer Look in jedem Bild) den Cache nicht ständig neu füllen.
+     */
+    fun setupFor(look: ClipLook): GradeSetup {
+        val key = if (look.effects.isEmpty() && look.transform.isNeutral) look else look.copy(effects = emptyList(), transform = ClipTransform())
+        return setups.getOrPut(key) { GradeSetup(key, luts) }
+    }
 
     private fun draw(buffer: FloatBuffer) {
         buffer.position(0)

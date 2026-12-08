@@ -280,6 +280,16 @@ enum class VideoEffectType(val label: String, val params: List<VideoEffectParam>
 
     fun param(key: String): VideoEffectParam? = params.firstOrNull { it.key == key }
 
+    /** Regler, den die Effektintensität (Keyframes) skaliert – die Stärke des Effekts. */
+    val intensityKey: String
+        get() = when (this) {
+            GAUSSIAN_BLUR -> "radius"
+            MOTION_BLUR -> "length"
+            GLOW -> "intensity"
+            RGB_SPLIT -> "offset"
+            FILM_GRAIN, SHARPEN, CHROMATIC_ABERRATION, BLACK_WHITE, SEPIA -> "amount"
+        }
+
     val defaults: Map<String, Float> get() = params.associate { it.key to it.default }
 }
 
@@ -378,7 +388,8 @@ object LookEdits {
                     if (clip.id !in targets) return@map clip
                     val look = transform(clip.look)
                     if (look != clip.look) changed = true
-                    clip.copy(look = look)
+                    // Keyframes entfernter Effekte fallen weg
+                    KeyframeEdits.prune(clip.copy(look = look))
                 },
             )
         }

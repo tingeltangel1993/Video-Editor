@@ -8,7 +8,9 @@ import com.tingeltangel.videoeditor.core.model.ProjectSettings
 import com.tingeltangel.videoeditor.core.model.Timeline
 import com.tingeltangel.videoeditor.core.model.TimelineOps
 import com.tingeltangel.videoeditor.core.model.Track
-import com.tingeltangel.videoeditor.core.model.VolumeKeyframe
+import com.tingeltangel.videoeditor.core.model.AnimProperty
+import com.tingeltangel.videoeditor.core.model.Easing
+import com.tingeltangel.videoeditor.core.model.Keyframe
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -129,11 +131,53 @@ class AudioMixerTest {
         near(0.5f * 0.7071f, out[(rate * 1.75).toInt() * 2], 0.005f, "halb ausgeblendet")
         assertTrue("Ende still", abs(out[(rate * 2 - 2) * 2]) < 0.01f)
 
-        val keyed = project(plainBus(), "A1" to listOf(clip("c", "a") { it.copy(volumeKeyframes = listOf(VolumeKeyframe(0, 0f), VolumeKeyframe(2_000_000, -20f))) }))
+        val keyed = project(plainBus(), "A1" to listOf(clip("c", "a") { it.copy(keyframes = mapOf(AnimProperty.VOLUME.key to listOf(Keyframe(0, 0f), Keyframe(2_000_000, -20f)))) }))
         val k = render(AudioMixer(rate), MixPlan.build(keyed, rate), mapOf("a" to dc(0.5f)), 2.5)
         near(0.5f, k[100], 0.005f)
         near(0.5f * 0.3162f, k[rate * 2], 0.005f, "−10 dB bei 1 s")
         near(0.05f, k[(rate * 2.2).toInt() * 2], 0.002f, "−20 dB gehalten")
+    }
+
+    @Test
+    fun easedVolumeKeyframesAreSampleExactAndIndependentOfBlockSize() {
+        // Musik beginnt laut (0 dB) und wird bis 3 s mit Ease In/Out auf −40 dB leiser
+        val keys = listOf(Keyframe(0, 0f, easing = Easing.EASE_IN_OUT), Keyframe(3_000_000, -40f))
+        val p = project(plainBus(limiter = false), "A1" to listOf(clip("c", "a", durationUs = 3_500_000) { it.copy(keyframes = mapOf(AnimProperty.VOLUME.key to keys)) }))
+        val plan = MixPlan.build(p, rate)
+        val source = mapOf("a" to dc(0.5f))
+        fun renderBlocks(blockFrames: Int): FloatArray {
+            val mixer = AudioMixer(rate, 2048)
+            val total = rate * 3
+            val out = FloatArray(total * 2)
+            val buf = FloatArray(2048 * 2)
+            var done = 0
+            while (done < total) {
+                val n = minOf(blockFrames, total - done)
+                mixer.render(plan, { source[it] }, done.toLong(), buf, n)
+                System.arraycopy(buf, 0, out, done * 2, n * 2)
+                done += n
+            }
+            return out
+        }
+        val realtime = renderBlocks(256) // Echtzeit-Wiedergabe
+        val offline = renderBlocks(2048) // Offline-Export
+        val odd = renderBlocks(333)
+        for (i in realtime.indices) {
+            assertTrue("Sample $i: Echtzeit ${realtime[i]} ≠ Export ${offline[i]}", realtime[i] == offline[i] && odd[i] == offline[i])
+        }
+        // Pegel folgt der Ease-In/Out-Kurve in dB
+        fun db(frame: Int) = 20f * kotlin.math.log10(realtime[frame * 2] / 0.5f)
+        near(0f, db(10), 0.05f, "laut am Anfang")
+        near(-40f * 0.0625f, db(rate * 3 / 4), 0.05f, "nach 0,75 s erst wenig leiser")
+        near(-20f, db(rate * 3 / 2), 0.05f, "Mitte")
+        near(-40f * 0.9375f, db(rate * 9 / 4), 0.05f, "langsam am Ende")
+        // stetig leiser, ohne Sprünge
+        var last = 1f
+        for (f in 0 until rate * 3 step 64) {
+            val v = realtime[f * 2]
+            assertTrue("wird leiser bei $f", v <= last + 1e-6f)
+            last = v
+        }
     }
 
     @Test

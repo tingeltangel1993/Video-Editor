@@ -178,16 +178,27 @@ class AudioMixer(val sampleRate: Int, val maxBlockFrames: Int = 2048) {
                     if (count <= 0) continue
                     val offset = (from - readStart).toInt()
                     source.read(planClip.sourceStartFrame + (from - planClip.startFrame), readBuffer, 0, count)
-                    // Clip-Verstärkung an Anfang und Ende des Teilstücks, dazwischen linear
-                    val g0 = planClip.clip.gainAt(plan.framesToUs(from))
-                    val g1 = planClip.clip.gainAt(plan.framesToUs(to))
-                    val step = (g1 - g0) / count
-                    var g = g0
-                    for (i in 0 until count) {
-                        val o = (offset + i) * 2
-                        trackBuffer[o] += readBuffer[i * 2] * g
-                        trackBuffer[o + 1] += readBuffer[i * 2 + 1] * g
-                        g += step
+                    // Clip-Verstärkung (Lautstärke · Keyframe-Hüllkurve · Fades) exakt an einem festen
+                    // Raster der Timeline (alle GAIN_GRID Frames), dazwischen linear. Das Raster hängt
+                    // nicht von der Blockgröße ab: Echtzeit-Wiedergabe und Offline-Export liefern
+                    // dieselben Samples.
+                    val clip = planClip.clip
+                    var i = 0
+                    while (i < count) {
+                        val frame = from + i
+                        val cell = Math.floorDiv(frame, GAIN_GRID)
+                        val cellStart = cell * GAIN_GRID
+                        val ga = clip.gainAt(plan.framesToUs(cellStart))
+                        val gb = clip.gainAt(plan.framesToUs(cellStart + GAIN_GRID))
+                        val slope = (gb - ga) / GAIN_GRID
+                        val end = min(count.toLong(), cellStart + GAIN_GRID - from).toInt()
+                        while (i < end) {
+                            val g = ga + slope * (from + i - cellStart)
+                            val o = (offset + i) * 2
+                            trackBuffer[o] += readBuffer[i * 2] * g
+                            trackBuffer[o + 1] += readBuffer[i * 2 + 1] * g
+                            i++
+                        }
                     }
                     hasSignal = true
                 }
@@ -321,6 +332,9 @@ class AudioMixer(val sampleRate: Int, val maxBlockFrames: Int = 2048) {
     }
 
     companion object {
+        /** Raster der Clip-Verstärkung in Frames (≈ 1,3 ms bei 48 kHz). */
+        const val GAIN_GRID = 64L
+
         /** −0,3 dBFS */
         const val LIMITER_CEILING = 0.966f
         const val LIMITER_RELEASE_S = 0.08

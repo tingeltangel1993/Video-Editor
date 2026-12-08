@@ -74,7 +74,7 @@ data class Timeline(
 @Serializable
 enum class TrackType { VIDEO, AUDIO }
 
-/** Lautstärkepunkt eines Clips: [sourceUs] = Zeit in der Quelldatei, [gainDb] = Pegel dort. */
+/** Lautstärkepunkt des alten Formats (bis 0.9) – beim Laden in [Clip.keyframes] überführt. */
 @Serializable
 data class VolumeKeyframe(val sourceUs: Long, val gainDb: Float)
 
@@ -135,17 +135,19 @@ data class Clip(
     /** Länge der Ein- und Ausblendung. */
     val fadeInUs: Long = 0L,
     val fadeOutUs: Long = 0L,
-    /**
-     * Lautstärke-Keyframes, verankert an der Quellzeit: Trimmen und Teilen verschieben sie nicht
-     * gegenüber dem Ton. Zwischen Keyframes wird in dB linear interpoliert; der Wert wird zur
-     * Clip-Lautstärke addiert.
-     */
+    /** Nur zum Lesen alter Projekte (siehe [ProjectMigrations]); neue Keyframes stehen in [keyframes]. */
     val volumeKeyframes: List<VolumeKeyframe> = emptyList(),
     /** Bild: Farbkorrektur, Kurven, LUT, Effekte und Transformation. Wirkt nur auf Video und Bilder. */
     val look: ClipLook = ClipLook(),
     /** Übergang am Anfang (bei einem direkt anschließenden Vorgänger: Schnittübergang) und am Ende. */
     val transitionIn: Transition? = null,
     val transitionOut: Transition? = null,
+    /**
+     * Keyframe-Animationen je Eigenschaft ([AnimTarget.key] → nach Quellzeit sortierte Keyframes):
+     * Position, Skalierung, Rotation, Transparenz, Effektintensität (Bild) und Lautstärke (Ton,
+     * in dB zur Clip-Lautstärke addiert).
+     */
+    val keyframes: Map<String, List<Keyframe>> = emptyMap(),
 ) {
     val endUs: Long get() = startUs + durationUs
 

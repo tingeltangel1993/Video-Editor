@@ -258,10 +258,10 @@ private fun ClipAudioEditor(
             PanelIcon(Icons.Rounded.RemoveCircleOutline, "Keyframe löschen", enabled = key != null) { actions.onRemoveKeyframe() }
             PanelIcon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Nächster Keyframe") { actions.onJumpKeyframe(1) }
             Text(
-                when (clip.volumeKeyframes.size) {
+                when (clip.keys(AnimTarget.VOLUME).size) {
                     0 -> "keine"
                     1 -> "1 Keyframe"
-                    else -> "${clip.volumeKeyframes.size} Keyframes"
+                    else -> "${clip.keys(AnimTarget.VOLUME).size} Keyframes"
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = VeColors.TextTertiary,

@@ -65,7 +65,9 @@ fun ToolPanelHorizontal(project: Project, state: EditorUiState, playback: Playba
         } else if (state.activeCategory == ToolCategory.COLOR) {
             ColorPanel(project, state, actions, Modifier.fillMaxWidth().height(258.dp))
         } else if (state.activeCategory == ToolCategory.EFFECTS) {
-            VideoFxPanel(project, state, actions, Modifier.fillMaxWidth().height(258.dp))
+            VideoFxPanel(project, state, actions, Modifier.fillMaxWidth().height(258.dp), playback.positionUs)
+        } else if (state.activeCategory == ToolCategory.KEYFRAMES) {
+            KeyframePanel(project, state, playback, actions, Modifier.fillMaxWidth().height(258.dp))
         } else LazyRow(
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -135,7 +137,9 @@ fun ToolPanelVertical(project: Project, state: EditorUiState, playback: Playback
         } else if (state.activeCategory == ToolCategory.COLOR) {
             ColorPanel(project, state, actions, Modifier.fillMaxWidth().weight(1f))
         } else if (state.activeCategory == ToolCategory.EFFECTS) {
-            VideoFxPanel(project, state, actions, Modifier.fillMaxWidth().weight(1f))
+            VideoFxPanel(project, state, actions, Modifier.fillMaxWidth().weight(1f), playback.positionUs)
+        } else if (state.activeCategory == ToolCategory.KEYFRAMES) {
+            KeyframePanel(project, state, playback, actions, Modifier.fillMaxWidth().weight(1f))
         } else LazyVerticalGrid(
             columns = GridCells.Fixed(3),
             contentPadding = PaddingValues(6.dp),

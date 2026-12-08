@@ -73,6 +73,8 @@ import com.tingeltangel.videoeditor.core.model.LookSection
 import com.tingeltangel.videoeditor.core.model.TransformParam
 import com.tingeltangel.videoeditor.core.model.TransitionEdge
 import com.tingeltangel.videoeditor.core.model.TransitionRef
+import com.tingeltangel.videoeditor.core.model.Easing
+import com.tingeltangel.videoeditor.core.model.KeyframeRef
 import com.tingeltangel.videoeditor.core.model.TransitionType
 import com.tingeltangel.videoeditor.core.model.VideoEffectType
 import com.tingeltangel.videoeditor.core.model.Wheel
@@ -191,6 +193,20 @@ class EditorActions(
     val onSetTransitionParam: (TransitionRef, String, Float) -> Unit = { _, _, _ -> },
     val onRemoveTransition: (TransitionRef) -> Unit = {},
     val onApplyTransitionToAll: (TransitionRef) -> Unit = {},
+    // Keyframes
+    val onSelectKeyframeLane: (LaneKey) -> Unit = {},
+    val onSelectKeyframe: (KeyframeRef?, Boolean) -> Unit = { _, _ -> },
+    val onToggleKeyframe: (LaneKey?) -> Unit = {},
+    val onSetKeyframedValue: (LaneKey, Float, Float?) -> Unit = { _, _, _ -> },
+    val onBeginKeyframeDrag: (KeyframeRef) -> Unit = {},
+    val onDragKeyframes: (Long) -> Unit = {},
+    val onEndKeyframeDrag: () -> Unit = {},
+    val onSetKeyframeValue: (KeyframeRef, Float) -> Unit = { _, _ -> },
+    val onSetKeyframeEasing: (Easing) -> Unit = {},
+    val onDeleteKeyframes: () -> Unit = {},
+    val onCopyKeyframes: () -> Unit = {},
+    val onPasteKeyframes: () -> Unit = {},
+    val onJumpToAnyKeyframe: (Int) -> Unit = {},
 )
 
 @Composable
@@ -320,6 +336,19 @@ fun EditorScreen(
             onSetTransitionParam = viewModel::setTransitionParam,
             onRemoveTransition = viewModel::removeTransition,
             onApplyTransitionToAll = viewModel::applyTransitionToAllCuts,
+            onSelectKeyframeLane = viewModel::selectKeyframeLane,
+            onSelectKeyframe = viewModel::selectKeyframe,
+            onToggleKeyframe = viewModel::toggleKeyframe,
+            onSetKeyframedValue = viewModel::setKeyframedValue,
+            onBeginKeyframeDrag = viewModel::beginKeyframeDrag,
+            onDragKeyframes = viewModel::dragKeyframes,
+            onEndKeyframeDrag = viewModel::endKeyframeDrag,
+            onSetKeyframeValue = viewModel::setKeyframeValue,
+            onSetKeyframeEasing = viewModel::setKeyframeEasing,
+            onDeleteKeyframes = viewModel::deleteKeyframes,
+            onCopyKeyframes = viewModel::copyKeyframes,
+            onPasteKeyframes = viewModel::pasteKeyframes,
+            onJumpToAnyKeyframe = viewModel::jumpToAnyKeyframe,
         )
     }
 

@@ -11,7 +11,8 @@ import com.tingeltangel.videoeditor.core.model.Project
 import com.tingeltangel.videoeditor.core.model.ProjectSettings
 import com.tingeltangel.videoeditor.core.model.Timeline
 import com.tingeltangel.videoeditor.core.model.TimelineOps
-import com.tingeltangel.videoeditor.core.model.VolumeKeyframe
+import com.tingeltangel.videoeditor.core.model.AnimProperty
+import com.tingeltangel.videoeditor.core.model.Keyframe
 import com.tingeltangel.videoeditor.engine.android.AndroidMediaProbe
 import com.tingeltangel.videoeditor.engine.android.AudioConformer
 import com.tingeltangel.videoeditor.engine.android.PreviewEditorEngine
@@ -187,7 +188,7 @@ class AudioEngineDeviceTest {
 
             // Keyframes auf A1: 0 dB bis 1 s, Rampe auf −20 dB bei 1,5 s, danach gehalten
             val keyed = project(
-                clips = mapOf("A1" to clip("A1") { it.copy(volumeKeyframes = listOf(VolumeKeyframe(1_000_000, 0f), VolumeKeyframe(1_500_000, -20f))) }),
+                clips = mapOf("A1" to clip("A1") { it.copy(keyframes = mapOf(AnimProperty.VOLUME.key to listOf(Keyframe(1_000_000, 0f), Keyframe(1_500_000, -20f)))) }),
             )
             near("Keyframe vorher", reference.getValue("A1"), levels(keyed, 0.2, 0.9).getValue("A1"))
             near("Keyframe −20 dB", reference.getValue("A1") - 20, levels(keyed, 2.0, 2.8).getValue("A1"), 0.5)

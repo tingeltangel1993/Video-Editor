@@ -54,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -78,6 +79,8 @@ import com.tingeltangel.videoeditor.core.model.CurveMath
 import com.tingeltangel.videoeditor.core.model.CurvePoint
 import com.tingeltangel.videoeditor.core.model.LookSection
 import com.tingeltangel.videoeditor.core.model.Project
+import com.tingeltangel.videoeditor.core.model.lookAtTimeline
+import com.tingeltangel.videoeditor.core.model.KeyframeEdits
 import com.tingeltangel.videoeditor.core.model.RgbCurves
 import com.tingeltangel.videoeditor.core.model.TransformParam
 import com.tingeltangel.videoeditor.core.model.VideoEffect
@@ -155,7 +158,7 @@ private fun GpuBadge() {
 
 /** Beschrifteter Regler; Antippen des Namens setzt auf den Standardwert. */
 @Composable
-private fun LookSlider(
+internal fun LookSlider(
     label: String,
     value: Float,
     min: Float,
@@ -163,9 +166,10 @@ private fun LookSlider(
     default: Float,
     valueText: String,
     description: String,
+    modifier: Modifier = Modifier,
     onChange: (Float) -> Unit,
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(32.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier.height(32.dp)) {
         Text(
             label,
             style = MaterialTheme.typography.labelMedium,
@@ -590,7 +594,7 @@ private fun LutRow(name: String, detail: String, selected: Boolean, onDelete: ((
 
 /** Kategorie „Effekte“: Effektliste des Clips (Reihenfolge = Verarbeitung) und Transformation. */
 @Composable
-fun VideoFxPanel(project: Project, state: EditorUiState, actions: EditorActions, modifier: Modifier = Modifier) {
+fun VideoFxPanel(project: Project, state: EditorUiState, actions: EditorActions, modifier: Modifier = Modifier, positionUs: Long = 0L) {
     val clips = state.selectedVisualClips
     val tab = state.fxTab
     Column(modifier.background(VeColors.Surface).testTag("fx_panel")) {
@@ -615,11 +619,29 @@ fun VideoFxPanel(project: Project, state: EditorUiState, actions: EditorActions,
         when (tab) {
             FxTab.TRANSITIONS -> Unit
             FxTab.EFFECTS -> EffectList(clip.look.effects, actions, content)
-            FxTab.TRANSFORM -> Column(content.verticalScroll(rememberScrollState()).padding(horizontal = 10.dp)) {
+            FxTab.TRANSFORM -> Column(content.verticalScroll(rememberScrollState()).padding(start = 2.dp, end = 10.dp)) {
+                // Werte am Abspielkopf; animierte Eigenschaften bekommen beim Ändern einen Keyframe
+                val look = clip.lookAtTimeline(positionUs.coerceIn(clip.startUs, clip.endUs))
+                val frame = project.settings.frameRate.frameDurationUs
                 TransformParam.entries.forEach { param ->
-                    val value = param.read(clip.look.transform)
-                    LookSlider(param.label, value, param.min, param.max, param.default, "${fmt(value, signed = param != TransformParam.OPACITY && param != TransformParam.SCALE)} ${param.unit}", param.label) {
-                        actions.onSetTransform(param, it)
+                    val value = param.read(look.transform)
+                    val target = KeyframeUi.targetOf(param)
+                    val here = KeyframeEdits.keyAt(clip, target, positionUs, frame / 2) != null
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        DiamondButton(
+                            filled = here,
+                            description = "Keyframe ${param.label}",
+                            enabled = positionUs in clip.startUs..clip.endUs,
+                            size = 30.dp,
+                        ) { actions.onToggleKeyframe(LaneKey(clip.id, target.key)) }
+                        LookSlider(
+                            param.label, value, param.min, param.max, param.default,
+                            "${fmt(value, signed = param != TransformParam.OPACITY && param != TransformParam.SCALE)} ${param.unit}",
+                            param.label,
+                            Modifier.weight(1f),
+                        ) {
+                            actions.onSetTransform(param, it)
+                        }
                     }
                 }
             }

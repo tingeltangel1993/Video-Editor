@@ -6,6 +6,16 @@ import com.tingeltangel.videoeditor.core.data.InMemoryPresetRepository
 import com.tingeltangel.videoeditor.core.data.LutInfo
 import com.tingeltangel.videoeditor.core.data.LutRepository
 import com.tingeltangel.videoeditor.core.model.ClipLook
+import com.tingeltangel.videoeditor.core.model.AnimTarget
+import com.tingeltangel.videoeditor.core.model.Easing
+import com.tingeltangel.videoeditor.core.model.KeyframeClipboard
+import com.tingeltangel.videoeditor.core.model.KeyframeEdits
+import com.tingeltangel.videoeditor.core.model.KeyframeRef
+import com.tingeltangel.videoeditor.core.model.isAnimated
+import com.tingeltangel.videoeditor.core.model.keys
+import com.tingeltangel.videoeditor.core.model.sourceAt
+import com.tingeltangel.videoeditor.core.model.timelineAt
+import com.tingeltangel.videoeditor.core.model.valueAt
 import com.tingeltangel.videoeditor.core.model.ColorParam
 import com.tingeltangel.videoeditor.core.model.CurveChannel
 import com.tingeltangel.videoeditor.core.model.CurvePoint
@@ -99,7 +109,21 @@ data class EditorUiState(
     val hasLookClipboard: Boolean = false,
     /** Ausgewählter Übergang (Bearbeitung in Effekte → Übergänge). */
     val selectedTransition: TransitionRef? = null,
+    /** Ausgewählte Keyframes (Keyframe-Editor). */
+    val selectedKeyframes: Set<KeyframeRef> = emptySet(),
+    /** Aktive Eigenschaft im Keyframe-Editor (Werte-Regler, Kurvenansicht). */
+    val activeLane: LaneKey? = null,
+    val hasKeyframeClipboard: Boolean = false,
 ) {
+    /** Ziel des Keyframe-Editors: der erste Bildclip und der erste Tonclip der Auswahl. */
+    val keyframeClips: List<Clip>
+        get() {
+            val timeline = project?.timeline ?: return emptyList()
+            val ids = if (linkedSelection) ClipEdits.expandLinks(timeline, selectedClipIds) else selectedClipIds
+            val clips = ids.mapNotNull { timeline.findClip(it) }.sortedBy { it.startUs }
+            return listOfNotNull(clips.firstOrNull(LookEdits::isVisual), clips.firstOrNull { it.type == MediaType.AUDIO })
+        }
+
     /** Ausgewählte Video-/Bildclips (Ziel der Farb- und Effektbearbeitung). */
     val selectedVisualClips: List<Clip>
         get() {
@@ -255,7 +279,7 @@ class EditorViewModel(
         val timeline = state.project?.timeline ?: return
         if (clipId == null || timeline.findClip(clipId) == null) {
             if (!state.multiSelect) clearSelection()
-            _uiState.update { it.copy(selectedTransition = null) }
+            _uiState.update { it.copy(selectedTransition = null, selectedKeyframes = emptySet()) }
             return
         }
         val group = group(timeline, clipId)
@@ -264,7 +288,7 @@ class EditorViewModel(
             clipId in state.selectedClipIds -> state.selectedClipIds - group
             else -> state.selectedClipIds + group
         }
-        _uiState.update { it.copy(selectedClipIds = selection, selectedTransition = null) }
+        _uiState.update { it.copy(selectedClipIds = selection, selectedTransition = null, selectedKeyframes = it.selectedKeyframes.filterTo(mutableSetOf()) { k -> k.clipId in selection }) }
     }
 
     /**
@@ -407,7 +431,37 @@ class EditorViewModel(
 
     fun setColor(param: ColorParam, value: Float) = applyLook("color:${param.key}") { t, ids -> LookEdits.setAdjust(t, ids, param, value) }
 
-    fun setTransform(param: TransformParam, value: Float) = applyLook("transform:${param.name}") { t, ids -> LookEdits.setTransform(t, ids, param, value) }
+    /**
+     * Transformation ändern. Ist die Eigenschaft eines Clips animiert, wird am Abspielkopf ein
+     * Keyframe gesetzt bzw. geändert (Auto-Keyframe), sonst der feste Wert.
+     */
+    fun setTransform(param: TransformParam, value: Float) = applyLook("transform:${param.name}:${playheadFrame()}") { t, ids ->
+        val target = KeyframeUi.targetOf(param)
+        var result = t
+        var changed = false
+        val position = playheadFrame()
+        for (id in ids) {
+            val clip = result.findClip(id) ?: continue
+            val next = if (clip.isAnimated(target)) {
+                if (position < clip.startUs || position > clip.endUs) continue
+                val source = clip.sourceAt(position)
+                val x = if (param == TransformParam.POSITION_Y) clip.valueAt(target, source) else value / 100f * (if (param == TransformParam.ROTATION) 100f else 1f)
+                val y = when {
+                    param == TransformParam.POSITION_Y -> value / 100f
+                    target.property.isTwoDimensional -> clip.valueAt(target, source, y = true)
+                    else -> 0f
+                }
+                KeyframeEdits.setKey(result, id, target, source, x, y, toleranceUs = keyframeTolerance)
+            } else {
+                LookEdits.setTransform(result, setOf(id), param, value)
+            }
+            if (next != null) {
+                result = next
+                changed = true
+            }
+        }
+        if (changed) result else null
+    }
 
     fun setWheel(wheel: Wheel, value: WheelValue) = applyLook("wheel:${wheel.name}") { t, ids -> LookEdits.setWheel(t, ids, wheel, value) }
 
@@ -863,6 +917,188 @@ class EditorViewModel(
         if (target != null) engine.playback.seekTo(target) else message("Kein weiterer Keyframe")
     }
 
+    // region Keyframes (alle Eigenschaften)
+
+    private var keyframeClipboard: KeyframeClipboard? = null
+    private var keyframeDragOrigin: Timeline? = null
+    private var keyframeDragRefs: Set<KeyframeRef> = emptySet()
+    private var keyframeDragId = 0
+
+    /** Clip und Eigenschaft einer Keyframe-Spur, wenn sie zur aktuellen Auswahl gehört. */
+    private fun lane(key: LaneKey?): Pair<Clip, AnimTarget>? {
+        val clips = _uiState.value.keyframeClips
+        if (key != null) {
+            val clip = clips.firstOrNull { it.id == key.clipId }
+            val target = AnimTarget.of(key.targetKey)
+            if (clip != null && target != null && KeyframeEdits.supports(clip, target)) return clip to target
+        }
+        val first = clips.firstOrNull() ?: return null
+        return KeyframeEdits.targets(first).firstOrNull()?.let { first to it }
+    }
+
+    fun selectKeyframeLane(key: LaneKey) = _uiState.update { it.copy(activeLane = key) }
+
+    /** Keyframe auswählen ([additive]: zur Auswahl hinzufügen/entfernen) und den Abspielkopf daraufsetzen. */
+    fun selectKeyframe(ref: KeyframeRef?, additive: Boolean) {
+        if (ref == null) {
+            _uiState.update { it.copy(selectedKeyframes = emptySet()) }
+            return
+        }
+        val clip = _uiState.value.project?.timeline?.findClip(ref.clipId) ?: return
+        _uiState.update { state ->
+            val selection = when {
+                !additive -> setOf(ref)
+                ref in state.selectedKeyframes -> state.selectedKeyframes - ref
+                else -> state.selectedKeyframes + ref
+            }
+            state.copy(selectedKeyframes = selection, activeLane = LaneKey(ref.clipId, ref.targetKey))
+        }
+        engine.playback.seekTo(clip.timelineAt(ref.sourceUs).coerceIn(clip.startUs, clip.endUs))
+    }
+
+    /** Keyframe der Eigenschaft am Abspielkopf setzen bzw. – wenn dort einer ist – entfernen. */
+    fun toggleKeyframe(key: LaneKey?) {
+        val project = _uiState.value.project ?: return
+        val (clip, target) = lane(key ?: _uiState.value.activeLane) ?: return message("Wähle zuerst einen Clip aus")
+        val position = playheadFrame()
+        if (position < clip.startUs || position > clip.endUs) return message("Der Abspielkopf liegt nicht in „${clip.name}“")
+        val laneKey = LaneKey(clip.id, target.key)
+        val existing = KeyframeEdits.keyAt(clip, target, position, keyframeTolerance)
+        if (existing != null) {
+            val result = KeyframeEdits.remove(project.timeline, clip.id, target, setOf(existing.sourceUs)) ?: return lockedMessage()
+            applyTimeline(result)
+            _uiState.update { it.copy(activeLane = laneKey) }
+        } else {
+            val result = KeyframeEdits.addAt(project.timeline, clip.id, target, position, keyframeTolerance) ?: return lockedMessage()
+            applyTimeline(result)
+            _uiState.update { it.copy(activeLane = laneKey, selectedKeyframes = setOf(KeyframeRef(clip.id, target.key, clip.sourceAt(position)))) }
+        }
+    }
+
+    /**
+     * Wert einer Eigenschaft am Abspielkopf (Regler im Keyframe-Editor). Animierte Eigenschaften
+     * bekommen dort einen Keyframe (neu oder geändert); bei nicht animierter Transformation ändert
+     * sich der feste Wert, Effektintensität und Lautstärke beginnen eine Animation.
+     */
+    fun setKeyframedValue(key: LaneKey, value: Float, valueY: Float?) {
+        val project = _uiState.value.project ?: return
+        val (clip, target) = lane(key) ?: return
+        val position = playheadFrame()
+        val transformParams = KeyframeUi.transformParams(target.property)
+        val result = if (!clip.isAnimated(target) && transformParams.isNotEmpty()) {
+            var t: Timeline? = project.timeline
+            t = LookEdits.setTransform(t!!, setOf(clip.id), transformParams[0], value * target.property.displayFactor) ?: t
+            if (valueY != null && transformParams.size > 1) t = LookEdits.setTransform(t!!, setOf(clip.id), transformParams[1], valueY * target.property.displayFactor) ?: t
+            t.takeIf { it != project.timeline }
+        } else {
+            if (position < clip.startUs || position > clip.endUs) return message("Der Abspielkopf liegt nicht in „${clip.name}“")
+            val source = clip.sourceAt(position)
+            val y = valueY ?: if (target.property.isTwoDimensional) clip.valueAt(target, source, y = true) else 0f
+            KeyframeEdits.setKey(project.timeline, clip.id, target, source, value, y, toleranceUs = keyframeTolerance)
+        } ?: return
+        applyTimeline(result, coalesce = "kfset:$key:$position")
+        _uiState.update { it.copy(activeLane = key) }
+    }
+
+    /** Beginn eines Zugs an einem Keyframe: ist er ausgewählt, wandert die ganze Auswahl mit. */
+    fun beginKeyframeDrag(ref: KeyframeRef) {
+        val state = _uiState.value
+        val timeline = state.project?.timeline ?: return
+        val refs = if (ref in state.selectedKeyframes) state.selectedKeyframes else setOf(ref)
+        keyframeDragOrigin = timeline
+        keyframeDragRefs = refs
+        keyframeDragId++
+        _uiState.update { it.copy(selectedKeyframes = refs, activeLane = LaneKey(ref.clipId, ref.targetKey)) }
+    }
+
+    /** Zug um [deltaUs] seit Beginn (auf ganze Bilder gerundet). */
+    fun dragKeyframes(deltaUs: Long) {
+        val origin = keyframeDragOrigin ?: return
+        val frame = frameRate.frameDurationUs
+        val snapped = Math.round(deltaUs.toDouble() / frame) * frame
+        val result = KeyframeEdits.move(origin, keyframeDragRefs, snapped, keyframeTolerance) ?: return
+        applyTimeline(result.timeline, coalesce = "kfdrag:$keyframeDragId")
+        _uiState.update { it.copy(selectedKeyframes = result.moved) }
+    }
+
+    fun endKeyframeDrag() {
+        keyframeDragOrigin = null
+        keyframeDragRefs = emptySet()
+    }
+
+    /** Wert eines Keyframes direkt ändern (senkrechter Zug in der Kurvenansicht). */
+    fun setKeyframeValue(ref: KeyframeRef, value: Float) {
+        val project = _uiState.value.project ?: return
+        KeyframeEdits.setValue(project.timeline, ref, value)?.let { applyTimeline(it, coalesce = "kfval:$ref") }
+    }
+
+    /** Keyframes, auf die sich Verlauf/Löschen beziehen: Auswahl, sonst der Keyframe am Abspielkopf. */
+    private fun keyframeTargets(): Set<KeyframeRef> {
+        val state = _uiState.value
+        if (state.selectedKeyframes.isNotEmpty()) return state.selectedKeyframes
+        val (clip, target) = lane(state.activeLane) ?: return emptySet()
+        val key = KeyframeEdits.keyAt(clip, target, playheadFrame(), keyframeTolerance) ?: return emptySet()
+        return setOf(KeyframeRef(clip.id, target.key, key.sourceUs))
+    }
+
+    fun setKeyframeEasing(easing: Easing) {
+        val project = _uiState.value.project ?: return
+        val refs = keyframeTargets()
+        if (refs.isEmpty()) return message("Wähle einen Keyframe aus – der Verlauf gilt bis zum nächsten Keyframe")
+        KeyframeEdits.setEasing(project.timeline, refs, easing)?.let { applyTimeline(it) }
+    }
+
+    fun deleteKeyframes() {
+        val project = _uiState.value.project ?: return
+        val refs = keyframeTargets()
+        if (refs.isEmpty()) return message("Kein Keyframe ausgewählt")
+        val result = KeyframeEdits.removeRefs(project.timeline, refs) ?: return lockedMessage()
+        applyTimeline(result)
+        _uiState.update { it.copy(selectedKeyframes = emptySet()) }
+        message(if (refs.size == 1) "Keyframe gelöscht" else "${refs.size} Keyframes gelöscht")
+    }
+
+    /** Ausgewählte Keyframes kopieren (ohne Auswahl: alle der aktiven Eigenschaft). */
+    fun copyKeyframes() {
+        val state = _uiState.value
+        val timeline = state.project?.timeline ?: return
+        val refs = state.selectedKeyframes.ifEmpty {
+            val (clip, target) = lane(state.activeLane) ?: return
+            clip.keys(target).mapTo(mutableSetOf()) { KeyframeRef(clip.id, target.key, it.sourceUs) }
+        }
+        val board = KeyframeEdits.copy(timeline, refs)
+        if (board.isEmpty) return message("Keine Keyframes zum Kopieren")
+        keyframeClipboard = board
+        _uiState.update { it.copy(hasKeyframeClipboard = true) }
+        message(if (board.entries.size == 1) "1 Keyframe kopiert" else "${board.entries.size} Keyframes kopiert")
+    }
+
+    /** Kopierte Keyframes ab dem Abspielkopf in die ausgewählten Clips einfügen. */
+    fun pasteKeyframes() {
+        val state = _uiState.value
+        val timeline = state.project?.timeline ?: return
+        val board = keyframeClipboard ?: return message("Zuerst Keyframes kopieren")
+        val clips = state.keyframeClips.map { it.id }
+        if (clips.isEmpty()) return message("Wähle einen Clip aus, in den eingefügt wird")
+        val (result, pasted) = KeyframeEdits.paste(timeline, clips, board, playheadFrame(), keyframeTolerance)
+            ?: return message("Die Keyframes passen an dieser Stelle in keinen ausgewählten Clip")
+        applyTimeline(result)
+        _uiState.update { it.copy(selectedKeyframes = pasted) }
+        message(if (pasted.size == 1) "1 Keyframe eingefügt" else "${pasted.size} Keyframes eingefügt")
+    }
+
+    /** Zum vorherigen (−1) oder nächsten (+1) Keyframe der Clips im Keyframe-Editor springen. */
+    fun jumpToAnyKeyframe(direction: Int) {
+        val position = playback.value.positionUs
+        val positions = _uiState.value.keyframeClips.flatMap { KeyframeEdits.positions(it) }.distinct().sorted()
+        val target = if (direction > 0) positions.firstOrNull { it > position + keyframeTolerance } else positions.lastOrNull { it < position - keyframeTolerance }
+        if (target != null) engine.playback.seekTo(target) else message("Kein weiterer Keyframe")
+    }
+
+    private fun lockedMessage() = message("Die Spur ist gesperrt")
+
+    // endregion
+
     fun setTrackPan(trackId: String, pan: Float) {
         val project = _uiState.value.project ?: return
         applyTimeline(AudioEdits.setTrackPan(project.timeline, trackId, pan), coalesce = "pan:$trackId")
@@ -991,6 +1227,13 @@ class EditorViewModel(
                 focusedTrackId = state.focusedTrackId?.takeIf { updated.timeline.track(it) != null },
             ).let { next -> if (next.openEffectId != null && next.openEffect == null) next.copy(openEffectId = null) else next }
                 .let { next -> if (next.selectedTransition != null && TransitionEdits.get(updated.timeline, next.selectedTransition) == null) next.copy(selectedTransition = null) else next }
+                .let { next ->
+                    val keys = next.selectedKeyframes.filterTo(mutableSetOf()) { ref ->
+                        val clip = updated.timeline.findClip(ref.clipId)
+                        clip != null && AnimTarget.of(ref.targetKey)?.let { target -> clip.keys(target).any { it.sourceUs == ref.sourceUs } } == true
+                    }
+                    if (keys.size != next.selectedKeyframes.size) next.copy(selectedKeyframes = keys) else next
+                }
         }
         syncEngine(updated)
         viewModelScope.launch { repository.saveProject(updated) }

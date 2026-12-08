@@ -16,8 +16,9 @@ class AudioMixTest {
         gainDb: Float = 0f,
         fadeIn: Long = 0,
         fadeOut: Long = 0,
-        keys: List<VolumeKeyframe> = emptyList(),
-    ) = Clip("c", "a", "Ton", MediaType.AUDIO, start, duration, sourceIn, null, gainDb, fadeIn, fadeOut, keys)
+        keys: List<Keyframe> = emptyList(),
+    ) = Clip("c", "a", "Ton", MediaType.AUDIO, start, duration, sourceIn, null, gainDb, fadeIn, fadeOut,
+        keyframes = if (keys.isEmpty()) emptyMap() else mapOf(AnimProperty.VOLUME.key to keys))
 
     private fun near(expected: Float, actual: Float, tolerance: Float = 1e-3f) =
         assertTrue("erwartet $expected, war $actual", abs(expected - actual) <= tolerance)
@@ -58,7 +59,7 @@ class AudioMixTest {
 
     @Test
     fun keyframesInterpolateInDbAndHoldOutside() {
-        val c = clip(keys = listOf(VolumeKeyframe(1_000_000, 0f), VolumeKeyframe(3_000_000, -20f)))
+        val c = clip(keys = listOf(Keyframe(1_000_000, 0f), Keyframe(3_000_000, -20f)))
         near(0f, c.envelopeDbAt(1_000_000)) // Quelle 0 s: vor erstem Keyframe
         near(0f, c.envelopeDbAt(2_000_000)) // Quelle 1 s
         near(-10f, c.envelopeDbAt(3_000_000)) // Quelle 2 s
@@ -70,7 +71,7 @@ class AudioMixTest {
 
     @Test
     fun keyframesStayAnchoredToSourceWhenTrimming() {
-        val c = clip(keys = listOf(VolumeKeyframe(2_000_000, -12f)))
+        val c = clip(keys = listOf(Keyframe(2_000_000, -12f)))
         val t = TimelineOps.updateTrack(Timeline.default(), "A1") { it.copy(clips = listOf(c)) }
         val trimmed = ClipEdits.trim(t, setOf("c"), TrimEdge.START, 1_000_000, FrameRate.FPS_30, ClipEdits.SourceLimits.Unlimited)!!.timeline
         val after = trimmed.findClip("c")!!
@@ -81,7 +82,7 @@ class AudioMixTest {
 
     @Test
     fun splitKeepsFadesOutsideAndEnvelopeContinuous() {
-        val c = clip(fadeIn = 500_000, fadeOut = 500_000, keys = listOf(VolumeKeyframe(0, 0f), VolumeKeyframe(4_000_000, -24f)))
+        val c = clip(fadeIn = 500_000, fadeOut = 500_000, keys = listOf(Keyframe(0, 0f), Keyframe(4_000_000, -24f)))
         val t = TimelineOps.updateTrack(Timeline.default(), "A1") { it.copy(clips = listOf(c)) }
         var n = 0
         val split = TimelineOps.splitAt(t, 3_000_000, null) { "r${n++}" }
@@ -119,8 +120,8 @@ class AudioMixTest {
         assertEquals(1_000_000L, key!!.sourceUs)
         val changed = AudioEdits.setKeyframeGain(keyed, "c", key, -3f)!!
         near(-3f, changed.findClip("c")!!.envelopeDbAt(2_000_000))
-        val removed = AudioEdits.removeKeyframe(changed, "c", changed.findClip("c")!!.volumeKeyframes.single())!!
-        assertTrue(removed.findClip("c")!!.volumeKeyframes.isEmpty())
+        val removed = AudioEdits.removeKeyframe(changed, "c", changed.findClip("c")!!.keys(AnimTarget.VOLUME).single())!!
+        assertTrue(removed.findClip("c")!!.keyframes.isEmpty())
         assertNull("außerhalb des Clips", AudioEdits.addKeyframe(t, "c", 9_000_000))
 
         val panned = AudioEdits.setTrackPan(t, "A1", -2f)

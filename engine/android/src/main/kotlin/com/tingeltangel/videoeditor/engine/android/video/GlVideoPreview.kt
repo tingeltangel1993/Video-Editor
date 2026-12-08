@@ -11,6 +11,7 @@ import android.util.Log
 import android.view.Surface
 import com.tingeltangel.videoeditor.core.model.Clip
 import com.tingeltangel.videoeditor.core.model.ClipLook
+import com.tingeltangel.videoeditor.core.model.lookAt
 import com.tingeltangel.videoeditor.core.model.LayerPlan
 import com.tingeltangel.videoeditor.core.model.TransitionLayout
 import com.tingeltangel.videoeditor.core.model.MediaAsset
@@ -243,11 +244,12 @@ class GlVideoPreview(
             when (plan) {
                 is LayerPlan.Single -> {
                     val source = prepared(plan.clip, plan.sourceUs) ?: continue
-                    comp.drawLayer(source, plan.clip.look, width, height, fbo, frameIndex)
+                    // Keyframes: Look (Transformation, Effektintensität) an genau dieser Quellzeit
+                    comp.drawLayer(source, plan.clip.lookAt(plan.sourceUs), width, height, fbo, frameIndex)
                 }
                 is LayerPlan.Blend -> {
-                    val from = VideoCompositor.BlendSide(plan.from?.let { prepared(it, plan.fromSourceUs) }, plan.from?.look ?: ClipLook(), plan.fromBlack)
-                    val to = VideoCompositor.BlendSide(plan.to?.let { prepared(it, plan.toSourceUs) }, plan.to?.look ?: ClipLook(), plan.toBlack)
+                    val from = VideoCompositor.BlendSide(plan.from?.let { prepared(it, plan.fromSourceUs) }, plan.from?.lookAt(plan.fromSourceUs) ?: ClipLook(), plan.fromBlack)
+                    val to = VideoCompositor.BlendSide(plan.to?.let { prepared(it, plan.toSourceUs) }, plan.to?.lookAt(plan.toSourceUs) ?: ClipLook(), plan.toBlack)
                     comp.drawTransition(from, to, plan.resolved, plan.progress, width, height, fbo, frameIndex)
                 }
             }

@@ -21,6 +21,8 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.tingeltangel.videoeditor.core.model.AnimTarget
+import com.tingeltangel.videoeditor.core.model.keys
 import com.tingeltangel.videoeditor.core.model.AudioMath
 import com.tingeltangel.videoeditor.core.model.Clip
 import com.tingeltangel.videoeditor.core.model.FrameRate
@@ -81,7 +83,7 @@ class AudioUiTest {
             compose.waitUntil(5_000) { condition(stored()) }
         } catch (e: Throwable) {
             val t = stored()
-            throw AssertionError("$what – gespeichert: ${t.tracks.filter { it.clips.isNotEmpty() }.map { tr -> "${tr.id} vol=${tr.volume} pan=${tr.pan} m=${tr.isMuted} s=${tr.isSolo} ${tr.clips.map { c -> "${c.name} g=${c.gainDb} in=${c.fadeInUs} out=${c.fadeOutUs} k=${c.volumeKeyframes}" }}" }} master=${t.master}", e)
+            throw AssertionError("$what – gespeichert: ${t.tracks.filter { it.clips.isNotEmpty() }.map { tr -> "${tr.id} vol=${tr.volume} pan=${tr.pan} m=${tr.isMuted} s=${tr.isSolo} ${tr.clips.map { c -> "${c.name} g=${c.gainDb} in=${c.fadeInUs} out=${c.fadeOutUs} k=${c.keys(AnimTarget.VOLUME)}" }}" }} master=${t.master}", e)
         }
     }
 
@@ -156,20 +158,20 @@ class AudioUiTest {
             compose.onNodeWithTag("timeline_ruler").performTouchInput { click(Offset(keyAt2, height / 2f)) }
             compose.waitForIdle()
             compose.onNodeWithContentDescription("Keyframe setzen").performClick()
-            waitStored("Keyframe gesetzt") { it.findClip("musik")!!.volumeKeyframes.size == 1 }
+            waitStored("Keyframe gesetzt") { it.findClip("musik")!!.keys(AnimTarget.VOLUME).size == 1 }
             compose.waitFor(hasContentDescription("Keyframe-Pegel"))
             setProgress("Keyframe-Pegel", -20f)
-            waitStored("Keyframe −20 dB") { abs(it.findClip("musik")!!.volumeKeyframes.single().gainDb + 20f) < 0.01f }
-            assertEquals(2_000_000L, stored().findClip("musik")!!.volumeKeyframes.single().sourceUs)
+            waitStored("Keyframe −20 dB") { abs(it.findClip("musik")!!.keys(AnimTarget.VOLUME).single().value + 20f) < 0.01f }
+            assertEquals(2_000_000L, stored().findClip("musik")!!.keys(AnimTarget.VOLUME).single().sourceUs)
             val keyAt3 = x(3.016)
             compose.onNodeWithTag("timeline_ruler").performTouchInput { click(Offset(keyAt3, height / 2f)) }
             compose.waitForIdle()
             compose.onNodeWithContentDescription("Keyframe setzen").performClick()
-            waitStored("zweiter Keyframe") { it.findClip("musik")!!.volumeKeyframes.size == 2 }
+            waitStored("zweiter Keyframe") { it.findClip("musik")!!.keys(AnimTarget.VOLUME).size == 2 }
             compose.onNodeWithContentDescription("Vorheriger Keyframe").performClick()
             compose.waitForIdle()
             compose.onNodeWithContentDescription("Keyframe löschen").performClick()
-            waitStored("Keyframe bei 2 s gelöscht") { k -> k.findClip("musik")!!.volumeKeyframes.map { it.sourceUs } == listOf(3_000_000L) }
+            waitStored("Keyframe bei 2 s gelöscht") { k -> k.findClip("musik")!!.keys(AnimTarget.VOLUME).map { it.sourceUs } == listOf(3_000_000L) }
             TestMedia.screenshot("21_audio_clip")
 
             // Mixer: Fader, Panorama, stumm, solo, Master, Limiter

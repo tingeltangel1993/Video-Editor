@@ -122,7 +122,11 @@ import com.tingeltangel.videoeditor.core.model.TransitionKind
 import com.tingeltangel.videoeditor.core.model.TransitionLayout
 import com.tingeltangel.videoeditor.core.model.TransitionRef
 import com.tingeltangel.videoeditor.engine.api.PlaybackState
+import com.tingeltangel.videoeditor.core.model.AnimTarget
 import com.tingeltangel.videoeditor.core.model.AudioEdits
+import com.tingeltangel.videoeditor.core.model.KeyframeEdits
+import com.tingeltangel.videoeditor.core.model.hasVisualAnimation
+import com.tingeltangel.videoeditor.core.model.isAnimated
 import com.tingeltangel.videoeditor.core.model.AudioMath
 import com.tingeltangel.videoeditor.core.model.ClipEdits
 import com.tingeltangel.videoeditor.core.model.envelopeDbAt
@@ -213,6 +217,8 @@ fun TimelinePane(
     val laneType = when (state.activeCategory) {
         ToolCategory.AUDIO -> TrackType.AUDIO
         ToolCategory.COLOR, ToolCategory.EFFECTS -> TrackType.VIDEO
+        // Keyframes: Spur des ausgewählten Clips (Bild oder Ton) sichtbar halten
+        ToolCategory.KEYFRAMES -> state.selectedClipIds.firstNotNullOfOrNull { timeline.trackOf(it) }?.type ?: TrackType.VIDEO
         else -> null
     }
     val audioLane = if (laneType != null) {
@@ -1286,6 +1292,7 @@ private fun DrawScope.drawClip(
                 rect.topLeft,
                 rect.size,
             )
+            drawVisualKeyframes(clip, rect, viewport)
         }
         drawRect(Color.White.copy(alpha = 0.18f), rect.topLeft, Size(rect.width, 1.5.dp.toPx()))
         if (locked) drawHatch(rect, alpha = 0.18f)
@@ -1323,6 +1330,28 @@ private fun DrawScope.drawClip(
         style = Stroke(stroke),
     )
 }
+
+/** Keyframe-Rauten der Bild-Animation (Position, Größe, Rotation, Transparenz, Effekte) oben im Clip. */
+private fun DrawScope.drawVisualKeyframes(clip: Clip, rect: Rect, viewport: TimelineViewport) {
+    if (!clip.hasVisualAnimation) return
+    val pxPerUs = viewport.pxPerSecond / 1_000_000f
+    val d = 4.dp.toPx()
+    val y = rect.top + 8.dp.toPx()
+    val positions = KeyframeEdits.positions(clip)
+    // Verbindungslinie zwischen erstem und letztem Keyframe: zeigt den animierten Bereich
+    if (positions.size > 1) {
+        drawLine(KEYFRAME_COLOR.copy(alpha = 0.55f), Offset(rect.left + (positions.first() - clip.startUs) * pxPerUs, y), Offset(rect.left + (positions.last() - clip.startUs) * pxPerUs, y), 1.5.dp.toPx())
+    }
+    for (position in positions) {
+        val x = rect.left + (position - clip.startUs) * pxPerUs
+        if (x < -d || x > size.width + d) continue
+        val diamond = Path().apply { moveTo(x, y - d); lineTo(x + d, y); lineTo(x, y + d); lineTo(x - d, y); close() }
+        drawPath(diamond, KEYFRAME_COLOR)
+        drawPath(diamond, Color.Black.copy(alpha = 0.7f), style = Stroke(1f))
+    }
+}
+
+internal val KEYFRAME_COLOR = Color(0xFFFFD166)
 
 /** dB-Bereich der Lautstärkelinie im Clip: unten −60 dB, oben +12 dB. */
 private fun envelopeY(db: Float, rect: Rect): Float {
@@ -1373,7 +1402,7 @@ private fun DrawScope.drawAudioEnvelope(clip: Clip, rect: Rect, viewport: Timeli
         }, curveColor, style = Stroke(1.5.dp.toPx()))
     }
     // Lautstärkelinie: nur wenn verändert oder der Clip ausgewählt ist
-    val hasLevel = clip.gainDb != 0f || clip.volumeKeyframes.isNotEmpty()
+    val hasLevel = clip.gainDb != 0f || clip.isAnimated(AnimTarget.VOLUME)
     if (hasLevel || selected) {
         val lineColor = if (hasLevel) curveColor else Color.White.copy(alpha = 0.35f)
         val from = max(rect.left, 0f)
