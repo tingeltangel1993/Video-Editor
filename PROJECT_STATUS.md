@@ -1,6 +1,6 @@
 # Video Editor – Projektstatus
 
-**Version:** 0.7.0 (Audiobearbeitung: EQ und Effekte)
+**Version:** 0.8.0 (Videoeffekte und Farbkorrektur auf der GPU)
 **Stand:** 08.12.2026
 **Plattform:** Android 8.0+ (minSdk 26, targetSdk 35) · Kotlin 2.1 · Jetpack Compose (Material 3) · Media3 1.6
 
@@ -16,11 +16,62 @@
 | 0.4.0 | Schnittfunktionen: Auswahl und Mehrfachauswahl, Verschieben (auch auf andere Spuren, ganze Gruppen), Trimmen an Griffen, Teilen, Löschen, Ripple-Löschen, Kopieren/Einfügen, Duplizieren, Undo/Redo, magnetisches Einrasten, bildgenaues Verschieben, Bild und Ton getrennt oder verknüpft bearbeiten – alles framegenau |
 | 0.5.0 | Einzelspur-Ansicht: jede Video- und Audiospur einzeln vergrößert über die volle Breite – große Filmstreifen/Wellenformen, Zoom bis auf Einzelbilder, Positionsanzeige als Timecode, Auswahl, Verschieben (auch ±1/±10 Bilder), Trimmen, Schneiden; fünf Wege zurück zur Übersicht ohne Datenverlust |
 | 0.6.0 | Professionelle Audio-Engine: Echtzeit-Mixer (eigener Audio-Thread, 5-ms-Blöcke, ein Low-Latency-Ausgang) mit Master-Bus und Limiter; Clip-Lautstärke, Lautstärke-Keyframes, Fade In/Out, Spur-Lautstärke, Panorama, stumm, solo; Audio als Master-Uhr für das Bild; Mixer mit Pegelanzeigen; samplegenaue Verarbeitung |
-| **0.7.0** | **Professionelle Audiobearbeitung:** grafischer parametrischer Equalizer je Audiospur (Low/High Cut, Low/High Shelf, drei parametrische Mitten, Frequenz/Gain/Q, ziehbare EQ-Kurve, Presets); Compressor, Limiter, Noise Gate, Noise Reduction, Reverb, Delay, Distortion, Stereo Width, De-Esser; beliebig viele Effekte je Spur in änderbarer Reihenfolge; Master-Kette mit EQ, Compressor und Limiter; alles in Echtzeit im Mixer, mit Latenzausgleich |
+| 0.7.0 | Professionelle Audiobearbeitung: grafischer parametrischer Equalizer je Audiospur (Low/High Cut, Low/High Shelf, drei parametrische Mitten, Frequenz/Gain/Q, ziehbare EQ-Kurve, Presets); Compressor, Limiter, Noise Gate, Noise Reduction, Reverb, Delay, Distortion, Stereo Width, De-Esser; beliebig viele Effekte je Spur in änderbarer Reihenfolge; Master-Kette mit EQ, Compressor und Limiter; alles in Echtzeit im Mixer, mit Latenzausgleich |
+| **0.8.0** | **Videoeffekt- und Farbkorrektur-Engine (GPU):** je Clip Belichtung, Helligkeit, Kontrast, Sättigung, Farbtemperatur, Tönung, Farbton, Schatten, Lichter, Schärfe, Vignette, Transparenz, Rotation, Skalierung, Position; Effekte Gaussian Blur, Motion Blur, Glow, Film Grain, Sharpen, Chromatic Aberration, RGB Split, Schwarz-Weiß, Sepia; Farbräder, RGB-Kurven, LUT-Import (.cube) mit Intensität; erweiterbare Farb-Pipeline; OpenGL-ES-3-Vorschau mit Video-Dekodierung direkt in GPU-Texturen und echter Ebenen-Komposition |
 
 ## 2. Was funktioniert
 
-### 2.1 Audiobearbeitung: Equalizer und Effekte (neu in 0.7.0)
+### 2.1 Videoeffekte und Farbkorrektur (neu in 0.8.0)
+
+Bildweg je Ebene (alles auf der GPU, OpenGL ES 3.0, eigener Render-Thread):
+
+```
+Video: MediaCodec → SurfaceTexture (OES-Textur)   |   Bild: Bitmap → Textur
+  → Fläche in Ausgabegröße
+  → Farbkorrektur (EIN Shader aus den aktiven Stufen):
+      Weißabgleich + Belichtung (linear) → Kontrast → Helligkeit → Schatten/Lichter
+      → Farbräder (Lift/Gamma/Gain) → RGB-Kurven → Farbton → Sättigung → LUT (Intensität)
+  → Schärfe → Effekte in Listenreihenfolge (je 1–3 Pässe)
+  → Komposition: Position · Drehung · Skalierung, Vignette, Transparenz (vormultipliziert)
+Ebenen: V1 unten … oberste Spur vorne – Überlagerungen werden jetzt wirklich zusammengesetzt.
+```
+
+| Einstellung | Umsetzung |
+|---|---|
+| **Belichtung** | ±4 Blenden, im linearen Licht (×2 je Blende, sRGB exakt umgerechnet) |
+| **Helligkeit / Kontrast** | Versatz ±0,3; Kontrast um Mittelgrau, 0 … 3-fach |
+| **Sättigung** | 0 (Graustufen) … doppelt, Luma nach Rec. 709 |
+| **Farbtemperatur / Tönung** | Weißabgleich im linearen Licht (blau ↔ gelb, grün ↔ magenta), Helligkeit bleibt gleich |
+| **Farbton** | Drehung um die Grauachse, ±180° |
+| **Schatten / Lichter** | getrennt gewichtet nach Helligkeit (weiche Übergänge) |
+| **Schärfe** | Unscharf-Maskierung (3×3, auf die Auflösung skaliert) |
+| **Vignette** | weich, positiv abdunkeln, negativ aufhellen |
+| **Transparenz, Rotation, Skalierung, Position** | in den Eckpunkten der Ebene (Drehung im Uhrzeigersinn, 10–400 %, ±100 % der Bildbreite/-höhe), Deckkraft beim Zusammensetzen |
+| **Farbräder** | Lift (Schatten), Gamma (Mitten), Gain (Lichter): Richtung = Farbton, Abstand = Stärke, dazu je ein Helligkeitsregler; ohne Helligkeitsverschiebung durch die Farbe |
+| **RGB-Kurven** | Master (Y) + Rot/Grün/Blau, bis 16 Punkte, monotone kubische Interpolation (keine Überschwinger), als 1024er-Tabelle auf der GPU |
+| **LUT** | `.cube` 3D (bis 65³) und 1D (wird in 3D umgerechnet), DOMAIN_MIN/MAX, Fehler mit Zeilenangabe; trilinear als 3D-Textur; Intensität 0–100 %; Import über den Dateimanager, projektübergreifende Bibliothek, vier Werks-LUTs (Teal & Orange, Warmer Film, Bleach Bypass, Kühle Nacht) |
+
+| Effekt | Umsetzung |
+|---|---|
+| **Gaussian Blur** | getrennt waagerecht/senkrecht, bis 64 Abtastpunkte je Richtung (große Radien mit Schrittweite) |
+| **Motion Blur** | bis 64 Abtastpunkte entlang Richtung und Länge |
+| **Glow** | Lichter oberhalb der Schwelle → Gauß-Unschärfe → addiert |
+| **Film Grain** | Rauschen je Kornzelle, mit jedem Bild neu, in den Mitten am stärksten |
+| **Sharpen** | Unscharf-Maskierung mit Radius und Stärke bis 300 % |
+| **Chromatic Aberration** | Rot und Blau radial gegeneinander verschoben |
+| **RGB Split** | Rot/Blau in entgegengesetzte Richtung, Versatz und Winkel |
+| **Schwarz-Weiß / Sepia** | mit Stärke (Mischung) |
+
+| Bereich | Umsetzung |
+|---|---|
+| **Je Clip unabhängig** | Alles liegt im `ClipLook` des Clips (Video und Standbild); Teilen/Duplizieren übernimmt ihn, der Ton bleibt unberührt. Mehrfachauswahl ändert alle gewählten Clips; „Look kopieren/einfügen“ überträgt alles auf andere Clips. |
+| **Effektliste** | beliebig viele Effekte, auch mehrfach, in änderbarer Reihenfolge, einzeln an/aus |
+| **Auflösungsunabhängig** | Radien/Versätze sind in Pixeln bei 1080 Zeilen angegeben und werden umgerechnet – die kleine Vorschau sieht aus wie das große Bild. |
+| **Erweiterbare Farb-Pipeline** | `ColorStage` (engine/api): Uniform-Deklaration, GLSL-Funktion, CPU-Referenz und Aktivitätsprüfung je Stufe. Der Fragment-Shader wird aus den **aktiven** Stufen erzeugt und je Kombination zwischengespeichert – neutrale Regler kosten nichts. Eine neue Korrektur = eine Stufe + ein `ColorParam`. Dieselben Formeln laufen als CPU-Referenz, gegen die die GPU auf dem Gerät Pixel für Pixel geprüft wird. |
+| **Vorschau** | Die Vorschau zeigt das fertig berechnete Bild aller Ebenen an der Abspielposition, mit allen Einstellungen, auch während der Wiedergabe. Videos werden mit MediaCodec direkt in GPU-Texturen dekodiert (fortlaufend während der Wiedergabe, bildgenau im Stand; Ersatzweg über Einzelbilder, wenn ein Dekoder nicht auf eine Fläche ausgeben kann). Ohne OpenGL ES 3 zeigt der Viewer wie bisher Filmstreifen-Bilder. |
+| **Bedienung** | Kategorie **Farbe**: Reiter Korrektur, Farbräder, Kurven, LUT. Kategorie **Effekte**: Reiter Effekte (Liste mit aufklappbaren Reglern) und Transform. Namen antippen setzt einen Regler zurück, „Zurücksetzen“ den Reiter. Anzeige „GPU · … ms/fps“. Jeder Reglerzug ist ein Undo-Schritt. |
+
+### 2.2 Audiobearbeitung: Equalizer und Effekte (seit 0.7.0)
 
 Signalweg (alle Effekte rechnen im Echtzeit-Mixer, also genau im Signal, das man hört):
 
@@ -57,7 +108,7 @@ Clips der Spur (Lautstärke · Keyframes · Fades)
 | **Pegelreduktion** | Compressor, Limiter, Gate, Noise Reduction und De-Esser melden ihre Absenkung (~30 Hz): in der Kette („GR −4,6“) und im Effekt-Editor als Balken. |
 | **Bedienung** | Audio → Reiter **„Effekte“**: Ziel wählen (A1 … / Master), Kette in Signalreihenfolge, „+ Effekt“. Antippen öffnet den **Effekt-Editor**, der die Timeline ersetzt – Bild, Transport und Werkzeugleiste bleiben, die Wiedergabe läuft weiter und jede Änderung ist sofort hörbar. Im Mixer führt der **FX-Knopf** jedes Kanalzugs (leuchtet, wenn Effekte klanglich wirken) direkt zur Kette. Zurück per Pfeil oder System-Zurück. Ein Reglerzug ist ein Undo-Schritt; alles wird mit dem Projekt gespeichert. |
 
-### 2.2 Audio-Engine (seit 0.6.0)
+### 2.3 Audio-Engine (seit 0.6.0)
 
 Signalweg je Abtastwert (48 kHz, 32-Bit-Float, Stereo):
 
@@ -85,7 +136,7 @@ Quelle (aufbereitet) → Clip: Lautstärke · Keyframe-Hüllkurve · Fade In/Out
 | **Wellenformen** | Echte Wellenformen, jetzt **so gezeichnet, wie sie zu hören sind** (Clip-Lautstärke, Keyframes, Fades). Dazu Fade-Kurven, Lautstärkelinie und Keyframe-Punkte im Clip. |
 | **Bedienung** | Kategorie **Audio** in der Werkzeugleiste: Reiter „Clip“ (ausgewählte Audioclips, auch der Ton eines ausgewählten Videos) und „Mixer“ (Kanalzüge aller Audiospuren + Master). Die Timeline holt dabei die betroffene Audiospur in den sichtbaren Bereich. Ein Reglerzug ist ein einziger Undo-Schritt. |
 
-### 2.3 Einzelspur-Ansicht (seit 0.5.0)
+### 2.4 Einzelspur-Ansicht (seit 0.5.0)
 
 Jede Spur – Video wie Audio – lässt sich einzeln vergrößern. Die Spur nutzt dann die **volle
 Bildschirmbreite** (keine Spurköpfe) und die ganze verfügbare Höhe; der Viewer wird kleiner.
@@ -105,7 +156,7 @@ Bildschirmbreite** (keine Spurköpfe) und die ganze verfügbare Höhe; der Viewe
 | **Audio-Wellenformen** | Echte Wellenformen in voller Spurhöhe. |
 | **Hoch- und Querformat** | Hochformat: Kopfzeile, Zoom/Nudge-Zeile, Schnittleiste, Positionsanzeige, Lineal, Spur. Querformat: Zoom und Nudge in der Kopfzeile, Positionsanzeige einzeilig, damit die Spur hoch bleibt; der kleine Viewer blendet dann seine Einblendungen aus. |
 
-### 2.4 Schnittfunktionen (seit 0.4.0)
+### 2.5 Schnittfunktionen (seit 0.4.0)
 
 Alle Funktionen sind echte Operationen auf dem Projektmodell (`core/model/ClipEdits.kt`). Jede
 Bearbeitung wird sofort gespeichert, ist ein Schritt im Undo-Verlauf und wirkt sofort auf die
@@ -138,7 +189,7 @@ und Duplikate beginnen dann auf der nächsten Bildgrenze.
 **Meldungen** (z. B. „Dort ist kein Platz“, „1 Clip kopiert“) erscheinen jetzt oben unter der
 Kopfzeile, damit Werkzeuge und Timeline im Daumenbereich frei bleiben.
 
-### 2.5 Multitrack-Timeline (seit 0.3.0)
+### 2.6 Multitrack-Timeline (seit 0.3.0)
 
 | Bereich | Stand |
 |---|---|
@@ -157,7 +208,7 @@ Kopfzeile, damit Werkzeuge und Timeline im Daumenbereich frei bleiben.
 | **Audio-Clips mit Wellenform** | **Echte Wellenformen:** Die Tonspur wird dekodiert (MediaCodec, WAV direkt gelesen), 50 Spitzenwerte pro Sekunde, gecacht und logarithmisch (dB) dargestellt. Bis zur Berechnung erscheint ein deutlich blasser Platzhalter mit dem Hinweis „Wellenform wird berechnet …“. |
 | **Viewer** | Zeigt beim Scrubben und Abspielen das Filmstreifen-Bild der obersten Ebene an der aktuellen Quellzeit, bis die Video-Engine echte Bilder liefert. |
 
-### 2.6 Medienmanagement (seit 0.2.0)
+### 2.7 Medienmanagement (seit 0.2.0)
 
 | Bereich | Stand |
 |---|---|
@@ -172,7 +223,7 @@ Kopfzeile, damit Werkzeuge und Timeline im Daumenbereich frei bleiben.
 | **Dateiinformationen** | Detailbereich im Player: Datei, Video/Bild, Audio, Status und Verwendung in der Timeline. Im Hochformat unter dem Bild, im Querformat als Seitenleiste. |
 | **Zur Timeline** | Aus dem Pool (einzeln oder Mehrfachauswahl, in Import-Reihenfolge) oder direkt aus dem Player. Video → V1 und Originalton verknüpft auf A1; Audio → A2; Bilder → V1 mit 5 s. Der Editor übernimmt die Änderung sofort und kann sie rückgängig machen. |
 
-### 2.7 Grundgerüst (seit 0.1.0)
+### 2.8 Grundgerüst (seit 0.1.0)
 
 | Bereich | Stand |
 |---|---|
@@ -198,11 +249,11 @@ app                     Einstieg, Navigation, manuelle DI (AppContainer), Gerät
 ├── feature/media       Medienpool + Player (neu)
 │
 ├── core/designsystem   Theme, Komponenten, AsyncFileImage + Speicher-Cache für Bilder
-├── core/data           ProjectRepository + FileProjectRepository (JSON), PresetRepository (eigene Effekt-Presets)
-├── core/model          Reines Kotlin: Projekt, Timeline, MediaAsset, MediaFileFormat, MediaInfo, TimelineOps, AudioEffects
+├── core/data           ProjectRepository + FileProjectRepository (JSON), PresetRepository (Effekt-Presets), LutRepository (.cube)
+├── core/model          Reines Kotlin: Projekt, Timeline, MediaAsset, MediaFileFormat, MediaInfo, TimelineOps, AudioEffects, VideoLook, CubeLut
 │
-├── engine/api          Reines Kotlin: Engine-Schnittstellen inkl. MediaServices, Audio-DSP (Mixer, Resampler, Effekte)
-├── engine/android      Android-Implementierung (Bordmittel + Media3)
+├── engine/api          Reines Kotlin: Engine-Schnittstellen inkl. MediaServices, Audio-DSP, Farb-Pipeline (GLSL + CPU-Referenz)
+├── engine/android      Android-Implementierung (Bordmittel + Media3, OpenGL ES 3, MediaCodec)
 │
 └── tools/screenshots   Screenshot-Tests aller Bildschirme (Paparazzi, ohne Gerät)
 ```
@@ -228,6 +279,11 @@ UI (Compose) ──Aktion──▶ ViewModel ──ClipEdits/TimelineOps──�
 ```
 
 - Das Modell ist unveränderlich. Undo/Redo ist ein Stapel von Timeline-Ständen.
+- **Bild im Modell:** `Clip.look: ClipLook` – `ColorAdjustments` (Schlüssel/Wert je `ColorParam`),
+  `ColorWheels`, `RgbCurves`, `LutSelection` (Kennung + Intensität), `List<VideoEffect>`,
+  `ClipTransform`. `LookEdits` bearbeitet als reine Funktionen (nur Video-/Bildclips, gesperrte
+  Spuren abgelehnt, Werte begrenzt). LUT-Daten liegen nicht im Projekt, sondern in der
+  LUT-Bibliothek (`files/luts/<id>.cube`); die Engine liest sie über `LutLibrary`.
 - **Effekte im Modell:** `Track.effects` und `MasterBus.effects` sind Listen von `AudioEffect`
   (ID, Typ, an/aus, Parameter, beim EQ die Bänder). `AudioEffectEdits` bearbeitet sie als reine
   Funktionen (hinzufügen, entfernen, verschieben, an/aus, Parameter mit Begrenzung, Band, Preset).
@@ -260,6 +316,8 @@ UI (Compose) ──Aktion──▶ ViewModel ──ClipEdits/TimelineOps──�
 | `PlaybackEngine` | Timeline-Uhr; folgt während der Wiedergabe der Audio-Master-Uhr | `TimelinePlaybackEngine` (über `AudioTransport`: start/stop/seek/clockUs) |
 | `AudioEngine` | Echtzeit-Mischung, Pegel (`mixerMeters`), Zustand je Spur, Ausgabestatus | `MixerAudioEngine` (Audio-Thread + `AudioTrack`), `AudioConformer` (Aufbereitung, Memory-Mapping) |
 | `engine/api/audio` (reines Kotlin, JVM-getestet) | `MixPlan` (unveränderlicher Mischplan aus dem Projekt, inkl. Effektketten), `AudioMixer` (Signalkette, Effektketten, Latenzausgleich, Glättung, Limiter, Pegel), `StereoResampler` (Sinc), `ChannelMapping` | – |
+| `VideoPreview` | Bildausgabe: Fläche anbinden, Projekt laden, folgt der Wiedergabeposition, `snapshot` (Standbild ohne Fläche), Statistik (GPU, Renderer, ms/Bild, fps) | `GlVideoPreview` (Render-Thread mit EGL/OpenGL ES 3), `VideoCompositor` (Pässe, Shader, Flächen-Pool), `DecoderFrameSource` (MediaCodec → SurfaceTexture), `BitmapFrameSource`, `RetrieverFrameSource` (Ersatz) |
+| `engine/api/video` (reines Kotlin, JVM-getestet) | `ColorStage`/`ColorPipeline` (Stufen, Shader-Erzeugung, CPU-Referenz), `GradeSetup` (vorberechnete Werte je Look), `QuantizedLut`, `LutLibrary`, `EffectScale` | – |
 | `engine/api/audio/fx` (reines Kotlin, JVM-getestet) | `Biquad`/`EqDesign` (Filterentwurf, Frequenzgang für die Kurve), `Fft`, `AudioProcessor` und die zehn Prozessoren, `EffectChain` (Prozessoren je Effekt-ID mit Zustand, Latenz, Ausklingen, Pegelreduktion) | – |
 | `ExportEngine` | Export | Platzhalter |
 
@@ -314,6 +372,7 @@ UI (Compose) ──Aktion──▶ ViewModel ──ClipEdits/TimelineOps──�
 | Build | Gradle 8.14.3, AGP 8.10.1, Version-Catalog |
 | UI | Compose BOM 2025.05.00, Material 3, Navigation Compose 2.9 (typsichere Routen) |
 | Medien | Media3 ExoPlayer 1.6.1 (Medienpool-Player); Android MediaExtractor/MediaCodec/MediaMetadataRetriever |
+| Grafik | OpenGL ES 3.0 (EGL14), GLSL ES 3.00, OES-Texturen aus MediaCodec, RGBA8-Zwischenflächen, 3D-Textur für LUTs |
 | Audio | 48 kHz, 32-Bit-Float intern, 5-ms-Blöcke, `AudioTrack` Low-Latency, Cache 16-Bit-PCM (192 KB/s); Filter in `double` |
 | Persistenz | kotlinx.serialization (JSON), atomar, abwärtskompatibel |
 | Release-Build | R8 + Ressourcen-Shrinking (APK ca. 2 MB) |
@@ -322,11 +381,39 @@ UI (Compose) ──Aktion──▶ ViewModel ──ClipEdits/TimelineOps──�
 
 | Ebene | Inhalt |
 |---|---|
-| **Unit-Tests (JVM)** | **Effekte** (`EffectsTest`, 13 Tests, Messsignale mit Goertzel/RMS: gemessener EQ-Frequenzgang = gezeichnete Kurve (± 0,3 dB), Low Cut/High Shelf, flacher EQ bitgenau neutral; Compressor-Kennlinie und Make-up; Limiter überschreitet nie die Obergrenze und klirrt kaum (< −30 dB); Gate schließt/öffnet; Noise Reduction senkt Rauschen > 12 dB und erhält einen Ton (± 1,5 dB); Hall mit Pre-Delay und Abklingen; Delay-Zeit, Feedback und Ping-Pong; Distortion erzeugt Oberwellen; Stereobreite 0 % = mono, 200 % = vierfache Seitenenergie; De-Esser senkt 7 kHz > 6 dB, 200 Hz unverändert; Reihenfolge und Bypass in der Kette, Zustand bleibt bei Parameteränderung, Latenzsumme), **Mixer mit Effekten** (`MixerEffectsTest`, 6 Tests: Spur-EQ wirkt nur auf seine Spur, Master-Compressor und Pegelreduktions-Meldung, Master-Limiter hält −1 dBFS, Latenzausgleich (Clipstart trotz 584 Samples Effektlatenz), Reihenfolge Distortion/Gate, Hall klingt nach dem Clipende aus und wird beim Sprung gelöscht), **Effekt-Modell** (`AudioEffectsTest`, 5 Tests) und **Presets** (`PresetRepositoryTest`: eigene Presets überstehen den Neustart, gleicher Name ersetzt, Effektketten werden mit dem Projekt gespeichert), **Audio-DSP** (`AudioMixerTest`, `ResamplerTest`, 15 Tests: Summe der Spuren, Clip-/Spur-/Master-Verstärkung, stumm/solo/Master stumm, Panorama, samplegenauer Clipstart, Quell-In, Fades, Keyframes, Limiter und Übersteuerung, Glättung von Reglersprüngen, Ein-/Ausblendung ohne Knacken, Pegelanzeige; Resampling 44,1 → 48 kHz mit < 0,3 % Abweichung, Anti-Aliasing > 40 dB, stückweise = am Stück, Kanalabbildung), **Audio-Modell** (`AudioMixTest`, 8 Tests: dB, Panorama-Gesetz, Fade-Kurve, Keyframe-Interpolation und -Verankerung beim Trimmen, Teilen, Fade-Begrenzung, alle Audio-Bearbeitungen), **Schnittfunktionen** (`ClipEditsTest`, 24 Tests: Gruppenverschiebung, Spurwechsel mit Ausweichen, Kollision, Nudge, Trim an Bildgrenzen, Quell- und Nachbargrenzen, Quellende, Mindestlänge, Standbilder, Trim zum Abspielkopf, Teilen mit Quellkontinuität, Ripple-Löschen, Kopieren/Einfügen mit Verknüpfung und Ausweichen, Duplizieren, Verknüpfen, Sperren), Timeline-Operationen, **Multitrack** (Standardspuren, Spuren hinzufügen/löschen, eindeutige IDs, Überlagerung auf verschiedenen Spuren, Kollision auf derselben Spur, Typ- und Sperrprüfung, verknüpfter Ton weicht aus, stumm/solo), Timecode, Formaterkennung, Medienbeschreibungen, alte Projektdateien, Repository |
-| **Screenshots (Paparazzi)** | 33 Bildschirmzustände, darunter Effektkette, EQ-Editor (hoch und quer), Compressor-Editor und Master-Kette, darunter Audio-Bereich Clip und Mixer (hoch und quer), darunter Einzelspur-Ansicht Video (hoch) und Audio (quer), darunter Mehrfachauswahl mit Trim-Griffen, darunter Multitrack-Editor hoch/quer mit Filmstreifen, Wellenformen und Überlagerung sowie Platzhalter-Zustand |
+| **Unit-Tests (JVM)** | **Farb-Pipeline** (`ColorPipelineTest`, 9 Tests: neutral = unverändert und ohne Shader-Stufen, Belichtung verdoppelt lineares Licht, Temperatur/Tönung, Kontrast/Helligkeit/Schatten/Lichter, Sättigung −100 = grau, Farbton 120° = Rot → Grün, Farbräder (Lift hebt Schwarz, Weiß bleibt), Kurven inkl. Invertieren, LUT mit Intensität und fehlender LUT, Rundung wie eine RGBA8-Fläche), **Bild-Modell** (`VideoLookTest`, 6 Tests: Begrenzung, nur Videoclips, Effektliste/Reihenfolge, Transformation übersteht Teilen, monotone Kurven und Punktbearbeitung, .cube 3D/1D/Rundreise/Fehlerfälle, Werks-LUTs), **Effekte** (`EffectsTest`, 13 Tests, Messsignale mit Goertzel/RMS: gemessener EQ-Frequenzgang = gezeichnete Kurve (± 0,3 dB), Low Cut/High Shelf, flacher EQ bitgenau neutral; Compressor-Kennlinie und Make-up; Limiter überschreitet nie die Obergrenze und klirrt kaum (< −30 dB); Gate schließt/öffnet; Noise Reduction senkt Rauschen > 12 dB und erhält einen Ton (± 1,5 dB); Hall mit Pre-Delay und Abklingen; Delay-Zeit, Feedback und Ping-Pong; Distortion erzeugt Oberwellen; Stereobreite 0 % = mono, 200 % = vierfache Seitenenergie; De-Esser senkt 7 kHz > 6 dB, 200 Hz unverändert; Reihenfolge und Bypass in der Kette, Zustand bleibt bei Parameteränderung, Latenzsumme), **Mixer mit Effekten** (`MixerEffectsTest`, 6 Tests: Spur-EQ wirkt nur auf seine Spur, Master-Compressor und Pegelreduktions-Meldung, Master-Limiter hält −1 dBFS, Latenzausgleich (Clipstart trotz 584 Samples Effektlatenz), Reihenfolge Distortion/Gate, Hall klingt nach dem Clipende aus und wird beim Sprung gelöscht), **Effekt-Modell** (`AudioEffectsTest`, 5 Tests) und **Presets** (`PresetRepositoryTest`: eigene Presets überstehen den Neustart, gleicher Name ersetzt, Effektketten werden mit dem Projekt gespeichert), **Audio-DSP** (`AudioMixerTest`, `ResamplerTest`, 15 Tests: Summe der Spuren, Clip-/Spur-/Master-Verstärkung, stumm/solo/Master stumm, Panorama, samplegenauer Clipstart, Quell-In, Fades, Keyframes, Limiter und Übersteuerung, Glättung von Reglersprüngen, Ein-/Ausblendung ohne Knacken, Pegelanzeige; Resampling 44,1 → 48 kHz mit < 0,3 % Abweichung, Anti-Aliasing > 40 dB, stückweise = am Stück, Kanalabbildung), **Audio-Modell** (`AudioMixTest`, 8 Tests: dB, Panorama-Gesetz, Fade-Kurve, Keyframe-Interpolation und -Verankerung beim Trimmen, Teilen, Fade-Begrenzung, alle Audio-Bearbeitungen), **Schnittfunktionen** (`ClipEditsTest`, 24 Tests: Gruppenverschiebung, Spurwechsel mit Ausweichen, Kollision, Nudge, Trim an Bildgrenzen, Quell- und Nachbargrenzen, Quellende, Mindestlänge, Standbilder, Trim zum Abspielkopf, Teilen mit Quellkontinuität, Ripple-Löschen, Kopieren/Einfügen mit Verknüpfung und Ausweichen, Duplizieren, Verknüpfen, Sperren), Timeline-Operationen, **Multitrack** (Standardspuren, Spuren hinzufügen/löschen, eindeutige IDs, Überlagerung auf verschiedenen Spuren, Kollision auf derselben Spur, Typ- und Sperrprüfung, verknüpfter Ton weicht aus, stumm/solo), Timecode, Formaterkennung, Medienbeschreibungen, alte Projektdateien, Repository |
+| **Screenshots (Paparazzi)** | 40 Bildschirmzustände, darunter Farbe (Korrektur, Farbräder, Kurven, LUT, quer) und Effekte (Liste, Transform), darunter Effektkette, EQ-Editor (hoch und quer), Compressor-Editor und Master-Kette, darunter Audio-Bereich Clip und Mixer (hoch und quer), darunter Einzelspur-Ansicht Video (hoch) und Audio (quer), darunter Mehrfachauswahl mit Trim-Griffen, darunter Multitrack-Editor hoch/quer mit Filmstreifen, Wellenformen und Überlagerung sowie Platzhalter-Zustand |
 | **Gerätetests (Emulator, Android 10)** | Mit echten, per ffmpeg erzeugten Dateien in allen 7 Formaten (`app/src/androidTest/assets/media`). Siehe unten. |
 
 **Gerätetests im Detail**
+
+- `VideoEffectsDeviceTest.gpuColorCorrectionMatchesCpuReference` – Testbild durch die echte
+  GPU-Vorschau (OpenGL ES 3) gerechnet und Pixel für Pixel mit der CPU-Referenz verglichen, für 18
+  Einstellungen (jede Grundkorrektur einzeln, Farbräder, Kurven, LUT 100 %/70 %, alles zusammen mit 9
+  Stufen): **mittlere Abweichung 0,00–0,10, größte Abweichung 1 von 255**.
+- `…spatialEffectsChangeTheImageAsExpected` – gemessen an Kanten und Flächen: Gaussian Blur
+  (Kantenübergang 0 → 28 px), Motion Blur (waagerecht 36 px, senkrecht 0 px), Glow (Schwarz neben
+  Weiß → 91), Chromatic Aberration (Farbsäume), RGB Split (Rot/Blau genau ±4 px bei 360 Zeilen =
+  12 px bei 1080), Sharpen und Schärfe (Überschwinger 80 → 40, 160 → 200), Film Grain (Streuung 17,
+  wechselt je Bild), Schwarz-Weiß (R = G = B), Sepia, Vignette, Reihenfolge der Effekte.
+- `…transformOpacityAndLayersComposite` – Transparenz 50 % (255 → 127), Skalierung 50 %,
+  Position X +25 %, Rotation 180°, zwei Ebenen: Blau 50 % über Weiß = (128, 128, 255).
+- `…videoIsDecodedFrameAccuratelyOnTheGpu` – MP4 (H.264) direkt in die GPU dekodiert, an 1,0 s,
+  2,2 s, 0,4 s (zurückgesprungen) und 1,04 s (ein Bild weiter) mit dem Referenzbild verglichen,
+  gemessen an den sich bewegenden Pixeln: Abweichung **1,3–1,4** zum richtigen Bild gegenüber
+  **99–117** zum Nachbarbild – bildgenau auch nach Sprüngen.
+- `…previewRendersEffectsLiveDuringPlayback` – Wiedergabe in eine 640×360-Fläche: nur
+  Farbkorrektur + Kurven + LUT **42 fps** (23 ms/Bild); dazu Glow, Blur, Korn und Transformation
+  **11 fps** (111 ms/Bild). Achtung: Der Emulator rechnet mit SwiftShader auf der CPU (keine echte
+  GPU), ein Full-HD-Bild mit allen Effekten braucht dort 3,0 s. Auf echten Grafikchips ist ein
+  Vielfaches zu erwarten, gemessen wurde das noch nicht.
+- `ColorUiTest` (per Touch in der echten App): Videoclip antippen, die **Vorschau per
+  Bildschirmfoto gemessen** – Sättigung der Pixel 246, nach „Sättigung −100“ **0**, nach
+  Zurücksetzen wieder farbig; Belichtung, Kontrast, Temperatur; Gain-Farbrad gezogen (→ 30°, Richtung
+  des Fingers), Lift-Helligkeit; Kurve in der Mitte angehoben, Punkt auf der Blau-Kurve; importierte
+  LUT wählen, Intensität 50 %, Werks-LUT; Glow und Sepia hinzufügen, Stärke, Reihenfolge, an/aus;
+  Transparenz, Rotation, Skalierung, Position und Rückgängig; Look auf ein Foto übertragen, der Ton
+  bleibt unberührt. Bildschirmfotos 26–31.
 
 - `AudioEffectsDeviceTest.everyEffectChangesTheRealSignal` – Effekte am echten, aufbereiteten
   Signal (WAV/MP3/AAC über die Engine), Messwerte aus dem Emulator-Lauf:
@@ -413,7 +500,7 @@ UI (Compose) ──Aktion──▶ ViewModel ──ClipEdits/TimelineOps──�
   hinzufügen, Wiedergabe (Timecode läuft von 2 s bis zum Ende, 7 s) und Querformat. Dabei
   entstehen Bildschirmfotos.
 
-Stand Build 38 (Version 0.7.0): **26 von 26 Gerätetests bestanden** auf dem Emulator (Android 10, Pixel-6-Profil).
+Stand Build 44 (Version 0.8.0): **32 von 32 Gerätetests bestanden** auf dem Emulator (Android 10, Pixel-6-Profil).
 
 - `MediaEngineDeviceTest.probeReadsAllSupportedFormats`: Format, Typ, Dauer (±150 ms),
   Auflösung, Bildrate, Abtastrate, Kanäle und Codecs aller 7 Formate
@@ -458,9 +545,18 @@ Store-Veröffentlichung ist er durch einen geheimen Schlüssel zu ersetzen.
 
 ## 6. Bekannte Einschränkungen
 
-- Der **Timeline-Viewer** zeigt Filmstreifen-Einzelbilder, noch kein flüssiges Video. Überlagerte
-  Ebenen werden noch nicht zusammengesetzt; es ist nur die oberste zu sehen. Der **Ton** der
-  Timeline ist dagegen echt.
+- **Vorschau-Leistung:** gemessen nur auf dem Emulator (Software-Grafik SwiftShader): mit
+  Farbkorrektur flüssig, mit mehreren Unschärfe-Effekten in Full HD langsam. Auf echten Geräten
+  noch nicht gemessen. Es gibt noch keine reduzierte Vorschauqualität für schwache Geräte.
+- Die Video-Wiedergabe in der Timeline zeigt bei langsamer Bildberechnung weniger Bilder pro
+  Sekunde (die Audio-Uhr läuft weiter, Bilder werden übersprungen). Bildrate des Projekts und der
+  Quelle werden noch nicht ineinander umgerechnet (nächstliegendes Quellbild).
+- Kein Keyframing für Farbe, Effekte und Transformation; keine Masken, kein Tracking, keine
+  Übergänge zwischen Clips. Farbräder ohne Offset-Rad, Kurven ohne Farbton-/Sättigungskurven,
+  kein Histogramm/Waveform-Monitor. Farbverarbeitung im sRGB-Bereich (8 Bit je Zwischenschritt), noch
+  nicht in einem großen Arbeitsfarbraum oder HDR.
+- Bilder mit Transparenz (PNG) werden vormultipliziert behandelt; die Farbkorrektur rechnet bei
+  halbtransparenten Pixeln nicht exakt.
 - Audio: Die Latenz hängt vom Gerät ab. Auf dem Emulator liegt sie bei etwa 100–130 ms, weil er keinen
   Low-Latency-Ausgang bietet; auf echten Geräten mit Low-Latency-Pfad sind 20–40 ms zu erwarten
   (auf einem echten Gerät noch nicht gemessen). Kein Audiofokus während der Timeline-Wiedergabe.
@@ -489,16 +585,18 @@ Store-Veröffentlichung ist er durch einen geheimen Schlüssel zu ersetzen.
 
 ## 7. Nächste Schritte (Vorschlag)
 
-1. **Video-Engine:** Media3 Composition / OpenGL-Compositing aller Videospuren für den Viewer
-   (echtes Bild, Überlagerung mit Deckkraft und Bild-in-Bild).
-2. **Erweiterter Schnitt:** Ripple-/Roll-Trim, Slip und Slide, Einfügen/Überschreiben-Modus,
+1. **Export** über dieselbe GPU-Pipeline (MediaCodec-Encoder mit Eingabefläche, Audio über
+   `renderOffline`), Vorschauqualität (halbe Auflösung) für schwache Geräte.
+2. **Bild:** Keyframes für Farbe/Effekte/Transformation, Übergänge, Masken, Histogramm/Waveform-
+   Monitor, Farbton-/Sättigungskurven, 16-Bit-Zwischenflächen.
+3. **Erweiterter Schnitt:** Ripple-/Roll-Trim, Slip und Slide, Einfügen/Überschreiben-Modus,
    Drag & Drop aus dem Medienpool an eine Position, Marker, Spuren umbenennen und umsortieren.
-3. **Audio:** Audio-Export über denselben Mixer samt Effekten (`renderOffline` existiert bereits),
+4. **Audio:** Audio-Export über denselben Mixer samt Effekten (`renderOffline` existiert bereits),
    Effekt-Automation, Spektrum-Analyzer im EQ, Sidechain/Ducking (Musik unter Sprache),
    Rauschprofil lernen, Cache-Verwaltung, Lautheitsmessung (LUFS), Aufnahme (Voiceover).
-4. **Medienpool:** Ordner/Bins, Sortierung, Suche, Proxy-Erzeugung für 4K, URI-Berechtigungen
+5. **Medienpool:** Ordner/Bins, Sortierung, Suche, Proxy-Erzeugung für 4K, URI-Berechtigungen
    beim Entfernen freigeben.
-5. **Export** mit Media3 Transformer und Foreground-Service.
+6. Texte in `strings.xml`, Barrierefreiheit prüfen.
 
 ## 8. Verzeichnisübersicht
 
@@ -506,17 +604,21 @@ Store-Veröffentlichung ist er durch einen geheimen Schlüssel zu ersetzen.
 .github/workflows/android.yml       CI: Tests, APKs, Screenshots, Emulator-Gerätetests, Release
 app/src/androidTest/                Gerätetests + Testmedien (MP4, MOV, WAV, MP3, AAC, JPG, PNG)
 core/model/                         Projekt, Timeline, TimelineOps, ClipEdits (Schnitt), AudioMix (Audio-Mathematik, AudioEdits),
-                                    AudioEffects (Effekte, EQ, Presets, AudioEffectEdits), MediaAsset (+ Tests)
-core/data/                          ProjectRepository, FileProjectRepository, PresetRepository (+ Tests)
+                                    AudioEffects (Effekte, EQ, Presets, AudioEffectEdits),
+                                    VideoLook (Farbe, Effekte, Transform, LookEdits), CubeLut (.cube, Werks-LUTs), MediaAsset (+ Tests)
+core/data/                          ProjectRepository, FileProjectRepository, PresetRepository, LutRepository (+ Tests)
 core/designsystem/                  Theme, Komponenten, AsyncFileImage/ImageMemoryCache
 engine/api/                         Schnittstellen: MediaServices, AudioEngine, MediaProbe …; audio/: MixPlan, AudioMixer, StereoResampler;
-                                    audio/fx/: Filters (Biquad, EqDesign, FFT), Processors (10 Effekte, EffectChain) (+ Tests)
+                                    audio/fx/: Filters (Biquad, EqDesign, FFT), Processors (10 Effekte, EffectChain);
+                                    video/: ColorPipeline (Farbstufen, Shader, CPU-Referenz), VideoPreview (+ Tests)
 engine/android/                     AndroidMediaProbe, AndroidThumbnailProvider, AndroidWaveformProvider, Media3PreviewPlayer,
-                                    MixerAudioEngine, AudioConformer, TimelinePlaybackEngine, PreviewEditorEngine
+                                    MixerAudioEngine, AudioConformer, TimelinePlaybackEngine, PreviewEditorEngine,
+                                    video/: GlCore (EGL, Programme, Flächen), GlShaders, VideoCompositor, FrameSources, GlVideoPreview
 feature/media/                      MediaPoolScreen, MediaPlayerScreen (+ ViewModels)
 feature/editor/                     EditorScreen, TimelinePane (Lineal, Spurköpfe, Spurfläche, Gesten, Trim-Griffe),
                                     FocusTrackPane (Einzelspur-Ansicht), AudioPanel (Clip/Mixer), EffectsUi (Kette, EQ-Editor,
-                                    Effekt-Editor, Presets), TimelineEditBar, timeline/TimelineState
+                                    Effekt-Editor, Presets), VideoLookUi (Farbe, Farbräder, Kurven,
+                                    LUT, Videoeffekte, Transform), TimelineEditBar, timeline/TimelineState
 feature/projects/ … feature/settings/ Übrige Bildschirme
 tools/screenshots/                  Paparazzi-Screenshot-Tests
 keystore/preview.jks                Öffentlicher Vorschau-Signaturschlüssel
