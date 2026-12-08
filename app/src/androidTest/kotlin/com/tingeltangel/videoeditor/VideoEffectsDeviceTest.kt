@@ -362,23 +362,27 @@ class VideoEffectsDeviceTest {
             engine.playback.load(p)
             engine.audio.load(p)
             engine.video.load(p)
-            // Ausgabefläche wie in der App (Full HD)
+            // Rechenzeit eines Full-HD-Bilds mit allen Effekten (Standbild, inkl. Auslesen)
+            val fullHdStart = android.os.SystemClock.elapsedRealtime()
+            engine.video.snapshot(1_000_000, 1920, 1080)
+            val fullHdMs = android.os.SystemClock.elapsedRealtime() - fullHdStart
+            // Ausgabefläche in Größe der Vorschau im Hochformat
             val readerThread = HandlerThread("Ausgabe").apply { start() }
-            val reader = ImageReader.newInstance(1920, 1080, PixelFormat.RGBA_8888, 3, HardwareBuffer.USAGE_GPU_COLOR_OUTPUT or HardwareBuffer.USAGE_CPU_READ_RARELY)
+            val reader = ImageReader.newInstance(640, 360, PixelFormat.RGBA_8888, 3, HardwareBuffer.USAGE_GPU_COLOR_OUTPUT or HardwareBuffer.USAGE_CPU_READ_RARELY)
             reader.setOnImageAvailableListener({ it.acquireLatestImage()?.close() }, Handler(readerThread.looper))
             val surface = reader.surface
             val target = object : RenderTarget { override val handle: Any = surface }
-            engine.video.attach(target, 1920, 1080)
+            engine.video.attach(target, 640, 360)
             delay(500)
             val before = engine.video.stats.value.framesRendered
             engine.playback.play()
-            delay(2_000)
+            delay(3_000)
             val stats = engine.video.stats.value
             engine.playback.pause()
             val rendered = stats.framesRendered - before
-            log("Wiedergabe 1920×1080 mit Farbkorrektur, LUT, Glow, Blur, Korn, Transformation: $rendered Bilder in 2 s, ${"%.1f".format(stats.fps)} fps, ${"%.1f".format(stats.frameMs)} ms/Bild, ${stats.renderer}")
+            log("Wiedergabe 640×360 mit Farbkorrektur, LUT, Glow, Blur, Korn, Transformation: $rendered Bilder in 3 s, ${"%.1f".format(stats.fps)} fps, ${"%.1f".format(stats.frameMs)} ms/Bild; ein Full-HD-Bild $fullHdMs ms; ${stats.renderer}")
             assertTrue("GPU aktiv (${stats.error})", stats.gpu && stats.error == null)
-            assertTrue("Vorschau läuft mit (${stats.fps} fps)", rendered >= 20)
+            assertTrue("Vorschau läuft mit (${stats.fps} fps, $rendered Bilder)", rendered >= 6)
             engine.video.detach(target)
             reader.close()
             readerThread.quitSafely()

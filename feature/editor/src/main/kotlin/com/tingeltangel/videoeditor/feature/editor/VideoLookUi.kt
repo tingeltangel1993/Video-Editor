@@ -202,6 +202,7 @@ private fun NoVisualClip(modifier: Modifier) {
     }
 }
 
+/** Kopf: Reiter, darunter Clipname, GPU-Anzeige und Look kopieren/einfügen/zurücksetzen. */
 @Composable
 private fun LookHeader(
     tabs: List<String>,
@@ -212,31 +213,38 @@ private fun LookHeader(
     actions: EditorActions,
     resetSection: LookSection,
 ) {
-    Row(
+    TabChips(
+        tabs, selected, prefix, onSelect,
         Modifier
             .fillMaxWidth()
             .height(36.dp)
-            .padding(start = 8.dp, end = 2.dp),
+            .padding(horizontal = 8.dp),
+    )
+    val clips = state.selectedVisualClips
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(30.dp)
+            .padding(start = 10.dp, end = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TabChips(tabs, selected, prefix, onSelect, Modifier.weight(1f))
+        Text(
+            when {
+                clips.isEmpty() -> "Kein Videoclip ausgewählt"
+                clips.size == 1 -> clips.first().name
+                else -> "${clips.size} Clips – Änderungen gelten für alle"
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = VeColors.TextTertiary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).testTag("look_clip_name"),
+        )
         GpuBadge()
-        PanelIcon(Icons.Rounded.ContentCopy, "Look kopieren", enabled = state.selectedVisualClips.isNotEmpty(), size = 30.dp, onClick = actions.onCopyLook)
-        PanelIcon(Icons.Rounded.ContentPaste, "Look einfügen", enabled = state.hasLookClipboard && state.selectedVisualClips.isNotEmpty(), size = 30.dp, onClick = actions.onPasteLook)
-        PanelIcon(Icons.Rounded.RestartAlt, "Zurücksetzen", enabled = state.selectedVisualClips.isNotEmpty(), size = 30.dp) { actions.onResetLook(resetSection) }
+        PanelIcon(Icons.Rounded.ContentCopy, "Look kopieren", enabled = clips.isNotEmpty(), size = 30.dp, onClick = actions.onCopyLook)
+        PanelIcon(Icons.Rounded.ContentPaste, "Look einfügen", enabled = state.hasLookClipboard && clips.isNotEmpty(), size = 30.dp, onClick = actions.onPasteLook)
+        PanelIcon(Icons.Rounded.RestartAlt, "Zurücksetzen", enabled = clips.isNotEmpty(), size = 30.dp) { actions.onResetLook(resetSection) }
     }
-}
-
-@Composable
-private fun SelectionCaption(clips: List<Clip>) {
-    Text(
-        if (clips.size == 1) clips.first().name else "${clips.size} Clips – Änderungen gelten für alle",
-        style = MaterialTheme.typography.labelSmall,
-        color = VeColors.TextTertiary,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.padding(horizontal = 10.dp).testTag("look_clip_name"),
-    )
 }
 
 // endregion
@@ -264,7 +272,6 @@ fun ColorPanel(project: Project, state: EditorUiState, actions: EditorActions, m
             NoVisualClip(Modifier.fillMaxWidth().weight(1f))
             return@Column
         }
-        SelectionCaption(clips)
         val content = Modifier.fillMaxWidth().weight(1f)
         when (tab) {
             ColorTab.ADJUST -> Column(content.verticalScroll(rememberScrollState()).padding(horizontal = 10.dp)) {
@@ -596,7 +603,6 @@ fun VideoFxPanel(project: Project, state: EditorUiState, actions: EditorActions,
             NoVisualClip(Modifier.fillMaxWidth().weight(1f))
             return@Column
         }
-        SelectionCaption(clips)
         val content = Modifier.fillMaxWidth().weight(1f)
         when (tab) {
             FxTab.EFFECTS -> EffectList(clip.look.effects, actions, content)
