@@ -2,7 +2,9 @@ package com.tingeltangel.videoeditor
 
 import android.app.Application
 import android.content.Context
+import com.tingeltangel.videoeditor.core.data.FileLutRepository
 import com.tingeltangel.videoeditor.core.data.FilePresetRepository
+import com.tingeltangel.videoeditor.core.data.LutRepository
 import com.tingeltangel.videoeditor.core.data.FileProjectRepository
 import com.tingeltangel.videoeditor.core.data.PresetRepository
 import com.tingeltangel.videoeditor.core.data.ProjectRepository
@@ -34,8 +36,11 @@ class AppContainer(context: Context) {
     val presetRepository: PresetRepository =
         FilePresetRepository(File(context.filesDir, "presets/effects.json"))
 
+    /** Eingebaute und importierte LUTs (.cube). */
+    val lutRepository: LutRepository = FileLutRepository(File(context.filesDir, "luts"))
+
     val engineFactory: EditorEngineFactory =
-        AndroidEditorEngineFactory(context)
+        AndroidEditorEngineFactory(context) { id -> lutRepository.load(id) }
 
     val mediaServices: MediaServices =
         AndroidMediaServices(context)

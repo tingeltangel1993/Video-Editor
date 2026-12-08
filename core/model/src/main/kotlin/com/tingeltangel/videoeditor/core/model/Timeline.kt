@@ -141,6 +141,8 @@ data class Clip(
      * Clip-Lautstärke addiert.
      */
     val volumeKeyframes: List<VolumeKeyframe> = emptyList(),
+    /** Bild: Farbkorrektur, Kurven, LUT, Effekte und Transformation. Wirkt nur auf Video und Bilder. */
+    val look: ClipLook = ClipLook(),
 ) {
     val endUs: Long get() = startUs + durationUs
 

@@ -33,6 +33,8 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,8 +65,8 @@ import com.tingeltangel.videoeditor.engine.api.PlaybackState
 
 /**
  * Vorschaufenster (Viewer). Das Bild hat immer das Seitenverhältnis des Projekts und wird
- * in die verfügbare Fläche eingepasst. Die eigentliche Bildausgabe liefert später die
- * Video-Engine über [com.tingeltangel.videoeditor.engine.api.RenderTarget].
+ * in die verfügbare Fläche eingepasst. Mit GPU-Engine ([LocalVideoSurface]) zeigt es das fertig
+ * berechnete Bild; ohne (Bildschirmfotos, Geräte ohne OpenGL ES 3) Filmstreifen-Einzelbilder.
  */
 @Composable
 fun PreviewPane(
@@ -98,7 +100,15 @@ fun PreviewPane(
                 .background(Color.Black)
                 .border(1.dp, VeColors.Outline),
         ) {
+            val videoStats by LocalVideoStats.current.collectAsState()
+            // Ohne GPU (Fehler beim Start) bleibt es bei Filmstreifen-Einzelbildern
+            val surface = LocalVideoSurface.current.takeIf { videoStats.gpu || videoStats.error == null }
             when {
+                // GPU-Vorschau: echtes Bild aller Ebenen mit Farbkorrektur, Effekten und Transformation
+                surface != null && !project.timeline.isEmpty -> {
+                    surface(Modifier.matchParentSize())
+                    if (clip == null) ViewerMessage(Icons.Rounded.Movie, "Kein Bild an dieser Position", null)
+                }
                 clip != null -> {
                     val strip = media.filmstrips[clip.assetId]
                     if (strip != null) {

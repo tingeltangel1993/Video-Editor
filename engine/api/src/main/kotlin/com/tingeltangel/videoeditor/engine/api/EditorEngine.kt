@@ -1,5 +1,8 @@
 package com.tingeltangel.videoeditor.engine.api
 
+import com.tingeltangel.videoeditor.engine.api.video.NoVideoPreview
+import com.tingeltangel.videoeditor.engine.api.video.VideoPreview
+
 /**
  * Fassade für alles, was Medien verarbeitet. Die UI kennt nur diese Schnittstellen;
  * welche Implementierung dahintersteht (heute: Simulation, später: Media3/MediaCodec,
@@ -14,6 +17,9 @@ interface EditorEngine {
     val audio: AudioEngine
     val mediaProbe: MediaProbe
     val exporter: ExportEngine
+
+    /** Bildausgabe mit Farbkorrektur und Effekten (ohne GPU: [NoVideoPreview]). */
+    val video: VideoPreview get() = NoVideoPreview
 
     fun release()
 }

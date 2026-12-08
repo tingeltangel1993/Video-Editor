@@ -1,0 +1,212 @@
+package com.tingeltangel.videoeditor.engine.android.video
+
+import com.tingeltangel.videoeditor.engine.api.video.ColorPipeline
+
+/** GLSL-Quellen der Bildverarbeitung. Alle Zwischenflächen liegen im GL-Koordinatensystem (unten links = 0). */
+object GlShaders {
+    /** Vollflächiges Rechteck; aUv kommt aus dem Vertex-Puffer. */
+    const val VERTEX = """#version 300 es
+layout(location = 0) in vec2 aPos;
+layout(location = 1) in vec2 aUv;
+out vec2 vUv;
+void main() {
+    vUv = aUv;
+    gl_Position = vec4(aPos, 0.0, 1.0);
+}
+"""
+
+    /** Für Videobilder: Transformationsmatrix der SurfaceTexture (Drehung, Ausschnitt). */
+    const val VERTEX_OES = """
+attribute vec2 aPos;
+attribute vec2 aUv;
+uniform mat4 uTexMatrix;
+varying vec2 vUv;
+void main() {
+    vUv = (uTexMatrix * vec4(aUv, 0.0, 1.0)).xy;
+    gl_Position = vec4(aPos, 0.0, 1.0);
+}
+"""
+
+    const val INPUT_OES = """
+#extension GL_OES_EGL_image_external : require
+precision mediump float;
+varying vec2 vUv;
+uniform samplerExternalOES uTex;
+void main() { gl_FragColor = vec4(texture2D(uTex, vUv).rgb, 1.0); }
+"""
+
+    /** Bitmap (Zeile 0 oben) → Fläche (GL-Ausrichtung): v umkehren. */
+    const val INPUT_BITMAP = """#version 300 es
+precision mediump float;
+in vec2 vUv;
+out vec4 fragColor;
+uniform sampler2D uTex;
+void main() { fragColor = texture(uTex, vec2(vUv.x, 1.0 - vUv.y)); }
+"""
+
+    private const val HEADER = """#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 fragColor;
+uniform sampler2D uTex;
+uniform vec2 uTexel;
+float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+"""
+
+    /** Eindimensionaler Gauß-Filter; zweimal (waagerecht, senkrecht) = Gaussian Blur. */
+    const val BLUR = HEADER + """
+uniform vec2 uDir;
+uniform float uSigma;
+uniform int uRadius;
+uniform float uStep;
+void main() {
+    vec4 sum = vec4(0.0);
+    float total = 0.0;
+    for (int i = -64; i <= 64; i++) {
+        if (i < -uRadius || i > uRadius) continue;
+        float x = float(i) * uStep;
+        float w = exp(-(x * x) / (2.0 * uSigma * uSigma));
+        sum += texture(uTex, vUv + uDir * uTexel * x) * w;
+        total += w;
+    }
+    fragColor = sum / total;
+}
+"""
+
+    /** Bewegungsunschärfe entlang einer Richtung (Länge in Pixeln). */
+    const val MOTION_BLUR = HEADER + """
+uniform vec2 uOffset;
+uniform int uSamples;
+void main() {
+    vec4 sum = vec4(0.0);
+    for (int i = 0; i < 64; i++) {
+        if (i >= uSamples) break;
+        float t = float(i) / float(uSamples - 1) - 0.5;
+        sum += texture(uTex, vUv + uOffset * uTexel * t);
+    }
+    fragColor = sum / float(uSamples);
+}
+"""
+
+    /** Helle Anteile für Glow. */
+    const val BRIGHT_PASS = HEADER + """
+uniform float uThreshold;
+void main() {
+    vec4 c = texture(uTex, vUv);
+    float k = smoothstep(uThreshold, min(1.0, uThreshold + 0.25), luma(c.rgb));
+    fragColor = vec4(c.rgb * k, c.a);
+}
+"""
+
+    /** Glow: Original + weichgezeichnete Lichter. */
+    const val GLOW_COMBINE = HEADER + """
+uniform sampler2D uGlow;
+uniform float uIntensity;
+void main() {
+    vec4 c = texture(uTex, vUv);
+    vec3 g = texture(uGlow, vUv).rgb;
+    fragColor = vec4(clamp(c.rgb + g * uIntensity, 0.0, 1.0), c.a);
+}
+"""
+
+    /** Unscharf maskieren (Schärfe und Sharpen). */
+    const val SHARPEN = HEADER + """
+uniform float uAmount;
+uniform float uRadius;
+void main() {
+    vec2 o = uTexel * uRadius;
+    vec4 c = texture(uTex, vUv);
+    vec3 blur = (
+        texture(uTex, vUv + vec2(-o.x, -o.y)).rgb + 2.0 * texture(uTex, vUv + vec2(0.0, -o.y)).rgb + texture(uTex, vUv + vec2(o.x, -o.y)).rgb +
+        2.0 * texture(uTex, vUv + vec2(-o.x, 0.0)).rgb + 4.0 * c.rgb + 2.0 * texture(uTex, vUv + vec2(o.x, 0.0)).rgb +
+        texture(uTex, vUv + vec2(-o.x, o.y)).rgb + 2.0 * texture(uTex, vUv + vec2(0.0, o.y)).rgb + texture(uTex, vUv + vec2(o.x, o.y)).rgb
+    ) / 16.0;
+    fragColor = vec4(clamp(c.rgb + (c.rgb - blur) * uAmount, 0.0, 1.0), c.a);
+}
+"""
+
+    /** Chromatische Aberration: Rot und Blau radial gegeneinander verschoben. */
+    const val CHROMATIC = HEADER + """
+uniform float uAmount;
+void main() {
+    vec2 d = (vUv - 0.5) * uAmount;
+    vec4 c = texture(uTex, vUv);
+    float r = texture(uTex, vUv - d).r;
+    float b = texture(uTex, vUv + d).b;
+    fragColor = vec4(r, c.g, b, c.a);
+}
+"""
+
+    /** RGB-Split: Rot und Blau in entgegengesetzte Richtungen verschoben. */
+    const val RGB_SPLIT = HEADER + """
+uniform vec2 uOffset;
+void main() {
+    vec4 c = texture(uTex, vUv);
+    float r = texture(uTex, vUv + uOffset * uTexel).r;
+    float b = texture(uTex, vUv - uOffset * uTexel).b;
+    fragColor = vec4(r, c.g, b, c.a);
+}
+"""
+
+    const val BLACK_WHITE = HEADER + """
+uniform float uAmount;
+void main() {
+    vec4 c = texture(uTex, vUv);
+    fragColor = vec4(mix(c.rgb, vec3(luma(c.rgb)), uAmount), c.a);
+}
+"""
+
+    const val SEPIA = HEADER + """
+uniform float uAmount;
+void main() {
+    vec4 c = texture(uTex, vUv);
+    vec3 s = vec3(dot(c.rgb, vec3(0.393, 0.769, 0.189)), dot(c.rgb, vec3(0.349, 0.686, 0.168)), dot(c.rgb, vec3(0.272, 0.534, 0.131)));
+    fragColor = vec4(mix(c.rgb, clamp(s, 0.0, 1.0), uAmount), c.a);
+}
+"""
+
+    /** Filmkorn: Rauschen je Kornzelle, je Bild neu, in den Mitten am stärksten. */
+    const val GRAIN = HEADER + """
+uniform float uAmount;
+uniform float uSize;
+uniform float uSeed;
+float hash(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21) + uSeed);
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+void main() {
+    vec4 c = texture(uTex, vUv);
+    vec2 cell = floor(gl_FragCoord.xy / uSize);
+    float n = hash(cell) - 0.5;
+    float l = luma(c.rgb);
+    float w = 0.35 + 2.6 * l * (1.0 - l);
+    fragColor = vec4(clamp(c.rgb + n * uAmount * 0.32 * w, 0.0, 1.0), c.a);
+}
+"""
+
+    /**
+     * Ebene ins Bild setzen: Position/Drehung/Größe stecken in den Eckpunkten, hier Deckkraft und
+     * Vignette. Ausgabe vormultipliziert für Überblendung mit ONE, ONE_MINUS_SRC_ALPHA.
+     */
+    const val COMPOSITE = HEADER + """
+uniform float uOpacity;
+uniform float uVignette;
+void main() {
+    vec4 c = texture(uTex, vUv);
+    vec3 rgb = c.rgb;
+    if (uVignette != 0.0) {
+        float d = length(vUv - 0.5) * 1.41421356;
+        float w = smoothstep(0.35, 1.0, d);
+        rgb = uVignette > 0.0 ? rgb * (1.0 - uVignette * w) : rgb + (-uVignette) * w * (1.0 - rgb);
+    }
+    float a = c.a * uOpacity;
+    fragColor = vec4(rgb * a, a);
+}
+"""
+
+    fun grade(fragment: String) = fragment
+
+    /** Fragment-Shader der Farbkorrektur kommt aus der (getesteten) Farb-Pipeline. */
+    fun gradeFor(stages: List<com.tingeltangel.videoeditor.engine.api.video.ColorStage>) = ColorPipeline.fragmentShader(stages)
+}

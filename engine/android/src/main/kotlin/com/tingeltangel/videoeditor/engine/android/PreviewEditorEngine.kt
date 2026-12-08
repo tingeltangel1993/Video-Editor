@@ -2,7 +2,11 @@ package com.tingeltangel.videoeditor.engine.android
 
 import android.content.Context
 import android.media.AudioManager
+import com.tingeltangel.videoeditor.core.model.BuiltInLuts
+import com.tingeltangel.videoeditor.core.model.CubeLut
 import com.tingeltangel.videoeditor.core.model.Project
+import com.tingeltangel.videoeditor.engine.android.video.GlVideoPreview
+import com.tingeltangel.videoeditor.engine.api.video.LutLibrary
 import com.tingeltangel.videoeditor.engine.api.AudioEngine
 import com.tingeltangel.videoeditor.engine.api.AudioMeter
 import com.tingeltangel.videoeditor.engine.api.AudioStatus
@@ -20,15 +24,16 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Aktuelle Ausbaustufe der Engine: Echtzeit-Audiomixer als Master-Uhr (alle Spuren, Fades,
- * Keyframes, Panorama, Master-Bus), Medien-Analyse; Videobild noch ohne Dekodierung, kein Export.
+ * Keyframes, Panorama, Master-Bus, Effekte), GPU-Bildausgabe (Dekodierung in GPU-Texturen,
+ * Farbkorrektur, Effekte, Ebenen), Medien-Analyse; noch kein Export.
  * Muss auf dem Main-Thread erzeugt werden.
  */
-class PreviewEditorEngine(context: Context) : EditorEngine {
+class PreviewEditorEngine(context: Context, luts: LutLibrary = BuiltInLutLibrary) : EditorEngine {
     val mixer = MixerAudioEngine(AudioConformer.shared(context), framesPerBurst(context))
 
     override val capabilities = EngineCapabilities(
-        name = "Preview-Engine 0.4",
-        decodesVideo = false,
+        name = "Preview-Engine 0.5",
+        decodesVideo = true,
         mixesAudio = true,
         canExport = false,
     )
@@ -36,16 +41,23 @@ class PreviewEditorEngine(context: Context) : EditorEngine {
     override val audio: AudioEngine = mixer
     override val mediaProbe = AndroidMediaProbe(context)
     override val exporter = UnavailableExportEngine()
+    override val video = GlVideoPreview(context.applicationContext, playback, luts)
 
     override fun release() {
+        video.release()
         playback.release()
         mixer.release()
     }
 }
 
-class AndroidEditorEngineFactory(context: Context) : EditorEngineFactory {
+class AndroidEditorEngineFactory(context: Context, private val luts: LutLibrary = BuiltInLutLibrary) : EditorEngineFactory {
     private val appContext = context.applicationContext
-    override fun create(): EditorEngine = PreviewEditorEngine(appContext)
+    override fun create(): EditorEngine = PreviewEditorEngine(appContext, luts)
+}
+
+/** Nur die eingebauten LUTs. */
+object BuiltInLutLibrary : LutLibrary {
+    override fun lut(id: String): CubeLut? = BuiltInLuts.find(id)?.make()
 }
 
 class SilentAudioEngine : AudioEngine {

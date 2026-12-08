@@ -1,6 +1,22 @@
 package com.tingeltangel.videoeditor.screenshots
 
+import com.tingeltangel.videoeditor.core.data.LutInfo
 import com.tingeltangel.videoeditor.core.model.AudioEffect
+import com.tingeltangel.videoeditor.core.model.BuiltInLuts
+import com.tingeltangel.videoeditor.core.model.ClipLook
+import com.tingeltangel.videoeditor.core.model.ClipTransform
+import com.tingeltangel.videoeditor.core.model.ColorAdjustments
+import com.tingeltangel.videoeditor.core.model.ColorParam
+import com.tingeltangel.videoeditor.core.model.ColorWheels
+import com.tingeltangel.videoeditor.core.model.Curve
+import com.tingeltangel.videoeditor.core.model.CurvePoint
+import com.tingeltangel.videoeditor.core.model.LutSelection
+import com.tingeltangel.videoeditor.core.model.RgbCurves
+import com.tingeltangel.videoeditor.core.model.VideoEffect
+import com.tingeltangel.videoeditor.core.model.VideoEffectType
+import com.tingeltangel.videoeditor.core.model.WheelValue
+import com.tingeltangel.videoeditor.feature.editor.ColorTab
+import com.tingeltangel.videoeditor.feature.editor.FxTab
 import com.tingeltangel.videoeditor.core.model.BuiltInPresets
 import com.tingeltangel.videoeditor.core.model.EffectPreset
 import com.tingeltangel.videoeditor.core.model.EffectTargets
@@ -201,6 +217,41 @@ class ScreenshotTest {
     @Test
     fun editor_effect_master() = snap(PORTRAIT, "editor_effect_master") {
         EditorContent(SampleData.audioState(AudioTab.EFFECTS, target = EffectTargets.MASTER), SampleData.playback, noopActions, SnackbarHostState(), MediaSamples.timelineMedia(SampleData.multitrack), SampleData.audioFeeds)
+    }
+
+    @Test
+    fun editor_color_adjust() = snap(PORTRAIT, "editor_color_adjust") {
+        EditorContent(SampleData.lookState(ToolCategory.COLOR, ColorTab.ADJUST), SampleData.playback, noopActions, SnackbarHostState(), MediaSamples.timelineMedia(SampleData.multitrack))
+    }
+
+    @Test
+    fun editor_color_wheels() = snap(PORTRAIT, "editor_color_wheels") {
+        EditorContent(SampleData.lookState(ToolCategory.COLOR, ColorTab.WHEELS), SampleData.playback, noopActions, SnackbarHostState(), MediaSamples.timelineMedia(SampleData.multitrack))
+    }
+
+    @Test
+    fun editor_color_curves() = snap(PORTRAIT, "editor_color_curves") {
+        EditorContent(SampleData.lookState(ToolCategory.COLOR, ColorTab.CURVES), SampleData.playback, noopActions, SnackbarHostState(), MediaSamples.timelineMedia(SampleData.multitrack))
+    }
+
+    @Test
+    fun editor_color_lut() = snap(PORTRAIT, "editor_color_lut") {
+        EditorContent(SampleData.lookState(ToolCategory.COLOR, ColorTab.LUT), SampleData.playback, noopActions, SnackbarHostState(), MediaSamples.timelineMedia(SampleData.multitrack))
+    }
+
+    @Test
+    fun editor_color_landscape() = snap(LANDSCAPE, "editor_color_landscape") {
+        EditorContent(SampleData.lookState(ToolCategory.COLOR, ColorTab.WHEELS), SampleData.playback, noopActions, SnackbarHostState(), MediaSamples.timelineMedia(SampleData.multitrack))
+    }
+
+    @Test
+    fun editor_fx_effects() = snap(PORTRAIT, "editor_fx_effects") {
+        EditorContent(SampleData.lookState(ToolCategory.EFFECTS), SampleData.playback, noopActions, SnackbarHostState(), MediaSamples.timelineMedia(SampleData.multitrack))
+    }
+
+    @Test
+    fun editor_fx_transform() = snap(PORTRAIT, "editor_fx_transform") {
+        EditorContent(SampleData.lookState(ToolCategory.EFFECTS, fxTab = FxTab.TRANSFORM), SampleData.playback, noopActions, SnackbarHostState(), MediaSamples.timelineMedia(SampleData.multitrack))
     }
 
     @Test
@@ -475,6 +526,40 @@ private object SampleData {
         ),
         MutableStateFlow(AudioStatus(sampleRate = 48_000, outputLatencyMs = 22, running = true)),
     )
+
+    /** Farbe/Effekte: erster Clip auf V1 mit vollständigem Look ausgewählt. */
+    fun lookState(category: ToolCategory, colorTab: ColorTab = ColorTab.ADJUST, fxTab: FxTab = FxTab.EFFECTS): EditorUiState {
+        val base = editorState(category = category)
+        var timeline = base.project!!.timeline
+        val clip = timeline.track("V1")!!.clips.first { it.type == MediaType.VIDEO }
+        val adjust = listOf(
+            ColorParam.EXPOSURE to 0.35f, ColorParam.CONTRAST to 18f, ColorParam.SATURATION to 12f, ColorParam.TEMPERATURE to 15f,
+            ColorParam.SHADOWS to 20f, ColorParam.HIGHLIGHTS to -25f, ColorParam.SHARPNESS to 20f, ColorParam.VIGNETTE to 30f,
+        ).fold(ColorAdjustments()) { a, (p, v) -> a.with(p, v) }
+        val look = ClipLook(
+            adjust = adjust,
+            wheels = ColorWheels(lift = WheelValue(200f, 0.3f, -0.05f), gain = WheelValue(35f, 0.4f, 0.08f)),
+            curves = RgbCurves(
+                master = Curve(listOf(CurvePoint(0f, 0.04f), CurvePoint(0.25f, 0.2f), CurvePoint(0.75f, 0.83f), CurvePoint(1f, 1f))),
+                blue = Curve(listOf(CurvePoint(0f, 0.08f), CurvePoint(0.6f, 0.58f), CurvePoint(1f, 0.94f))),
+            ),
+            lut = LutSelection("builtin:teal-orange", "Teal & Orange", 0.6f),
+            effects = listOf(
+                VideoEffect("g", VideoEffectType.GLOW),
+                VideoEffect("fg", VideoEffectType.FILM_GRAIN),
+                VideoEffect("ca", VideoEffectType.CHROMATIC_ABERRATION, enabled = false),
+            ),
+            transform = ClipTransform(opacity = 0.9f, rotation = 4f, scale = 1.1f, positionX = 0.05f),
+        )
+        timeline = TimelineOps.updateTrack(timeline, "V1") { t -> t.copy(clips = t.clips.map { if (it.id == clip.id) it.copy(look = look) else it }) }
+        return base.copy(
+            project = base.project.copy(timeline = timeline),
+            selectedClipIds = setOf(clip.id),
+            colorTab = colorTab,
+            fxTab = fxTab,
+            lutLibrary = BuiltInLuts.entries.map { LutInfo(it.id, it.name, 33, builtIn = true) } + LutInfo("lut-1", "Kodak 2383", 33, builtIn = false),
+        )
+    }
 
     fun editorState(
         category: ToolCategory = ToolCategory.EDIT,

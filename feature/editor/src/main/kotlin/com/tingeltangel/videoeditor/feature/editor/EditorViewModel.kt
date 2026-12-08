@@ -3,6 +3,21 @@ package com.tingeltangel.videoeditor.feature.editor
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.tingeltangel.videoeditor.core.data.InMemoryPresetRepository
+import com.tingeltangel.videoeditor.core.data.LutInfo
+import com.tingeltangel.videoeditor.core.data.LutRepository
+import com.tingeltangel.videoeditor.core.model.ClipLook
+import com.tingeltangel.videoeditor.core.model.ColorParam
+import com.tingeltangel.videoeditor.core.model.CurveChannel
+import com.tingeltangel.videoeditor.core.model.CurvePoint
+import com.tingeltangel.videoeditor.core.model.LookEdits
+import com.tingeltangel.videoeditor.core.model.LookSection
+import com.tingeltangel.videoeditor.core.model.LutSelection
+import com.tingeltangel.videoeditor.core.model.TransformParam
+import com.tingeltangel.videoeditor.core.model.VideoEffectType
+import com.tingeltangel.videoeditor.core.model.Wheel
+import com.tingeltangel.videoeditor.core.model.WheelValue
+import com.tingeltangel.videoeditor.engine.api.RenderTarget
+import com.tingeltangel.videoeditor.engine.api.video.VideoPreviewStats
 import com.tingeltangel.videoeditor.core.data.PresetRepository
 import com.tingeltangel.videoeditor.core.data.ProjectRepository
 import com.tingeltangel.videoeditor.core.model.AudioEdits
@@ -70,7 +85,21 @@ data class EditorUiState(
     val openEffectId: String? = null,
     /** Eigene, gespeicherte Presets (alle Effekttypen). */
     val userPresets: List<EffectPreset> = emptyList(),
+    /** Reiter der Kategorie „Farbe“ bzw. „Effekte“. */
+    val colorTab: ColorTab = ColorTab.ADJUST,
+    val fxTab: FxTab = FxTab.EFFECTS,
+    /** Eingebaute und importierte LUTs. */
+    val lutLibrary: List<LutInfo> = emptyList(),
+    val hasLookClipboard: Boolean = false,
 ) {
+    /** Ausgewählte Video-/Bildclips (Ziel der Farb- und Effektbearbeitung). */
+    val selectedVisualClips: List<Clip>
+        get() {
+            val timeline = project?.timeline ?: return emptyList()
+            val ids = if (linkedSelection) ClipEdits.expandLinks(timeline, selectedClipIds) else selectedClipIds
+            return ids.mapNotNull { timeline.findClip(it) }.filter(LookEdits::isVisual).sortedBy { it.startUs }
+        }
+
     val notFound: Boolean get() = !isLoading && project == null
     val hasSelection: Boolean get() = selectedClipIds.isNotEmpty()
 
@@ -98,6 +127,12 @@ data class EditorUiState(
         get() = project?.timeline?.let { timeline -> selectedClipIds.any { timeline.findClip(it)?.linkId != null } } == true
 }
 
+/** Reiter der Farbkorrektur. */
+enum class ColorTab(val label: String) { ADJUST("Korrektur"), WHEELS("Farbräder"), CURVES("Kurven"), LUT("LUT") }
+
+/** Reiter der Videoeffekte. */
+enum class FxTab(val label: String) { EFFECTS("Effekte"), TRANSFORM("Transform") }
+
 /** Reiter des Audio-Bereichs. */
 enum class AudioTab(val label: String) { CLIP("Clip"), MIXER("Mixer"), EFFECTS("Effekte") }
 
@@ -115,7 +150,13 @@ class EditorViewModel(
     private val engine: EditorEngine,
     private val media: MediaServices,
     private val presets: PresetRepository = InMemoryPresetRepository(),
+    private val lutRepository: LutRepository? = null,
 ) : ViewModel() {
+
+    /** Zustand der GPU-Vorschau (Renderer, Bildrate, Rechenzeit). */
+    val videoStats: StateFlow<VideoPreviewStats> = engine.video.stats
+
+    private var lookClipboard: ClipLook? = null
 
     private val _uiState = MutableStateFlow(EditorUiState(engineName = engine.capabilities.name))
     val uiState: StateFlow<EditorUiState> = _uiState.asStateFlow()
@@ -137,6 +178,9 @@ class EditorViewModel(
     init {
         viewModelScope.launch {
             presets.presets.collect { list -> _uiState.update { it.copy(userPresets = list) } }
+        }
+        lutRepository?.let { repo ->
+            viewModelScope.launch { repo.luts.collect { list -> _uiState.update { it.copy(lutLibrary = list) } } }
         }
         viewModelScope.launch {
             repository.observeProject(projectId).collect { stored ->
@@ -250,6 +294,103 @@ class EditorViewModel(
     fun exitFocus() = _uiState.update { it.copy(focusedTrackId = null) }
 
     fun showAudioTab(tab: AudioTab) = _uiState.update { it.copy(audioTab = tab) }
+
+    fun showColorTab(tab: ColorTab) = _uiState.update { it.copy(colorTab = tab) }
+
+    fun showFxTab(tab: FxTab) = _uiState.update { it.copy(fxTab = tab) }
+
+    // region Bild: Farbkorrektur, Effekte, Transformation
+
+    /** Bildausgabe anbinden (TextureView der Vorschau). */
+    fun attachVideo(target: RenderTarget, width: Int, height: Int) = engine.video.attach(target, width, height)
+
+    fun resizeVideo(width: Int, height: Int) = engine.video.resize(width, height)
+
+    fun detachVideo(target: RenderTarget) = engine.video.detach(target)
+
+    private fun visualSelectionOrMessage(): Set<String>? {
+        val ids = _uiState.value.selectedVisualClips.mapTo(mutableSetOf()) { it.id }
+        if (ids.isEmpty()) message("Wähle einen Video- oder Bildclip aus")
+        return ids.ifEmpty { null }
+    }
+
+    private fun applyLook(coalesce: String? = null, edit: (Timeline, Set<String>) -> Timeline?) {
+        val project = _uiState.value.project ?: return
+        val ids = visualSelectionOrMessage() ?: return
+        val result = edit(project.timeline, ids)
+        if (result == null) {
+            if (project.timeline.tracks.any { t -> t.isLocked && t.clips.any { it.id in ids } }) message("Die Spur ist gesperrt")
+            return
+        }
+        applyTimeline(result, coalesce = coalesce?.let { "$it:$ids" })
+    }
+
+    fun setColor(param: ColorParam, value: Float) = applyLook("color:${param.key}") { t, ids -> LookEdits.setAdjust(t, ids, param, value) }
+
+    fun setTransform(param: TransformParam, value: Float) = applyLook("transform:${param.name}") { t, ids -> LookEdits.setTransform(t, ids, param, value) }
+
+    fun setWheel(wheel: Wheel, value: WheelValue) = applyLook("wheel:${wheel.name}") { t, ids -> LookEdits.setWheel(t, ids, wheel, value) }
+
+    fun setCurve(channel: CurveChannel, points: List<CurvePoint>) = applyLook("curve:${channel.name}") { t, ids -> LookEdits.setCurve(t, ids, channel, points) }
+
+    fun selectLut(lut: LutInfo?) = applyLook { t, ids ->
+        val current = _uiState.value.selectedVisualClips.firstOrNull()?.look?.lut
+        LookEdits.setLut(t, ids, lut?.let { LutSelection(it.id, it.name, current?.intensity ?: 1f) })
+    }
+
+    fun setLutIntensity(intensity: Float) = applyLook("lut") { t, ids -> LookEdits.setLutIntensity(t, ids, intensity) }
+
+    fun addVideoEffect(type: VideoEffectType) = applyLook { t, ids -> LookEdits.addEffect(t, ids, type, "vfx-" + newId().take(8)) }
+
+    fun removeVideoEffect(effectId: String) = applyLook { t, ids -> LookEdits.removeEffect(t, ids, effectId) }
+
+    fun moveVideoEffect(effectId: String, delta: Int) = applyLook { t, ids -> LookEdits.moveEffect(t, ids, effectId, delta) }
+
+    fun toggleVideoEffect(effectId: String) {
+        val effect = _uiState.value.selectedVisualClips.firstOrNull()?.look?.effects?.firstOrNull { it.id == effectId } ?: return
+        applyLook { t, ids -> LookEdits.setEffectEnabled(t, ids, effectId, !effect.enabled) }
+    }
+
+    fun setVideoEffectParam(effectId: String, key: String, value: Float) =
+        applyLook("vfx:$effectId:$key") { t, ids -> LookEdits.setEffectParam(t, ids, effectId, key, value) }
+
+    fun resetLook(section: LookSection) = applyLook { t, ids -> LookEdits.reset(t, ids, section) }
+
+    fun copyLook() {
+        val clip = _uiState.value.selectedVisualClips.firstOrNull() ?: return message("Wähle einen Video- oder Bildclip aus")
+        lookClipboard = clip.look
+        _uiState.update { it.copy(hasLookClipboard = true) }
+        message("Look von „${clip.name}“ kopiert")
+    }
+
+    fun pasteLook() {
+        val look = lookClipboard ?: return
+        applyLook { t, ids -> LookEdits.paste(t, ids, look) { "vfx-" + newId().take(8) } }
+    }
+
+    /** .cube-Datei übernehmen und dem ausgewählten Clip zuweisen. */
+    fun importLut(fileName: String, text: String) {
+        val repo = lutRepository ?: return
+        viewModelScope.launch {
+            repo.import(fileName, text)
+                .onSuccess { info ->
+                    message("LUT „${info.name}“ importiert (${info.size}³)")
+                    if (_uiState.value.selectedVisualClips.isNotEmpty()) selectLut(info)
+                }
+                .onFailure { message("LUT nicht lesbar: ${it.message}") }
+        }
+    }
+
+    fun deleteLut(lut: LutInfo) {
+        val repo = lutRepository ?: return
+        if (lut.builtIn) return
+        viewModelScope.launch {
+            repo.delete(lut.id)
+            message("LUT „${lut.name}“ gelöscht")
+        }
+    }
+
+    // endregion
 
     // region Effekte
 
@@ -777,7 +918,11 @@ class EditorViewModel(
     private fun syncEngine(project: Project) {
         engine.playback.load(project)
         engine.audio.load(project)
+        engine.video.load(project)
     }
+
+    /** Meldung von außen (z. B. Dateizugriff im Bildschirm). */
+    fun reportMessage(text: String) = message(text)
 
     private fun message(text: String) {
         _events.trySend(EditorEvent.Message(text))

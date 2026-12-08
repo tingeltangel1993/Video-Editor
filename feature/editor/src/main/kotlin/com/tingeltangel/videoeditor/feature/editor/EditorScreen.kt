@@ -48,6 +48,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -57,6 +58,26 @@ import com.tingeltangel.videoeditor.core.designsystem.EmptyState
 import com.tingeltangel.videoeditor.core.designsystem.VeColors
 import android.graphics.BitmapFactory
 import androidx.compose.ui.graphics.asImageBitmap
+import android.content.Context
+import android.graphics.SurfaceTexture
+import android.provider.OpenableColumns
+import android.view.Surface
+import android.view.TextureView
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.viewinterop.AndroidView
+import com.tingeltangel.videoeditor.core.data.LutInfo
+import com.tingeltangel.videoeditor.core.model.ColorParam
+import com.tingeltangel.videoeditor.core.model.CurveChannel
+import com.tingeltangel.videoeditor.core.model.CurvePoint
+import com.tingeltangel.videoeditor.core.model.LookSection
+import com.tingeltangel.videoeditor.core.model.TransformParam
+import com.tingeltangel.videoeditor.core.model.VideoEffectType
+import com.tingeltangel.videoeditor.core.model.Wheel
+import com.tingeltangel.videoeditor.core.model.WheelValue
+import com.tingeltangel.videoeditor.engine.api.RenderTarget
+import com.tingeltangel.videoeditor.engine.api.video.VideoPreviewStats
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import com.tingeltangel.videoeditor.core.model.EffectPreset
 import com.tingeltangel.videoeditor.core.model.EffectTargets
 import com.tingeltangel.videoeditor.core.model.EffectType
@@ -143,6 +164,24 @@ class EditorActions(
     val onApplyPreset: (target: String, effectId: String, EffectPreset) -> Unit = { _, _, _ -> },
     val onSavePreset: (target: String, effectId: String, name: String) -> Unit = { _, _, _ -> },
     val onDeletePreset: (EffectPreset) -> Unit = {},
+    val onShowColorTab: (ColorTab) -> Unit = {},
+    val onShowFxTab: (FxTab) -> Unit = {},
+    val onSetColor: (ColorParam, Float) -> Unit = { _, _ -> },
+    val onSetTransform: (TransformParam, Float) -> Unit = { _, _ -> },
+    val onSetWheel: (Wheel, WheelValue) -> Unit = { _, _ -> },
+    val onSetCurve: (CurveChannel, List<CurvePoint>) -> Unit = { _, _ -> },
+    val onSelectLut: (LutInfo?) -> Unit = {},
+    val onSetLutIntensity: (Float) -> Unit = {},
+    val onImportLut: () -> Unit = {},
+    val onDeleteLut: (LutInfo) -> Unit = {},
+    val onAddVideoEffect: (VideoEffectType) -> Unit = {},
+    val onRemoveVideoEffect: (String) -> Unit = {},
+    val onMoveVideoEffect: (String, Int) -> Unit = { _, _ -> },
+    val onToggleVideoEffect: (String) -> Unit = {},
+    val onSetVideoEffectParam: (effectId: String, key: String, value: Float) -> Unit = { _, _, _ -> },
+    val onResetLook: (LookSection) -> Unit = {},
+    val onCopyLook: () -> Unit = {},
+    val onPasteLook: () -> Unit = {},
 )
 
 @Composable
@@ -169,6 +208,17 @@ fun EditorScreen(
 
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { viewModel.pause() }
     val audioFeeds = remember(viewModel) { AudioFeeds(viewModel.mixerMeters, viewModel.audioStatus) }
+
+    // .cube-Datei über den Dateimanager wählen, Text lesen und importieren
+    val context = LocalContext.current
+    val lutScope = rememberCoroutineScope()
+    val lutPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) lutScope.launch {
+            val file = withContext(Dispatchers.IO) { readTextDocument(context, uri) }
+            if (file == null) viewModel.reportMessage("Datei konnte nicht gelesen werden") else viewModel.importLut(file.first, file.second)
+        }
+    }
+    val videoSurface: @Composable (Modifier) -> Unit = { modifier -> VideoSurface(viewModel, modifier) }
 
     // System-Zurück (Taste oder Wischgeste vom Rand) verlässt zuerst die Einzelspur-Ansicht.
     BackHandler(enabled = state.focusedTrackId != null) { viewModel.exitFocus() }
@@ -237,6 +287,24 @@ fun EditorScreen(
             onApplyPreset = viewModel::applyPreset,
             onSavePreset = viewModel::savePreset,
             onDeletePreset = viewModel::deletePreset,
+            onShowColorTab = viewModel::showColorTab,
+            onShowFxTab = viewModel::showFxTab,
+            onSetColor = viewModel::setColor,
+            onSetTransform = viewModel::setTransform,
+            onSetWheel = viewModel::setWheel,
+            onSetCurve = viewModel::setCurve,
+            onSelectLut = viewModel::selectLut,
+            onSetLutIntensity = viewModel::setLutIntensity,
+            onImportLut = { lutPicker.launch(arrayOf("*/*")) },
+            onDeleteLut = viewModel::deleteLut,
+            onAddVideoEffect = viewModel::addVideoEffect,
+            onRemoveVideoEffect = viewModel::removeVideoEffect,
+            onMoveVideoEffect = viewModel::moveVideoEffect,
+            onToggleVideoEffect = viewModel::toggleVideoEffect,
+            onSetVideoEffectParam = viewModel::setVideoEffectParam,
+            onResetLook = viewModel::resetLook,
+            onCopyLook = viewModel::copyLook,
+            onPasteLook = viewModel::pasteLook,
         )
     }
 
@@ -271,8 +339,67 @@ fun EditorScreen(
         snackbarHostState = snackbarHostState,
         media = media,
         audio = audioFeeds,
+        videoStats = viewModel.videoStats,
+        videoSurface = videoSurface,
     )
 }
+
+/** Name und Inhalt einer Textdatei (höchstens 32 MB). */
+private fun readTextDocument(context: Context, uri: Uri): Pair<String, String>? = runCatching {
+    val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+        if (c.moveToFirst()) c.getString(0) else null
+    } ?: uri.lastPathSegment ?: "LUT.cube"
+    val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
+        val out = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(64 * 1024)
+        var total = 0
+        while (true) {
+            val n = input.read(buffer)
+            if (n < 0) break
+            total += n
+            if (total > 32 * 1024 * 1024) error("Datei zu groß")
+            out.write(buffer, 0, n)
+        }
+        out.toByteArray()
+    } ?: return null
+    name to String(bytes, Charsets.UTF_8)
+}.getOrNull()
+
+/** Bildausgabe der GPU-Engine als TextureView; meldet Fläche und Größe an das ViewModel. */
+@Composable
+private fun VideoSurface(viewModel: EditorViewModel, modifier: Modifier) {
+    AndroidView(
+        factory = { ctx ->
+            TextureView(ctx).apply {
+                surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                    private var target: SurfaceRenderTarget? = null
+
+                    override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) {
+                        val t = SurfaceRenderTarget(Surface(texture))
+                        target = t
+                        viewModel.attachVideo(t, width, height)
+                    }
+
+                    override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) = viewModel.resizeVideo(width, height)
+
+                    override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {
+                        target?.let {
+                            viewModel.detachVideo(it)
+                            it.handle.release()
+                        }
+                        target = null
+                        return true
+                    }
+
+                    override fun onSurfaceTextureUpdated(texture: SurfaceTexture) = Unit
+                }
+            }
+        },
+        modifier = modifier.testTag("video_surface"),
+    )
+}
+
+private class SurfaceRenderTarget(override val handle: Surface) : RenderTarget
 
 private const val FILMSTRIP_FRAMES = 12
 private const val FILMSTRIP_HEIGHT_PX = 120
@@ -286,8 +413,10 @@ fun EditorContent(
     snackbarHostState: SnackbarHostState,
     media: TimelineMedia,
     audio: AudioFeeds = AudioFeeds.Idle,
+    videoStats: StateFlow<VideoPreviewStats> = MutableStateFlow(VideoPreviewStats()),
+    videoSurface: (@Composable (Modifier) -> Unit)? = null,
 ) {
-    CompositionLocalProvider(LocalAudioFeeds provides audio) {
+    CompositionLocalProvider(LocalAudioFeeds provides audio, LocalVideoStats provides videoStats, LocalVideoSurface provides videoSurface) {
         EditorScaffold(state, playback, actions, snackbarHostState, media)
     }
 }
