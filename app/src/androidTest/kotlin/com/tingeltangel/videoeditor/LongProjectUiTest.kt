@@ -182,7 +182,10 @@ class LongProjectUiTest {
             val tracks = compose.onNodeWithTag("timeline_tracks", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
             val lane = compose.onNodeWithTag("track_header_V1", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
             val (scrollX, pps) = compose.onNodeWithTag("timeline_tracks").fetchSemanticsNode().config[TimelineMappingKey]
-            val x = (timecodeSeconds() * pps - scrollX).toFloat()
+            // Mitte des Clips unter dem Abspielkopf antippen (bei „Einpassen“ sind Clips nur wenige Pixel breit)
+            val playheadUs = (timecodeSeconds() * 1e6).toLong()
+            val target = stored().track("V1")!!.clips.first { playheadUs >= it.startUs && playheadUs < it.endUs }
+            val x = ((target.startUs + target.endUs) / 2e6 * pps - scrollX).toFloat()
             compose.onNodeWithTag("timeline_tracks").performTouchInput { click(Offset(x, (maxOf(lane.top, tracks.top) + minOf(lane.bottom, tracks.bottom)) / 2f - tracks.top - 12f)) }
             compose.waitFor(hasText("1 Clip"))
             compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Teilen"))

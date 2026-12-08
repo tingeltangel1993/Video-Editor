@@ -254,7 +254,7 @@ fun TimelinePane(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    "${viewport.zoomPercent} %",
+                    "${viewport.zoomPercent.takeIf { it > 0 } ?: "<1"} %",
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                     color = VeColors.TextTertiary,
                     maxLines = 1,
@@ -750,6 +750,7 @@ internal fun TrackArea(
         if (position.y < band.first - 6f || position.y > band.second + 6f) return null
         val minWidth = with(density) { TRANSITION_MIN_WIDTH.toPx() }
         return TransitionLayout.resolve(track).firstOrNull { r ->
+            if (!transitionMarkerFits(r, viewport, minWidth)) return@firstOrNull false
             val (left, right) = transitionSpan(r, viewport, minWidth)
             position.x in left..right
         }?.ref
@@ -1081,8 +1082,9 @@ internal fun TrackArea(
                     }
                 }
                 if (track.type == TrackType.VIDEO) {
+                    val markerMin = TRANSITION_MIN_WIDTH.toPx()
                     TransitionLayout.resolve(track).forEach { r ->
-                        drawTransitionMarker(r, top, height, viewport, selected = r.ref == state.selectedTransition, textMeasurer = textMeasurer, style = hintStyle)
+                        if (transitionMarkerFits(r, viewport, markerMin)) drawTransitionMarker(r, top, height, viewport, selected = r.ref == state.selectedTransition, textMeasurer = textMeasurer, style = hintStyle)
                     }
                 }
             }
@@ -1461,6 +1463,16 @@ private fun transitionBand(top: Float, height: Float, density: Float): Pair<Floa
 }
 
 /** Waagerechte Ausdehnung der Marke, mindestens [minWidth] (gut antippbar). */
+/**
+ * Marken nur zeigen (und antippbar machen), wenn die beteiligten Clips breit genug sind. Sonst würden
+ * die auf Mindestbreite vergrößerten Marken bei kleinem Zoom die ganze Spur bedecken und das Antippen
+ * der Clips verhindern.
+ */
+private fun transitionMarkerFits(r: ResolvedTransition, viewport: TimelineViewport, minWidth: Float): Boolean {
+    val shortestUs = listOfNotNull(r.from, r.to).minOfOrNull { it.durationUs } ?: return true
+    return shortestUs / 1e6 * viewport.pxPerSecond >= minWidth * 2f
+}
+
 private fun transitionSpan(r: ResolvedTransition, viewport: TimelineViewport, minWidth: Float): Pair<Float, Float> {
     var left = viewport.xOf(r.startUs)
     var right = viewport.xOf(r.endUs)

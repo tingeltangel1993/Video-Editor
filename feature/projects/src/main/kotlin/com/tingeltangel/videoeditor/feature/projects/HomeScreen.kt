@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -181,8 +182,14 @@ private fun HomeHeader() {
             Text("Video Editor", style = MaterialTheme.typography.titleLarge, color = VeColors.TextPrimary)
             Text("Professioneller Schnitt für unterwegs", style = MaterialTheme.typography.bodySmall, color = VeColors.TextSecondary)
         }
-        Text(
-            "PREVIEW 0.1",
+        // Versionsnummer aus dem installierten Paket (früher fest „PREVIEW 0.1“)
+        val context = LocalContext.current
+        val version = remember(context) {
+            runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
+                .getOrNull()?.substringBefore("-").orEmpty()
+        }
+        if (version.isNotEmpty()) Text(
+            "VERSION $version",
             style = MaterialTheme.typography.labelSmall,
             color = VeColors.TextSecondary,
             modifier = Modifier
