@@ -18,8 +18,13 @@ import java.util.IdentityHashMap
 
 class GlException(message: String) : RuntimeException(message)
 
-/** EGL-Umgebung mit OpenGL-ES-3-Kontext; Fenster- oder Offscreen-Flächen. */
-class EglCore {
+private const val EGL_RECORDABLE_ANDROID = 0x3142
+
+/**
+ * EGL-Umgebung mit OpenGL-ES-3-Kontext; Fenster- oder Offscreen-Flächen. [recordable]: die
+ * Konfiguration eignet sich für die Eingabefläche eines Video-Encoders (Export).
+ */
+class EglCore(recordable: Boolean = false) {
     val display: EGLDisplay = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
     val config: EGLConfig
     val context: EGLContext
@@ -33,8 +38,7 @@ class EglCore {
             EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_ALPHA_SIZE, 8,
             EGL14.EGL_RENDERABLE_TYPE, EGLExt.EGL_OPENGL_ES3_BIT_KHR,
             EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT or EGL14.EGL_PBUFFER_BIT,
-            EGL14.EGL_NONE,
-        )
+        ) + (if (recordable) intArrayOf(EGL_RECORDABLE_ANDROID, 1) else intArrayOf()) + intArrayOf(EGL14.EGL_NONE)
         val configs = arrayOfNulls<EGLConfig>(1)
         val count = IntArray(1)
         if (!EGL14.eglChooseConfig(display, attribs, 0, configs, 0, 1, count, 0) || count[0] == 0) throw GlException("Keine EGL-Konfiguration für OpenGL ES 3")
@@ -67,6 +71,11 @@ class EglCore {
     }
 
     fun swap(surface: EGLSurface): Boolean = EGL14.eglSwapBuffers(display, surface)
+
+    /** Zeitstempel des nächsten Bilds einer Encoder-Fläche (Nanosekunden). */
+    fun setPresentationTime(surface: EGLSurface, nanos: Long) {
+        EGLExt.eglPresentationTimeANDROID(display, surface, nanos)
+    }
 
     fun releaseSurface(surface: EGLSurface) {
         makeOffscreenCurrent()

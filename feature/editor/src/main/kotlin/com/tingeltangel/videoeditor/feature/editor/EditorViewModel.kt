@@ -58,8 +58,11 @@ import com.tingeltangel.videoeditor.core.model.TimelineOps
 import com.tingeltangel.videoeditor.core.model.Track
 import com.tingeltangel.videoeditor.core.model.TrackType
 import com.tingeltangel.videoeditor.engine.api.EditorEngine
-import com.tingeltangel.videoeditor.engine.api.ExportRequest
-import com.tingeltangel.videoeditor.engine.api.ExportResult
+import com.tingeltangel.videoeditor.engine.api.ExportCapabilities
+import com.tingeltangel.videoeditor.engine.api.ExportState
+import com.tingeltangel.videoeditor.core.model.ExportSettings
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.tingeltangel.videoeditor.engine.api.Filmstrip
 import com.tingeltangel.videoeditor.engine.api.MediaServices
 import com.tingeltangel.videoeditor.engine.api.Waveform
@@ -114,6 +117,11 @@ data class EditorUiState(
     /** Aktive Eigenschaft im Keyframe-Editor (Werte-Regler, Kurvenansicht). */
     val activeLane: LaneKey? = null,
     val hasKeyframeClipboard: Boolean = false,
+    /** Export-Dialog: geöffnet, Einstellungen, Encoder des Geräts, Prüfergebnis. */
+    val exportOpen: Boolean = false,
+    val exportSettings: ExportSettings = ExportSettings(),
+    val exportCapabilities: ExportCapabilities = ExportCapabilities(),
+    val exportProblem: String? = null,
 ) {
     /** Ziel des Keyframe-Editors: der erste Bildclip und der erste Tonclip der Auswahl. */
     val keyframeClips: List<Clip>
@@ -1172,19 +1180,51 @@ class EditorViewModel(
         commit(project.copy(timeline = next))
     }
 
-    fun export() {
+    // region Export
+
+    /** Fortschritt, Restzeit und Ergebnis des Exports (läuft App-weit, auch nach dem Schließen des Editors). */
+    val exportState: StateFlow<ExportState> = engine.exporter.state
+
+    private var lastExportSettings: ExportSettings? = null
+
+    /** Export-Dialog öffnen: zuletzt benutzte Einstellungen oder passend zum Projekt. */
+    fun openExport() {
         val project = _uiState.value.project ?: return
+        val settings = lastExportSettings ?: ExportSettings.defaultsFor(project)
+        _uiState.update { it.copy(exportOpen = true, exportSettings = settings, exportProblem = settings.validate()) }
         viewModelScope.launch {
-            val result = engine.exporter.export(project, ExportRequest.defaultsFor(project, outputUri = ""))
-            message(
-                when (result) {
-                    is ExportResult.Success -> "Export abgeschlossen"
-                    is ExportResult.Failure -> "Export fehlgeschlagen: ${result.reason}"
-                    ExportResult.NotAvailable -> "Export folgt mit der Render-Engine"
-                },
-            )
+            val caps = withContext(Dispatchers.Default) { engine.exporter.capabilities() }
+            val problem = withContext(Dispatchers.Default) { engine.exporter.check(_uiState.value.exportSettings) }
+            _uiState.update { it.copy(exportCapabilities = caps, exportProblem = problem) }
         }
     }
+
+    fun closeExport() = _uiState.update { it.copy(exportOpen = false) }
+
+    fun updateExportSettings(transform: (ExportSettings) -> ExportSettings) {
+        val settings = transform(_uiState.value.exportSettings)
+        lastExportSettings = settings
+        _uiState.update { it.copy(exportSettings = settings, exportProblem = settings.validate()) }
+        viewModelScope.launch {
+            val problem = withContext(Dispatchers.Default) { engine.exporter.check(settings) }
+            _uiState.update { if (it.exportSettings == settings) it.copy(exportProblem = problem) else it }
+        }
+    }
+
+    fun startExport() {
+        val state = _uiState.value
+        val project = state.project ?: return
+        state.exportProblem?.let { return message(it) }
+        engine.playback.pause()
+        if (!engine.exporter.start(project, state.exportSettings)) message("Es läuft bereits ein Export")
+    }
+
+    fun cancelExport() = engine.exporter.cancel()
+
+    /** Ergebnis gesehen: zurück zu den Einstellungen. */
+    fun acknowledgeExport() = engine.exporter.acknowledge()
+
+    fun export() = openExport()
 
     // endregion
 

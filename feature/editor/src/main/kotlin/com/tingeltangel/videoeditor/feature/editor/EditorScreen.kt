@@ -1,6 +1,13 @@
 package com.tingeltangel.videoeditor.feature.editor
 
 import android.content.Intent
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.Dialog
+import android.os.Build
+import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -376,16 +383,56 @@ fun EditorScreen(
         }
     }
 
-    EditorContent(
-        state = state,
-        playback = playback,
-        actions = actions,
-        snackbarHostState = snackbarHostState,
-        media = media,
-        audio = audioFeeds,
-        videoStats = viewModel.videoStats,
-        videoSurface = videoSurface,
-    )
+    // Export: Dialog mit Einstellungen, Fortschritt und Ergebnis; läuft der Export im Hintergrund, eine Leiste
+    val exportState by viewModel.exportState.collectAsStateWithLifecycle()
+    val storagePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) viewModel.startExport() else viewModel.reportMessage("Ohne Speicherberechtigung kann nicht in die Mediathek gespeichert werden")
+    }
+    val exportActions = remember(viewModel) {
+        ExportActions(
+            onClose = viewModel::closeExport,
+            onUpdate = viewModel::updateExportSettings,
+            onStart = {
+                val permission = android.Manifest.permission.WRITE_EXTERNAL_STORAGE
+                if (Build.VERSION.SDK_INT < 29 && context.checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
+                    storagePermission.launch(permission)
+                } else {
+                    viewModel.startExport()
+                }
+            },
+            onCancel = viewModel::cancelExport,
+            onAcknowledge = viewModel::acknowledgeExport,
+        )
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        EditorContent(
+            state = state,
+            playback = playback,
+            actions = actions,
+            snackbarHostState = snackbarHostState,
+            media = media,
+            audio = audioFeeds,
+            videoStats = viewModel.videoStats,
+            videoSurface = videoSurface,
+        )
+        if (!state.exportOpen) {
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) { ExportBanner(exportState, viewModel::openExport) }
+        }
+    }
+    val exportProject = state.project
+    if (state.exportOpen && exportProject != null) {
+        Dialog(onDismissRequest = viewModel::closeExport, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            ExportPanel(
+                exportProject, state, exportState, exportActions,
+                Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 620.dp)
+                    .padding(12.dp)
+                    .clip(RoundedCornerShape(16.dp)),
+            )
+        }
+    }
 }
 
 /** Name und Inhalt einer Textdatei (höchstens 32 MB). */

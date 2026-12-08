@@ -15,7 +15,10 @@ import com.tingeltangel.videoeditor.engine.api.EditorEngine
 import com.tingeltangel.videoeditor.engine.api.EditorEngineFactory
 import com.tingeltangel.videoeditor.engine.api.EngineCapabilities
 import com.tingeltangel.videoeditor.engine.api.ExportEngine
-import com.tingeltangel.videoeditor.engine.api.ExportRequest
+import com.tingeltangel.videoeditor.engine.api.ExportCapabilities
+import com.tingeltangel.videoeditor.engine.api.ExportState
+import com.tingeltangel.videoeditor.core.model.ExportSettings
+import com.tingeltangel.videoeditor.engine.android.export.AndroidExportEngine
 import com.tingeltangel.videoeditor.engine.api.ExportResult
 import com.tingeltangel.videoeditor.engine.api.audio.MixerMeters
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,22 +28,26 @@ import kotlinx.coroutines.flow.asStateFlow
 /**
  * Aktuelle Ausbaustufe der Engine: Echtzeit-Audiomixer als Master-Uhr (alle Spuren, Fades,
  * Keyframes, Panorama, Master-Bus, Effekte), GPU-Bildausgabe (Dekodierung in GPU-Texturen,
- * Farbkorrektur, Effekte, Ebenen), Medien-Analyse; noch kein Export.
+ * Farbkorrektur, Effekte, Ebenen), Medien-Analyse und Export (gleiche Bild- und Tonberechnung).
  * Muss auf dem Main-Thread erzeugt werden.
  */
-class PreviewEditorEngine(context: Context, luts: LutLibrary = BuiltInLutLibrary) : EditorEngine {
+class PreviewEditorEngine(
+    context: Context,
+    luts: LutLibrary = BuiltInLutLibrary,
+    /** Export läuft unabhängig vom Editor weiter, deshalb von außen (App-weit) übergeben. */
+    override val exporter: ExportEngine = AndroidExportEngine(context, luts),
+) : EditorEngine {
     val mixer = MixerAudioEngine(AudioConformer.shared(context), framesPerBurst(context))
 
     override val capabilities = EngineCapabilities(
         name = "Preview-Engine 0.5",
         decodesVideo = true,
         mixesAudio = true,
-        canExport = false,
+        canExport = true,
     )
     override val playback = TimelinePlaybackEngine(mixer)
     override val audio: AudioEngine = mixer
     override val mediaProbe = AndroidMediaProbe(context)
-    override val exporter = UnavailableExportEngine()
     override val video = GlVideoPreview(context.applicationContext, playback, luts)
 
     override fun release() {
@@ -52,7 +59,11 @@ class PreviewEditorEngine(context: Context, luts: LutLibrary = BuiltInLutLibrary
 
 class AndroidEditorEngineFactory(context: Context, private val luts: LutLibrary = BuiltInLutLibrary) : EditorEngineFactory {
     private val appContext = context.applicationContext
-    override fun create(): EditorEngine = PreviewEditorEngine(appContext, luts)
+
+    /** Ein Export für die ganze App: läuft weiter, wenn der Editor geschlossen wird. */
+    val exporter: ExportEngine by lazy { AndroidExportEngine(appContext, luts) }
+
+    override fun create(): EditorEngine = PreviewEditorEngine(appContext, luts, exporter)
 }
 
 /** Nur die eingebauten LUTs. */
@@ -70,12 +81,13 @@ class SilentAudioEngine : AudioEngine {
     override fun release() = Unit
 }
 
+/** Ohne Export (Vorschauen, Screenshot-Tests). */
 class UnavailableExportEngine : ExportEngine {
-    override suspend fun export(
-        project: Project,
-        request: ExportRequest,
-        onProgress: (Float) -> Unit,
-    ): ExportResult = ExportResult.NotAvailable
+    override val state: StateFlow<ExportState> = MutableStateFlow(ExportState.Idle)
+    override fun capabilities() = ExportCapabilities()
+    override suspend fun export(project: Project, settings: ExportSettings): ExportResult = ExportResult.NotAvailable
+    override fun start(project: Project, settings: ExportSettings) = false
+    override fun cancel() = Unit
 }
 
 /** Natürliche Blockgröße der Audioausgabe des Geräts (für niedrige Latenz). */

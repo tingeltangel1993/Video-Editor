@@ -27,6 +27,16 @@ import com.tingeltangel.videoeditor.core.model.EffectTargets
 import com.tingeltangel.videoeditor.core.model.EffectType
 import com.tingeltangel.videoeditor.core.model.MasterBus
 import com.tingeltangel.videoeditor.core.model.AnimProperty
+import com.tingeltangel.videoeditor.feature.editor.ExportPanel
+import com.tingeltangel.videoeditor.feature.editor.ExportActions
+import com.tingeltangel.videoeditor.engine.api.ExportState
+import com.tingeltangel.videoeditor.engine.api.ExportResult
+import com.tingeltangel.videoeditor.engine.api.ExportPhase
+import com.tingeltangel.videoeditor.engine.api.ExportCapabilities
+import com.tingeltangel.videoeditor.engine.api.EncoderInfo
+import com.tingeltangel.videoeditor.core.model.VideoCodec
+import com.tingeltangel.videoeditor.core.model.ExportSettings
+import com.tingeltangel.videoeditor.core.model.ExportResolution
 import com.tingeltangel.videoeditor.core.model.AnimTarget
 import com.tingeltangel.videoeditor.core.model.Easing
 import com.tingeltangel.videoeditor.core.model.KeyframeEdits
@@ -47,6 +57,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -293,6 +304,45 @@ class ScreenshotTest {
     @Test
     fun editor_keyframes_landscape() = snap(LANDSCAPE, "editor_keyframes_landscape") {
         EditorContent(SampleData.keyframeState(), SampleData.playback, noopActions, SnackbarHostState(), MediaSamples.timelineMedia(SampleData.multitrack))
+    }
+
+    @Test
+    fun export_options() = snap(PORTRAIT, "export_options") {
+        ExportPanel(SampleData.multitrack, SampleData.exportState(), ExportState.Idle, ExportActions(), Modifier.padding(12.dp))
+    }
+
+    @Test
+    fun export_options_custom() = snap(PORTRAIT, "export_options_custom") {
+        val state = SampleData.exportState().let { it.copy(exportSettings = it.exportSettings.copy(resolution = ExportResolution.CUSTOM, customWidth = 1440, customHeight = 1440, codec = VideoCodec.H265, frameRate = FrameRate.FPS_60)) }
+        ExportPanel(SampleData.multitrack, state, ExportState.Idle, ExportActions(), Modifier.padding(12.dp))
+    }
+
+    @Test
+    fun export_progress() = snap(PORTRAIT, "export_progress") {
+        val s = SampleData.exportState()
+        ExportPanel(
+            SampleData.multitrack, s,
+            ExportState.Running("Sommerurlaub", s.exportSettings, ExportPhase.RENDERING, 412, 1270, 61_000, 127_000, "OMX.qcom.video.encoder.avc", true, "Adreno (TM) 730"),
+            ExportActions(), Modifier.padding(12.dp),
+        )
+    }
+
+    @Test
+    fun export_done() = snap(PORTRAIT, "export_done") {
+        ExportPanel(
+            SampleData.multitrack, SampleData.exportState(),
+            ExportState.Done(ExportResult.Success("content://media/external/video/media/42", "Sommerurlaub 2026-12-08.mp4", "Movies/VideoEditor", 41_200_000, 42_300_000, 1920, 1080, 1270, "OMX.qcom.video.encoder.avc", true, 188_000)),
+            ExportActions(), Modifier.padding(12.dp),
+        )
+    }
+
+    @Test
+    fun export_failed() = snap(PORTRAIT, "export_failed") {
+        ExportPanel(
+            SampleData.multitrack, SampleData.exportState(),
+            ExportState.Done(ExportResult.Failure("3840 × 2160 bei 60 fps wird vom H.265-Encoder dieses Geräts nicht unterstützt (höchstens 1920 × 1088)")),
+            ExportActions(), Modifier.padding(12.dp),
+        )
     }
 
     @Test
@@ -591,6 +641,19 @@ private object SampleData {
             selectedTransition = if (selected) ref else null,
         )
     }
+
+    /** Export-Dialog mit Encodern eines typischen Geräts. */
+    fun exportState(): EditorUiState = editorState().copy(
+        exportOpen = true,
+        exportSettings = ExportSettings.defaultsFor(multitrack),
+        exportCapabilities = ExportCapabilities(
+            listOf(
+                EncoderInfo(VideoCodec.H264, "OMX.qcom.video.encoder.avc", true, 4096, 2176),
+                EncoderInfo(VideoCodec.H265, "OMX.qcom.video.encoder.hevc", true, 4096, 2176),
+            ),
+            "c2.android.aac.encoder",
+        ),
+    )
 
     /** Keyframes: Videoclip unter dem Abspielkopf wächst (Ease In/Out), Ton wird leiser. */
     fun keyframeState(volume: Boolean = false): EditorUiState {

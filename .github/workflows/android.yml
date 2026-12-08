@@ -86,7 +86,7 @@ jobs:
           ./gradlew --no-daemon connectedDebugAndroidTest -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true 2>&1 | tee device-tests.log || touch device-tests-failed
           mkdir -p device-screens
           adb pull /sdcard/Android/data/com.tingeltangel.videoeditor.debug/files/test-screenshots device-screens/ || true
-          adb logcat -d -s DeviceTest:I TestRunner:I Timeline:D AndroidRuntime:E ExoPlayerImpl:E VideoPreview:I > device-logcat.txt || true
+          adb logcat -d -s DeviceTest:I TestRunner:I Timeline:D AndroidRuntime:E ExoPlayerImpl:E VideoPreview:I Export:I > device-logcat.txt || true
 
       - name: Testergebnisse einsammeln
         if: always()

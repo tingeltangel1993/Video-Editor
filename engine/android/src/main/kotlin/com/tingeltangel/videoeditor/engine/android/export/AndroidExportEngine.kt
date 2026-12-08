@@ -1,0 +1,536 @@
+package com.tingeltangel.videoeditor.engine.android.export
+
+import android.content.ContentValues
+import android.content.Context
+import android.media.MediaCodec
+import android.media.MediaCodecInfo
+import android.media.MediaCodecList
+import android.media.MediaFormat
+import android.media.MediaMuxer
+import android.media.MediaScannerConnection
+import android.net.Uri
+import android.opengl.EGLSurface
+import android.opengl.GLES30
+import android.os.Build
+import android.os.Environment
+import android.os.StatFs
+import android.os.SystemClock
+import android.provider.MediaStore
+import android.util.Log
+import android.view.Surface
+import com.tingeltangel.videoeditor.core.model.ExportPlan
+import com.tingeltangel.videoeditor.core.model.ExportSettings
+import com.tingeltangel.videoeditor.core.model.Project
+import com.tingeltangel.videoeditor.core.model.TrackType
+import com.tingeltangel.videoeditor.core.model.VideoCodec
+import com.tingeltangel.videoeditor.engine.android.AudioConformer
+import com.tingeltangel.videoeditor.engine.android.video.EglCore
+import com.tingeltangel.videoeditor.engine.android.video.GlException
+import com.tingeltangel.videoeditor.engine.android.video.TimelineRenderer
+import com.tingeltangel.videoeditor.engine.api.EncoderInfo
+import com.tingeltangel.videoeditor.engine.api.ExportCapabilities
+import com.tingeltangel.videoeditor.engine.api.ExportEngine
+import com.tingeltangel.videoeditor.engine.api.ExportPhase
+import com.tingeltangel.videoeditor.engine.api.ExportResult
+import com.tingeltangel.videoeditor.engine.api.ExportState
+import com.tingeltangel.videoeditor.engine.api.audio.AudioMixer
+import com.tingeltangel.videoeditor.engine.api.audio.MixPlan
+import com.tingeltangel.videoeditor.engine.api.audio.SourceLookup
+import com.tingeltangel.videoeditor.engine.api.video.LutLibrary
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.roundToInt
+
+/**
+ * Export auf dem Gerät. Bild: derselbe [TimelineRenderer] wie die Vorschau (GPU, OpenGL ES 3)
+ * zeichnet jedes Bild direkt in die Eingabefläche des Video-Encoders (MediaCodec, Hardware
+ * bevorzugt). Ton: derselbe [AudioMixer] wie die Wiedergabe (alle Spuren, Effekte, Hüllkurven)
+ * → AAC. Beides wird in eine MP4-Datei gemuxt und in die Mediathek kopiert.
+ */
+class AndroidExportEngine(context: Context, private val luts: LutLibrary?) : ExportEngine {
+    private val context = context.applicationContext
+    private val _state = MutableStateFlow<ExportState>(ExportState.Idle)
+    override val state: StateFlow<ExportState> = _state.asStateFlow()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val busy = AtomicBoolean(false)
+
+    @Volatile private var cancelRequested = false
+
+    override fun capabilities(): ExportCapabilities = EncoderSelector.capabilities()
+
+    override fun check(settings: ExportSettings): String? = settings.validate() ?: EncoderSelector.check(settings)
+
+    override fun start(project: Project, settings: ExportSettings): Boolean {
+        if (busy.get()) return false
+        scope.launch { export(project, settings) }
+        return true
+    }
+
+    override fun cancel() {
+        cancelRequested = true
+    }
+
+    override fun acknowledge() {
+        if (_state.value is ExportState.Done) _state.value = ExportState.Idle
+    }
+
+    override suspend fun export(project: Project, settings: ExportSettings): ExportResult {
+        if (!busy.compareAndSet(false, true)) return ExportResult.Failure("Es läuft bereits ein Export")
+        cancelRequested = false
+        val started = SystemClock.elapsedRealtime()
+        val name = displayName(project, settings)
+        val temp = File(File(context.cacheDir, "export").apply { mkdirs() }, "export-${System.currentTimeMillis()}.mp4")
+        fun running(phase: ExportPhase, done: Long = 0, total: Long = 0, encoder: String = "", hardware: Boolean = false, renderer: String = "") {
+            val elapsed = SystemClock.elapsedRealtime() - started
+            val remaining = if (total > 0) ExportPlan.remainingMs(elapsed, done.toDouble() / total) else null
+            _state.value = ExportState.Running(project.name, settings, phase, done, total, elapsed, remaining, encoder, hardware, renderer)
+        }
+        running(ExportPhase.PREPARING)
+        val dispatcher = Executors.newSingleThreadExecutor { Thread(it, "Export").apply { priority = Thread.NORM_PRIORITY + 1 } }.asCoroutineDispatcher()
+        val result: ExportResult = try {
+            val problem = check(settings) ?: preflight(project, settings)
+            if (problem != null) {
+                ExportResult.Failure(problem)
+            } else {
+                // Ton aufbereiten (wie für die Wiedergabe), dann rendern
+                val conformer = AudioConformer.shared(context)
+                val missing = audibleAudioAssets(project).firstOrNull { conformer.prepare(it) == null }
+                if (missing != null) {
+                    ExportResult.Failure("Der Ton von „${missing.name}“ konnte nicht gelesen werden")
+                } else {
+                    val stats = withContext(dispatcher) {
+                        val job = ExportJob(context, luts, project, settings, temp, SourceLookup { conformer.source(it) }) { cancelRequested || !isActive }
+                        job.execute { phase, done, total -> running(phase, done, total, job.encoderName, job.hardware, job.rendererName) }
+                    }
+                    running(ExportPhase.SAVING, stats.frames, stats.frames, stats.encoder, stats.hardware)
+                    val (uri, location) = withContext(Dispatchers.IO) { MediaLibrary.save(context, temp, name, stats) }
+                    Log.i(TAG, "Export fertig: $location/$name.mp4, ${stats.frames} Bilder, ${temp.length() / 1024} KB, ${stats.encoder} (Hardware ${stats.hardware}), ${stats.inexactFrames} ungenaue Bilder, ${SystemClock.elapsedRealtime() - started} ms")
+                    ExportResult.Success(
+                        uri = uri.toString(), displayName = "$name.mp4", location = location, sizeBytes = temp.length(),
+                        durationUs = stats.durationUs, width = stats.width, height = stats.height, frames = stats.frames,
+                        encoder = stats.encoder, hardware = stats.hardware, elapsedMs = SystemClock.elapsedRealtime() - started,
+                    )
+                }
+            }
+        } catch (e: ExportCancelled) {
+            ExportResult.Cancelled
+        } catch (e: CancellationException) {
+            _state.value = ExportState.Done(ExportResult.Cancelled)
+            temp.delete()
+            dispatcher.close()
+            busy.set(false)
+            throw e
+        } catch (t: Throwable) {
+            Log.e(TAG, "Export fehlgeschlagen", t)
+            failure(t)
+        }
+        temp.delete()
+        dispatcher.close()
+        busy.set(false)
+        if (result is ExportResult.Cancelled) Log.i(TAG, "Export abgebrochen")
+        _state.value = ExportState.Done(result)
+        return result
+    }
+
+    /** Leere Timeline, fehlende Medien, zu wenig Speicher. */
+    private fun preflight(project: Project, settings: ExportSettings): String? {
+        val duration = project.timeline.durationUs
+        if (duration <= 0) return "Die Timeline ist leer – es gibt nichts zu exportieren"
+        val used = project.timeline.tracks.filter { (it.type == TrackType.VIDEO && it.isVisible) || (it.type == TrackType.AUDIO && project.timeline.isAudible(it)) }
+            .flatMap { track -> track.clips.map { it.assetId } }.distinct()
+        for (id in used) {
+            val asset = project.asset(id) ?: return "Ein Clip verweist auf ein Medium, das nicht mehr im Projekt ist"
+            val readable = runCatching { context.contentResolver.openAssetFileDescriptor(Uri.parse(asset.uri), "r")?.use { true } ?: false }.getOrDefault(false)
+            if (!readable) return "„${asset.name}“ ist nicht mehr verfügbar (gelöscht, verschoben oder ohne Berechtigung)"
+        }
+        val needed = settings.estimatedBytes(duration) * 2 + 20L * 1024 * 1024 // temporäre Datei + Kopie in die Mediathek
+        val free = runCatching { StatFs(context.cacheDir.path).availableBytes }.getOrDefault(Long.MAX_VALUE)
+        if (free < needed) return "Nicht genug freier Speicher: etwa ${needed / (1024 * 1024)} MB nötig, ${free / (1024 * 1024)} MB frei"
+        return null
+    }
+
+    private fun audibleAudioAssets(project: Project) =
+        project.timeline.tracks.filter { it.type == TrackType.AUDIO && project.timeline.isAudible(it) }
+            .flatMap { track -> track.clips.map { it.assetId } }.distinct().mapNotNull { project.asset(it) }
+
+    private fun failure(t: Throwable): ExportResult.Failure = when (t) {
+        is MediaCodec.CodecException -> ExportResult.Failure("Der Encoder hat einen Fehler gemeldet", t.diagnosticInfo)
+        is GlException -> ExportResult.Failure("Die Bildberechnung (GPU) ist fehlgeschlagen", t.message)
+        is IOException -> ExportResult.Failure("Die Datei konnte nicht geschrieben werden", t.message)
+        is OutOfMemoryError -> ExportResult.Failure("Zu wenig Arbeitsspeicher für diesen Export – eine kleinere Auflösung wählen")
+        is IllegalStateException, is IllegalArgumentException -> ExportResult.Failure("Der Encoder konnte nicht gestartet werden", t.message)
+        else -> ExportResult.Failure("Der Export ist fehlgeschlagen", t.message ?: t.javaClass.simpleName)
+    }
+
+    private fun displayName(project: Project, settings: ExportSettings): String {
+        val base = settings.fileName.ifBlank { "${project.name} ${SimpleDateFormat("yyyy-MM-dd HH-mm-ss", Locale.GERMANY).format(Date())}" }
+        return ExportPlan.safeFileName(base)
+    }
+
+    companion object {
+        const val TAG = "Export"
+    }
+}
+
+internal class ExportCancelled : RuntimeException("abgebrochen")
+
+internal class ExportStats(
+    val frames: Long,
+    val durationUs: Long,
+    val width: Int,
+    val height: Int,
+    val encoder: String,
+    val hardware: Boolean,
+    val inexactFrames: Int,
+)
+
+/** Encoder des Geräts: Auswahl (Hardware zuerst) und Prüfung von Größe und Bildrate. */
+object EncoderSelector {
+    private val list by lazy { MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { it.isEncoder } }
+
+    fun isHardware(info: MediaCodecInfo): Boolean =
+        if (Build.VERSION.SDK_INT >= 29) {
+            info.isHardwareAccelerated && !info.isSoftwareOnly
+        } else {
+            val n = info.name.lowercase(Locale.ROOT)
+            !n.startsWith("omx.google.") && !n.startsWith("c2.android.") && !n.contains(".sw.")
+        }
+
+    fun candidates(codec: VideoCodec): List<MediaCodecInfo> =
+        list.filter { info -> info.supportedTypes.any { it.equals(codec.mime, ignoreCase = true) } }
+            .sortedByDescending { isHardware(it) }
+
+    private fun videoCaps(info: MediaCodecInfo, codec: VideoCodec) = runCatching { info.getCapabilitiesForType(codec.mime).videoCapabilities }.getOrNull()
+
+    fun capabilities(): ExportCapabilities {
+        val encoders = VideoCodec.entries.flatMap { codec ->
+            candidates(codec).mapNotNull { info ->
+                val caps = videoCaps(info, codec) ?: return@mapNotNull null
+                EncoderInfo(codec, info.name, isHardware(info), caps.supportedWidths.upper, caps.supportedHeights.upper)
+            }
+        }
+        val audio = list.firstOrNull { info -> info.supportedTypes.any { it.equals(MediaFormat.MIMETYPE_AUDIO_AAC, ignoreCase = true) } }?.name
+        return ExportCapabilities(encoders, audio)
+    }
+
+    /** Encoder, die Größe und Bildrate schaffen (Hardware zuerst). */
+    fun usable(settings: ExportSettings): List<MediaCodecInfo> {
+        val s = settings.size
+        return candidates(settings.codec).filter { info ->
+            val caps = videoCaps(info, settings.codec) ?: return@filter false
+            runCatching { caps.areSizeAndRateSupported(s.width, s.height, settings.frameRate.fps) }.getOrDefault(false)
+        }
+    }
+
+    fun check(settings: ExportSettings): String? {
+        val all = candidates(settings.codec)
+        if (all.isEmpty()) return "${settings.codec.label} wird von diesem Gerät nicht unterstützt"
+        if (usable(settings).isNotEmpty()) return null
+        val s = settings.size
+        val caps = all.mapNotNull { videoCaps(it, settings.codec) }
+        val maxW = caps.maxOfOrNull { it.supportedWidths.upper } ?: 0
+        val maxH = caps.maxOfOrNull { it.supportedHeights.upper } ?: 0
+        return "${s.width} × ${s.height} bei ${settings.frameRate.label} wird vom ${settings.codec.label}-Encoder dieses Geräts nicht unterstützt (höchstens $maxW × $maxH)"
+    }
+}
+
+/**
+ * Ein Exportlauf, vollständig auf einem Thread (GL-Kontext, Encoder, Muxer). Bild für Bild:
+ * Timeline zeichnen → Zeitstempel → an den Encoder; dazwischen Ton bis zur Bildzeit mischen
+ * und kodieren.
+ */
+private class ExportJob(
+    private val context: Context,
+    private val luts: LutLibrary?,
+    private val project: Project,
+    private val settings: ExportSettings,
+    private val output: File,
+    private val audioSources: SourceLookup,
+    private val isCancelled: () -> Boolean,
+) {
+    var encoderName = ""
+        private set
+    var hardware = false
+        private set
+    var rendererName = ""
+        private set
+
+    private val info = MediaCodec.BufferInfo()
+    private var muxer: MediaMuxer? = null
+    private var videoTrack = -1
+    private var audioTrack = -1
+    private var muxerStarted = false
+    private val pending = ArrayList<Triple<Boolean, ByteArray, MediaCodec.BufferInfo>>()
+    private var videoDone = false
+    private var audioDone = false
+
+    fun execute(progress: (ExportPhase, Long, Long) -> Unit): ExportStats {
+        val size = settings.size
+        val w = size.width
+        val h = size.height
+        val fps = settings.frameRate
+        val totalFrames = ExportPlan.frameCount(project.timeline.durationUs, fps)
+        val videoDurationUs = ExportPlan.frameTimeUs(totalFrames, fps)
+        val rate = AudioConformer.MIX_SAMPLE_RATE
+        val audioTotal = ExportPlan.audioFrames(videoDurationUs, rate)
+
+        var video: MediaCodec? = null
+        var audio: MediaCodec? = null
+        var inputSurface: Surface? = null
+        var egl: EglCore? = null
+        var window: EGLSurface? = null
+        var renderer: TimelineRenderer? = null
+        var inexact = 0
+        try {
+            // Video-Encoder: Hardware zuerst, bei Fehlern der nächste
+            val format = MediaFormat.createVideoFormat(settings.codec.mime, w, h).apply {
+                setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                setInteger(MediaFormat.KEY_BIT_RATE, settings.videoBitrate)
+                setFloat(MediaFormat.KEY_FRAME_RATE, fps.fps.toFloat())
+                setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+            }
+            var lastError: Throwable? = null
+            for (candidate in EncoderSelector.usable(settings)) {
+                try {
+                    val codec = MediaCodec.createByCodecName(candidate.name)
+                    try {
+                        val caps = candidate.getCapabilitiesForType(settings.codec.mime)
+                        val f = MediaFormat(format)
+                        if (caps.encoderCapabilities?.isBitrateModeSupported(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR) == true) {
+                            f.setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
+                        }
+                        codec.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                        inputSurface = codec.createInputSurface()
+                        codec.start()
+                        video = codec
+                        encoderName = candidate.name
+                        hardware = EncoderSelector.isHardware(candidate)
+                        break
+                    } catch (t: Throwable) {
+                        runCatching { codec.release() }
+                        throw t
+                    }
+                } catch (t: Throwable) {
+                    Log.w(AndroidExportEngine.TAG, "Encoder ${candidate.name} nicht nutzbar", t)
+                    lastError = t
+                }
+            }
+            val videoCodec = video ?: throw lastError ?: IllegalStateException("Kein passender ${settings.codec.label}-Encoder")
+            Log.i(AndroidExportEngine.TAG, "Export ${w}×$h, ${fps.label}, ${settings.codec.label} ${settings.videoBitrate / 1000} kbit/s über $encoderName (Hardware $hardware), AAC ${settings.audioBitrateKbps} kbit/s, $totalFrames Bilder")
+
+            // Audio-Encoder (AAC-LC, Stereo, 48 kHz)
+            val audioFormat = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, rate, 2).apply {
+                setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+                setInteger(MediaFormat.KEY_BIT_RATE, settings.audioBitrate)
+                setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, AUDIO_BLOCK * 4)
+            }
+            val audioCodec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
+            audio = audioCodec
+            audioCodec.configure(audioFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            audioCodec.start()
+
+            // GPU: dieselbe Bildberechnung wie die Vorschau, direkt in die Encoder-Fläche
+            egl = EglCore(recordable = true)
+            window = egl.createWindowSurface(inputSurface!!)
+            egl.makeCurrent(window)
+            renderer = TimelineRenderer(context, luts)
+            rendererName = GLES30.glGetString(GLES30.GL_RENDERER) ?: ""
+
+            muxer = MediaMuxer(output.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            val mixPlan = MixPlan.build(project, rate)
+            val mixer = AudioMixer(rate, AUDIO_BLOCK)
+            val pcm = FloatArray(AUDIO_BLOCK * 2)
+            var audioFed = 0L
+            var audioEos = false
+
+            fun feedAudio(untilFrame: Long) {
+                val target = minOf(untilFrame, audioTotal)
+                while (!audioEos) {
+                    if (audioFed >= target && audioFed < audioTotal) return
+                    val index = audioCodec.dequeueInputBuffer(5_000)
+                    if (index < 0) {
+                        drain(audioCodec, isVideo = false, endOfStream = false)
+                        continue
+                    }
+                    val buffer = audioCodec.getInputBuffer(index)!!
+                    if (audioFed >= audioTotal) {
+                        audioCodec.queueInputBuffer(index, 0, 0, audioFed * 1_000_000L / rate, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                        audioEos = true
+                        return
+                    }
+                    val n = minOf(AUDIO_BLOCK.toLong(), audioTotal - audioFed, buffer.capacity() / 4L).toInt()
+                    mixer.render(mixPlan, audioSources, audioFed, pcm, n)
+                    buffer.clear()
+                    buffer.order(ByteOrder.LITTLE_ENDIAN)
+                    for (i in 0 until n * 2) {
+                        val v = (pcm[i] * 32767f).roundToInt().coerceIn(-32768, 32767)
+                        buffer.putShort(v.toShort())
+                    }
+                    audioCodec.queueInputBuffer(index, 0, n * 4, audioFed * 1_000_000L / rate, 0)
+                    audioFed += n
+                }
+            }
+
+            progress(ExportPhase.RENDERING, 0, totalFrames)
+            for (i in 0 until totalFrames) {
+                if (isCancelled()) throw ExportCancelled()
+                drain(videoCodec, isVideo = true, endOfStream = false)
+                val t = ExportPlan.frameTimeUs(i, fps)
+                egl.makeCurrent(window)
+                if (!renderer.renderExact(project, t, w, h, 0)) inexact++
+                egl.setPresentationTime(window, t * 1_000L)
+                egl.swap(window)
+                drain(videoCodec, isVideo = true, endOfStream = false)
+                feedAudio(MixPlan.usToFrames(t + AUDIO_AHEAD_US, rate))
+                drain(audioCodec, isVideo = false, endOfStream = false)
+                progress(ExportPhase.RENDERING, i + 1, totalFrames)
+            }
+            progress(ExportPhase.FINISHING, totalFrames, totalFrames)
+            videoCodec.signalEndOfInputStream()
+            feedAudio(audioTotal)
+            drain(videoCodec, isVideo = true, endOfStream = true)
+            drain(audioCodec, isVideo = false, endOfStream = true)
+            if (!muxerStarted) throw IllegalStateException("Der Encoder hat keine Daten geliefert")
+            muxer!!.stop()
+            return ExportStats(totalFrames, videoDurationUs, w, h, encoderName, hardware, inexact)
+        } finally {
+            runCatching { renderer?.release() }
+            runCatching { window?.let { egl?.releaseSurface(it) } }
+            runCatching { egl?.release() }
+            runCatching { video?.stop() }
+            runCatching { video?.release() }
+            runCatching { inputSurface?.release() }
+            runCatching { audio?.stop() }
+            runCatching { audio?.release() }
+            runCatching { muxer?.release() }
+        }
+    }
+
+    /** Fertige Pakete an den Muxer; bei [endOfStream] bis zum Ende warten. */
+    private fun drain(codec: MediaCodec, isVideo: Boolean, endOfStream: Boolean) {
+        var idleSince = SystemClock.elapsedRealtime()
+        while (true) {
+            if (isVideo && videoDone || !isVideo && audioDone) return
+            val index = codec.dequeueOutputBuffer(info, if (endOfStream) 10_000 else 0)
+            when {
+                index == MediaCodec.INFO_TRY_AGAIN_LATER -> {
+                    if (!endOfStream) return
+                    if (isCancelled()) throw ExportCancelled()
+                    if (SystemClock.elapsedRealtime() - idleSince > DRAIN_TIMEOUT_MS) throw IllegalStateException("Der Encoder antwortet nicht mehr")
+                }
+                index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> addTrack(isVideo, codec.outputFormat)
+                index >= 0 -> {
+                    idleSince = SystemClock.elapsedRealtime()
+                    val buffer = codec.getOutputBuffer(index)
+                    val config = info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0
+                    if (buffer != null && info.size > 0 && !config) write(isVideo, buffer, info)
+                    codec.releaseOutputBuffer(index, false)
+                    if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) {
+                        if (isVideo) videoDone = true else audioDone = true
+                        return
+                    }
+                }
+            }
+        }
+    }
+
+    private fun addTrack(isVideo: Boolean, format: MediaFormat) {
+        val m = muxer ?: return
+        if (isVideo) videoTrack = m.addTrack(format) else audioTrack = m.addTrack(format)
+        if (videoTrack >= 0 && audioTrack >= 0 && !muxerStarted) {
+            m.start()
+            muxerStarted = true
+            for ((video, data, i) in pending) m.writeSampleData(if (video) videoTrack else audioTrack, ByteBuffer.wrap(data), i)
+            pending.clear()
+        }
+    }
+
+    private fun write(isVideo: Boolean, buffer: ByteBuffer, info: MediaCodec.BufferInfo) {
+        buffer.position(info.offset)
+        buffer.limit(info.offset + info.size)
+        if (muxerStarted) {
+            muxer!!.writeSampleData(if (isVideo) videoTrack else audioTrack, buffer, info)
+        } else {
+            // Bis beide Formate bekannt sind (Muxer-Start) zwischenspeichern
+            val data = ByteArray(info.size)
+            buffer.get(data)
+            val copy = MediaCodec.BufferInfo().apply { set(0, info.size, info.presentationTimeUs, info.flags) }
+            pending += Triple(isVideo, data, copy)
+        }
+    }
+
+    companion object {
+        const val AUDIO_BLOCK = 1024
+        /** Ton läuft dem Bild etwas voraus, damit der Muxer gleichmäßig verschachteln kann. */
+        const val AUDIO_AHEAD_US = 200_000L
+        const val DRAIN_TIMEOUT_MS = 10_000L
+    }
+}
+
+/** Speicherung in der Android-Mediathek (Filme/VideoEditor). */
+internal object MediaLibrary {
+    const val FOLDER = "VideoEditor"
+
+    fun save(context: Context, file: File, name: String, stats: ExportStats): Pair<Uri, String> {
+        val resolver = context.contentResolver
+        if (Build.VERSION.SDK_INT >= 29) {
+            val location = "${Environment.DIRECTORY_MOVIES}/$FOLDER"
+            val values = ContentValues().apply {
+                put(MediaStore.Video.Media.DISPLAY_NAME, "$name.mp4")
+                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                put(MediaStore.Video.Media.RELATIVE_PATH, location)
+                put(MediaStore.Video.Media.IS_PENDING, 1)
+                put(MediaStore.Video.Media.DURATION, stats.durationUs / 1000)
+                put(MediaStore.Video.Media.WIDTH, stats.width)
+                put(MediaStore.Video.Media.HEIGHT, stats.height)
+                put(MediaStore.Video.Media.DATE_TAKEN, System.currentTimeMillis())
+            }
+            val uri = resolver.insert(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values)
+                ?: throw IOException("Die Mediathek hat keinen Eintrag angelegt")
+            try {
+                resolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out, 1 shl 16) } } ?: throw IOException("Mediathek nicht beschreibbar")
+                resolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
+            } catch (t: Throwable) {
+                runCatching { resolver.delete(uri, null, null) }
+                throw t
+            }
+            return uri to location
+        }
+        // Android 8/9: öffentlicher Filme-Ordner (Speicherberechtigung) + Medienscanner
+        @Suppress("DEPRECATION")
+        val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), FOLDER)
+        if (!dir.exists() && !dir.mkdirs()) throw IOException("Ordner ${dir.path} nicht anlegbar – fehlt die Speicherberechtigung?")
+        var target = File(dir, "$name.mp4")
+        var n = 1
+        while (target.exists()) target = File(dir, "$name (${n++}).mp4")
+        file.copyTo(target)
+        val latch = CountDownLatch(1)
+        var scanned: Uri? = null
+        MediaScannerConnection.scanFile(context, arrayOf(target.path), arrayOf("video/mp4")) { _, uri ->
+            scanned = uri
+            latch.countDown()
+        }
+        latch.await(5, TimeUnit.SECONDS)
+        return (scanned ?: Uri.fromFile(target)) to "${Environment.DIRECTORY_MOVIES}/$FOLDER"
+    }
+}

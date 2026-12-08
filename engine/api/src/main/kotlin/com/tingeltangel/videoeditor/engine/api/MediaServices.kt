@@ -1,9 +1,9 @@
 package com.tingeltangel.videoeditor.engine.api
 
-import com.tingeltangel.videoeditor.core.model.FrameRate
+import com.tingeltangel.videoeditor.core.model.ExportSettings
+import com.tingeltangel.videoeditor.core.model.VideoCodec
 import com.tingeltangel.videoeditor.core.model.MediaAsset
 import com.tingeltangel.videoeditor.core.model.Project
-import com.tingeltangel.videoeditor.core.model.Resolution
 import com.tingeltangel.videoeditor.engine.api.audio.MixerMeters
 import kotlinx.coroutines.flow.StateFlow
 
@@ -82,36 +82,98 @@ sealed interface ProbeResult {
     data class Unreadable(val fileName: String, val reason: String) : ProbeResult
 }
 
-/** Rendert die Timeline in eine Datei. */
+/**
+ * Rendert die Timeline in eine Videodatei: dieselbe Bildberechnung wie die Vorschau (alle
+ * Videospuren, Überlagerungen, Übergänge, Farbe, Effekte, Keyframes) und derselbe Mixer wie die
+ * Wiedergabe (alle Audiospuren, Audioeffekte, Lautstärkeverläufe), kodiert mit H.264/H.265 und
+ * AAC, gespeichert in der Mediathek. Es läuft höchstens ein Export gleichzeitig.
+ */
 interface ExportEngine {
-    suspend fun export(
-        project: Project,
-        request: ExportRequest,
-        onProgress: (Float) -> Unit = {},
-    ): ExportResult
+    val state: StateFlow<ExportState>
+
+    /** Encoder dieses Geräts (Codecs, Hardware, größte Auflösung). */
+    fun capabilities(): ExportCapabilities
+
+    /** Prüft die Einstellungen gegen die Encoder des Geräts; null = machbar, sonst die Meldung. */
+    fun check(settings: ExportSettings): String? = settings.validate()
+
+    /**
+     * Exportiert und wartet auf das Ergebnis. Abbruch über [cancel] (oder Abbruch der
+     * aufrufenden Coroutine) liefert [ExportResult.Cancelled]; halbfertige Dateien werden gelöscht.
+     */
+    suspend fun export(project: Project, settings: ExportSettings): ExportResult
+
+    /** Startet einen Export im Hintergrund der Engine (unabhängig vom aufrufenden Bildschirm). */
+    fun start(project: Project, settings: ExportSettings): Boolean
+
+    fun cancel()
+
+    /** Ergebnis wurde angezeigt: zurück zu [ExportState.Idle]. */
+    fun acknowledge() = Unit
 }
 
-data class ExportRequest(
-    val outputUri: String,
-    val resolution: Resolution,
-    val frameRate: FrameRate,
-    val videoBitrate: Int,
-    val container: ExportContainer = ExportContainer.MP4,
-) {
-    companion object {
-        fun defaultsFor(project: Project, outputUri: String): ExportRequest {
-            val res = project.settings.resolution
-            // Faustregel: ~0,15 bit pro Pixel und Bild
-            val bitrate = (res.width.toLong() * res.height * project.settings.frameRate.fps * 0.15).toInt()
-            return ExportRequest(outputUri, res, project.settings.frameRate, bitrate)
-        }
+data class EncoderInfo(
+    val codec: VideoCodec,
+    val name: String,
+    val hardware: Boolean,
+    val maxWidth: Int,
+    val maxHeight: Int,
+)
+
+data class ExportCapabilities(val encoders: List<EncoderInfo> = emptyList(), val audioEncoder: String? = null) {
+    /** Bevorzugter Encoder (Hardware zuerst) für [codec]. */
+    fun best(codec: VideoCodec): EncoderInfo? = encoders.filter { it.codec == codec }.sortedByDescending { it.hardware }.firstOrNull()
+
+    fun supports(codec: VideoCodec): Boolean = encoders.any { it.codec == codec }
+}
+
+enum class ExportPhase(val label: String) {
+    PREPARING("Vorbereiten"),
+    RENDERING("Rendern"),
+    FINISHING("Abschließen"),
+    SAVING("In Mediathek speichern"),
+}
+
+sealed interface ExportState {
+    data object Idle : ExportState
+
+    data class Running(
+        val projectName: String,
+        val settings: ExportSettings,
+        val phase: ExportPhase,
+        val framesDone: Long,
+        val framesTotal: Long,
+        val elapsedMs: Long,
+        /** Geschätzte Restzeit, null solange noch zu wenig bekannt ist. */
+        val remainingMs: Long?,
+        val encoder: String = "",
+        val hardware: Boolean = false,
+        val renderer: String = "",
+    ) : ExportState {
+        val fraction: Float get() = if (framesTotal <= 0) 0f else (framesDone.toFloat() / framesTotal).coerceIn(0f, 1f)
     }
-}
 
-enum class ExportContainer { MP4 }
+    data class Done(val result: ExportResult) : ExportState
+}
 
 sealed interface ExportResult {
-    data class Success(val outputUri: String) : ExportResult
-    data class Failure(val reason: String) : ExportResult
+    data class Success(
+        /** content://-Adresse in der Mediathek. */
+        val uri: String,
+        val displayName: String,
+        /** Ordner in der Mediathek, z. B. „Movies/VideoEditor“. */
+        val location: String,
+        val sizeBytes: Long,
+        val durationUs: Long,
+        val width: Int,
+        val height: Int,
+        val frames: Long,
+        val encoder: String,
+        val hardware: Boolean,
+        val elapsedMs: Long,
+    ) : ExportResult
+
+    data class Failure(val reason: String, val detail: String? = null) : ExportResult
+    data object Cancelled : ExportResult
     data object NotAvailable : ExportResult
 }

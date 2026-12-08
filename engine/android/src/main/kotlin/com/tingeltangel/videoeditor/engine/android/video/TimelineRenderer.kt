@@ -1,0 +1,143 @@
+package com.tingeltangel.videoeditor.engine.android.video
+
+import android.content.Context
+import android.opengl.GLES30
+import android.util.Log
+import com.tingeltangel.videoeditor.core.model.Clip
+import com.tingeltangel.videoeditor.core.model.ClipLook
+import com.tingeltangel.videoeditor.core.model.LayerPlan
+import com.tingeltangel.videoeditor.core.model.MediaAsset
+import com.tingeltangel.videoeditor.core.model.MediaType
+import com.tingeltangel.videoeditor.core.model.Project
+import com.tingeltangel.videoeditor.core.model.TransitionLayout
+import com.tingeltangel.videoeditor.core.model.lookAt
+import com.tingeltangel.videoeditor.engine.api.video.LutLibrary
+import kotlin.math.max
+
+/**
+ * Zeichnet die Timeline zu einem Zeitpunkt – **ein** Weg für Vorschau und Export: alle sichtbaren
+ * Videospuren von unten nach oben ([TransitionLayout.layersAt]), Übergänge, Farbkorrektur,
+ * Effekte, Transformation und Keyframes ([lookAt]). Hält die Bildquellen (Dekoder) der Clips.
+ * Nur auf dem GL-Thread mit aktuellem Kontext benutzen.
+ */
+class TimelineRenderer(private val context: Context, luts: LutLibrary?) {
+    val compositor = VideoCompositor(luts)
+    private val sources = HashMap<String, SourceEntry>()
+    private var tick = 0L
+
+    private class SourceEntry(val source: FrameSource, var lastUsed: Long)
+
+    /** Anzahl GPU-Pässe des letzten Bilds. */
+    val passes: Int get() = compositor.passes
+
+    /**
+     * Zeichnet die Timeline an [positionUs] in den Framebuffer [fbo] ([width]×[height]). [budgetMs]
+     * begrenzt die Dekodierzeit je Quelle. Liefert true, wenn jede Ebene ihr genaues Bild hat.
+     */
+    fun render(p: Project, positionUs: Long, budgetMs: Long, width: Int, height: Int, fbo: Int): Boolean {
+        val comp = compositor
+        comp.beginFrame()
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo)
+        GLES30.glViewport(0, 0, width, height)
+        GLES30.glClearColor(0f, 0f, 0f, 1f)
+        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
+        var settled = true
+        val now = ++tick
+        // Filmkorn wechselt mit der Zeit, nicht mit der Bildrate der Ausgabe – Vorschau = Export
+        val frameIndex = positionUs / 33_333
+
+        /** Quelle eines Clips bereitstellen; null, wenn (noch) kein Bild da ist. */
+        fun prepared(clip: Clip, sourceUs: Long): FrameSource? {
+            val asset = p.asset(clip.assetId) ?: return null
+            val entry = sourceFor(clip, asset) ?: return null
+            entry.lastUsed = now
+            // Handles hinter dem Dateiende: letztes Bild halten
+            val us = if (asset.type == MediaType.VIDEO && asset.durationUs > 0) sourceUs.coerceIn(0L, max(0L, asset.durationUs - HOLD_BEFORE_END_US)) else sourceUs
+            val ready = entry.source.prepare(us, budgetMs)
+            if (!isAt(entry.source, us)) settled = false
+            return entry.source.takeIf { ready }
+        }
+
+        // Unterste Ebene zuerst, die oberste liegt vorne; Übergänge mischen zwei Seiten
+        for (plan in TransitionLayout.layersAt(p.timeline, positionUs)) {
+            when (plan) {
+                is LayerPlan.Single -> {
+                    val source = prepared(plan.clip, plan.sourceUs) ?: continue
+                    // Keyframes: Look (Transformation, Effektintensität) an genau dieser Quellzeit
+                    comp.drawLayer(source, plan.clip.lookAt(plan.sourceUs), width, height, fbo, frameIndex)
+                }
+                is LayerPlan.Blend -> {
+                    val from = VideoCompositor.BlendSide(plan.from?.let { prepared(it, plan.fromSourceUs) }, plan.from?.lookAt(plan.fromSourceUs) ?: ClipLook(), plan.fromBlack)
+                    val to = VideoCompositor.BlendSide(plan.to?.let { prepared(it, plan.toSourceUs) }, plan.to?.lookAt(plan.toSourceUs) ?: ClipLook(), plan.toBlack)
+                    comp.drawTransition(from, to, plan.resolved, plan.progress, width, height, fbo, frameIndex)
+                }
+            }
+        }
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo)
+        if (now % 60 == 0L) releaseUnusedSources(force = false)
+        return settled
+    }
+
+    /** Zeichnet so lange neu, bis alle Ebenen ihr genaues Bild haben (Standbild, Export). */
+    fun renderExact(p: Project, positionUs: Long, width: Int, height: Int, fbo: Int, attempts: Int = 30): Boolean {
+        var tries = 0
+        while (!render(p, positionUs, EXACT_BUDGET_MS, width, height, fbo)) {
+            if (++tries >= attempts) return false
+        }
+        return true
+    }
+
+    private fun isAt(source: FrameSource, sourceUs: Long): Boolean = when (source) {
+        is DecoderFrameSource -> source.isAt(sourceUs)
+        else -> true
+    }
+
+    private fun sourceFor(clip: Clip, asset: MediaAsset): SourceEntry? {
+        val key = "${clip.id}/${asset.id}"
+        sources[key]?.let { return it }
+        val source = try {
+            when (asset.type) {
+                MediaType.IMAGE -> BitmapFrameSource(context, asset)
+                MediaType.VIDEO -> try {
+                    DecoderFrameSource(context, asset, FrameCallbacks.handler)
+                } catch (t: Throwable) {
+                    Log.w(TAG, "Hardware-Dekoder für ${asset.name} nicht verfügbar, Einzelbild-Modus", t)
+                    RetrieverFrameSource(context, asset)
+                }
+                else -> return null
+            }
+        } catch (t: Throwable) {
+            Log.e(TAG, "Quelle ${asset.name} nicht lesbar", t)
+            return null
+        }
+        return SourceEntry(source, tick).also { sources[key] = it }
+    }
+
+    /** Quellen freigeben, die länger nicht gebraucht wurden ([force]: alle nicht im letzten Bild). */
+    fun releaseUnusedSources(force: Boolean) {
+        val limit = if (force) 0 else 90
+        val iterator = sources.entries.iterator()
+        while (iterator.hasNext()) {
+            val (_, entry) = iterator.next()
+            if (tick - entry.lastUsed > limit || (force && entry.lastUsed < tick)) {
+                entry.source.release()
+                iterator.remove()
+            }
+        }
+        compositor.trim()
+    }
+
+    fun invalidateLuts() = compositor.invalidateLuts()
+
+    fun release() {
+        sources.values.forEach { runCatching { it.source.release() } }
+        sources.clear()
+        compositor.release()
+    }
+
+    companion object {
+        private const val TAG = "VideoPreview"
+        const val HOLD_BEFORE_END_US = 20_000L
+        const val EXACT_BUDGET_MS = 400L
+    }
+}

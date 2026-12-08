@@ -62,13 +62,12 @@ class GlVideoPreview(
 
     // Nur auf dem Render-Thread
     private var egl: EglCore? = null
-    private var compositor: VideoCompositor? = null
+    private var timeline: TimelineRenderer? = null
     private var window: EGLSurface? = null
     private var target: RenderTarget? = null
     private var outW = 0
     private var outH = 0
     private var renderer = ""
-    private val sources = HashMap<String, SourceEntry>()
     private var frameCounter = 0L
     private var lastFrameAt = 0L
     private var fps = 0f
@@ -76,8 +75,6 @@ class GlVideoPreview(
     private var retries = 0
     private var resizeRetries = 0
     private var failed: String? = null
-
-    private class SourceEntry(val source: FrameSource, var lastUsed: Long)
 
     init {
         handler.post { initGl() }
@@ -93,7 +90,7 @@ class GlVideoPreview(
     private fun initGl() {
         try {
             egl = EglCore()
-            compositor = VideoCompositor(luts)
+            timeline = TimelineRenderer(context, luts)
             renderer = "${GLES30.glGetString(GLES30.GL_RENDERER)} · ${GLES30.glGetString(GLES30.GL_VERSION)}"
             Log.i(TAG, "GPU-Vorschau bereit: $renderer")
             _stats.value = _stats.value.copy(gpu = true, renderer = renderer)
@@ -158,13 +155,13 @@ class GlVideoPreview(
     override fun load(project: Project) {
         val previous = this.project
         this.project = project
-        if (previous != null && previous.mediaPool != project.mediaPool) handler.post { releaseUnusedSources(force = true) }
+        if (previous != null && previous.mediaPool != project.mediaPool) handler.post { timeline?.releaseUnusedSources(force = true) }
         requestRender()
     }
 
     /** LUTs neu einlesen (nach einem Import). */
     fun invalidateLuts() {
-        handler.post { compositor?.invalidateLuts() }
+        handler.post { timeline?.invalidateLuts() }
         requestRender()
     }
 
@@ -215,90 +212,8 @@ class GlVideoPreview(
     }
 
     /** Zeichnet alle Ebenen in den Framebuffer [fbo]. Liefert true, wenn jede Ebene ihr genaues Bild hat. */
-    private fun render(p: Project, position: Long, isPlaying: Boolean, width: Int, height: Int, fbo: Int): Boolean {
-        val comp = compositor ?: return true
-        comp.beginFrame()
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo)
-        GLES30.glViewport(0, 0, width, height)
-        GLES30.glClearColor(0f, 0f, 0f, 1f)
-        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
-        var settled = true
-        val tick = ++renderTick
-        val budget = if (isPlaying) PLAY_BUDGET_MS else STILL_BUDGET_MS
-        val frameIndex = position / 33_333
-
-        /** Quelle eines Clips bereitstellen; null, wenn (noch) kein Bild da ist. */
-        fun prepared(clip: Clip, sourceUs: Long): FrameSource? {
-            val asset = p.asset(clip.assetId) ?: return null
-            val entry = sourceFor(clip, asset) ?: return null
-            entry.lastUsed = tick
-            // Handles hinter dem Dateiende: letztes Bild halten
-            val us = if (asset.type == MediaType.VIDEO && asset.durationUs > 0) sourceUs.coerceIn(0L, max(0L, asset.durationUs - HOLD_BEFORE_END_US)) else sourceUs
-            val ready = entry.source.prepare(us, budget)
-            if (!isAt(entry.source, us)) settled = false
-            return entry.source.takeIf { ready }
-        }
-
-        // Unterste Ebene zuerst, die oberste liegt vorne; Übergänge mischen zwei Seiten
-        for (plan in TransitionLayout.layersAt(p.timeline, position)) {
-            when (plan) {
-                is LayerPlan.Single -> {
-                    val source = prepared(plan.clip, plan.sourceUs) ?: continue
-                    // Keyframes: Look (Transformation, Effektintensität) an genau dieser Quellzeit
-                    comp.drawLayer(source, plan.clip.lookAt(plan.sourceUs), width, height, fbo, frameIndex)
-                }
-                is LayerPlan.Blend -> {
-                    val from = VideoCompositor.BlendSide(plan.from?.let { prepared(it, plan.fromSourceUs) }, plan.from?.lookAt(plan.fromSourceUs) ?: ClipLook(), plan.fromBlack)
-                    val to = VideoCompositor.BlendSide(plan.to?.let { prepared(it, plan.toSourceUs) }, plan.to?.lookAt(plan.toSourceUs) ?: ClipLook(), plan.toBlack)
-                    comp.drawTransition(from, to, plan.resolved, plan.progress, width, height, fbo, frameIndex)
-                }
-            }
-        }
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo)
-        if (tick % 60 == 0L) releaseUnusedSources(force = false)
-        return settled
-    }
-
-    private var renderTick = 0L
-
-    private fun isAt(source: FrameSource, sourceUs: Long): Boolean = when (source) {
-        is DecoderFrameSource -> source.isAt(sourceUs)
-        else -> true
-    }
-
-    private fun sourceFor(clip: Clip, asset: MediaAsset): SourceEntry? {
-        val key = "${clip.id}/${asset.id}"
-        sources[key]?.let { return it }
-        val source = try {
-            when (asset.type) {
-                MediaType.IMAGE -> BitmapFrameSource(context, asset)
-                MediaType.VIDEO -> try {
-                    DecoderFrameSource(context, asset, FrameCallbacks.handler)
-                } catch (t: Throwable) {
-                    Log.w(TAG, "Hardware-Dekoder für ${asset.name} nicht verfügbar, Einzelbild-Modus", t)
-                    RetrieverFrameSource(context, asset)
-                }
-                else -> return null
-            }
-        } catch (t: Throwable) {
-            Log.e(TAG, "Quelle ${asset.name} nicht lesbar", t)
-            return null
-        }
-        return SourceEntry(source, renderTick).also { sources[key] = it }
-    }
-
-    private fun releaseUnusedSources(force: Boolean) {
-        val limit = if (force) 0 else 90
-        val iterator = sources.entries.iterator()
-        while (iterator.hasNext()) {
-            val (_, entry) = iterator.next()
-            if (renderTick - entry.lastUsed > limit || (force && entry.lastUsed < renderTick)) {
-                entry.source.release()
-                iterator.remove()
-            }
-        }
-        compositor?.trim()
-    }
+    private fun render(p: Project, position: Long, isPlaying: Boolean, width: Int, height: Int, fbo: Int): Boolean =
+        timeline?.render(p, position, if (isPlaying) PLAY_BUDGET_MS else STILL_BUDGET_MS, width, height, fbo) ?: true
 
     override suspend fun snapshot(positionUs: Long, width: Int, height: Int): VideoSnapshot? = suspendCancellableCoroutine { cont ->
         handler.post {
@@ -338,15 +253,13 @@ class GlVideoPreview(
     }
 
     /** Anzahl GPU-Pässe des letzten Bilds. */
-    val lastPasses: Int get() = compositor?.passes ?: 0
+    val lastPasses: Int get() = timeline?.passes ?: 0
 
     override fun release() {
         scope.cancel()
         onGl {
-            sources.values.forEach { runCatching { it.source.release() } }
-            sources.clear()
-            compositor?.release()
-            compositor = null
+            timeline?.release()
+            timeline = null
             window?.let { egl?.releaseSurface(it) }
             window = null
             egl?.release()
@@ -358,7 +271,6 @@ class GlVideoPreview(
     companion object {
         private const val TAG = "VideoPreview"
         private const val PLAY_BUDGET_MS = 30L
-        private const val STILL_BUDGET_MS = 400L
-        private const val HOLD_BEFORE_END_US = 20_000L
+        private const val STILL_BUDGET_MS = TimelineRenderer.EXACT_BUDGET_MS
     }
 }
