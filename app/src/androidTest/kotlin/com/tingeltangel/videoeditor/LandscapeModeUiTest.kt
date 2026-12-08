@@ -159,7 +159,9 @@ class LandscapeModeUiTest {
         }
         // Übersicht: mehrere Spuren sichtbar; Einzelspur: eine große Spur (auch auf dem kleinen Handy)
         val minHeight = if (focus) 90 else 120
-        assertTrue("$label: Spurfläche groß genug (${tracks.height / dp} dp hoch)", tracks.height >= minHeight * dp && tracks.width >= screen.width * 0.4f)
+        // Mit geöffnetem Bedienfeld (Audio, Farbe …) teilt sich die Schnittfläche Bedienfeld und Timeline
+        val minWidth = if (compose.exists(hasTestTag("landscape_inspector"))) 0.25f else 0.4f
+        assertTrue("$label: Spurfläche groß genug (${tracks.width / dp}×${tracks.height / dp} dp)", tracks.height >= minHeight * dp && tracks.width >= screen.width * minWidth)
     }
 
     @Test
@@ -240,6 +242,7 @@ class LandscapeModeUiTest {
             checkLandscape("16:9 manuell", 16f / 9f, tall = false)
             assertTrue("System-Leisten ausgeblendet", systemBarsHidden(scenario))
             assertEquals("Position bleibt", timecode, compose.text("playback_timecode"))
+            Thread.sleep(1_500)
             TestMedia.screenshot("47_quer_querformatprojekt")
 
             // Werkzeuge unter der Vorschau: Teilen, Wiedergabe in der Kopfzeile

@@ -120,7 +120,7 @@ internal fun LandscapeFullscreenEditor(
                     if (state.activeCategory.hasPanel && state.openEffect == null) {
                         Column(
                             Modifier
-                                .width(min(300f, split.editWidth * 0.42f).dp)
+                                .width(min(280f, split.editWidth * 0.40f).dp)
                                 .fillMaxHeight()
                                 .background(VeColors.Surface)
                                 .testTag("landscape_inspector"),
