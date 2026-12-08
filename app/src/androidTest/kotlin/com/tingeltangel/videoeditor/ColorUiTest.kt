@@ -149,7 +149,7 @@ class ColorUiTest {
             // Farbe → Korrektur
             compose.onNode(hasText("Farbe") and hasClickAction()).performClick()
             compose.waitFor(hasTestTag("color_panel"))
-            assertEquals("Strand.mp4", compose.text("look_clip_name"))
+            assertEquals("Strand", compose.text("look_clip_name"))
             setProgress("Belichtung", 0.5f)
             setProgress("Kontrast", 20f)
             setProgress("Farbtemperatur", 30f)

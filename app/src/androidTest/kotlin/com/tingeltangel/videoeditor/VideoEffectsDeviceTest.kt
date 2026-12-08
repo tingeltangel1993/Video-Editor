@@ -3,6 +3,7 @@ package com.tingeltangel.videoeditor
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.hardware.HardwareBuffer
 import android.media.ImageReader
 import android.os.Handler
 import android.os.HandlerThread
@@ -318,23 +319,24 @@ class VideoEffectsDeviceTest {
                 val scaled = Bitmap.createScaledBitmap(bmp, 640, 360, true)
                 return IntArray(640 * 360).also { scaled.getPixels(it, 0, 640, 0, 0, 640, 360) }
             }
-            /** Mittlere Abweichung im Bildzähler oben links (ändert sich mit jedem Bild). */
-            fun counterDiff(a: IntArray, b: IntArray): Double {
-                var sum = 0.0
-                for (y in 0 until 40) for (x in 0 until 110) for (c in 0..2) sum += abs(ch(a[y * 640 + x], c) - ch(b[y * 640 + x], c))
-                return sum / (40 * 110 * 3)
-            }
+            /** Pixel, die sich zwischen zwei Referenzbildern deutlich ändern (Bildzähler, bewegte Elemente). */
+            fun mask(a: IntArray, b: IntArray) = a.indices.filter { i -> (0..2).any { c -> abs(ch(a[i], c) - ch(b[i], c)) > 60 } }
+            fun diff(a: IntArray, b: IntArray, pixels: List<Int>) = pixels.sumOf { i -> (0..2).sumOf { c -> abs(ch(a[i], c) - ch(b[i], c)) } }.toDouble() / (pixels.size * 3)
             val times = listOf(1_000_000L, 2_200_000L, 400_000L, 1_040_000L) // vorwärts, zurück, ein Bild weiter
             val frames = HashMap<Long, IntArray>()
             for (t in times) {
                 val gpu = engine.video.snapshot(t, 640, 360)!!.argb
                 frames[t] = gpu
-                val same = counterDiff(gpu, reference(t))
-                val next = counterDiff(gpu, reference(t + 40_000))
-                log("Video bei ${t / 1000} ms: Abweichung zum Referenzbild ${"%.1f".format(same)}, zum nächsten Bild ${"%.1f".format(next)}")
-                assertTrue("bildgenau bei $t µs ($same vs $next)", same < next * 0.6 && same < 20)
+                val refSame = reference(t)
+                val refNext = reference(t + 40_000)
+                val moving = mask(refSame, refNext)
+                val same = diff(gpu, refSame, moving)
+                val next = diff(gpu, refNext, moving)
+                log("Video bei ${t / 1000} ms: ${moving.size} bewegte Pixel, Abweichung zum Referenzbild ${"%.1f".format(same)}, zum nächsten Bild ${"%.1f".format(next)}")
+                assertTrue("bildgenau bei $t µs ($same vs $next)", moving.size > 100 && same < next * 0.35)
             }
-            assertTrue("aufeinanderfolgende Bilder unterscheiden sich", counterDiff(frames.getValue(1_000_000L), frames.getValue(1_040_000L)) > 5)
+            val moving = mask(reference(1_000_000L), reference(1_040_000L))
+            assertTrue("aufeinanderfolgende Bilder unterscheiden sich", diff(frames.getValue(1_000_000L), frames.getValue(1_040_000L), moving) > 30)
             retriever.release()
         }
     }
@@ -362,7 +364,7 @@ class VideoEffectsDeviceTest {
             engine.video.load(p)
             // Ausgabefläche wie in der App (Full HD)
             val readerThread = HandlerThread("Ausgabe").apply { start() }
-            val reader = ImageReader.newInstance(1920, 1080, PixelFormat.RGBA_8888, 3)
+            val reader = ImageReader.newInstance(1920, 1080, PixelFormat.RGBA_8888, 3, HardwareBuffer.USAGE_GPU_COLOR_OUTPUT or HardwareBuffer.USAGE_CPU_READ_RARELY)
             reader.setOnImageAvailableListener({ it.acquireLatestImage()?.close() }, Handler(readerThread.looper))
             val surface = reader.surface
             val target = object : RenderTarget { override val handle: Any = surface }
@@ -375,7 +377,7 @@ class VideoEffectsDeviceTest {
             engine.playback.pause()
             val rendered = stats.framesRendered - before
             log("Wiedergabe 1920×1080 mit Farbkorrektur, LUT, Glow, Blur, Korn, Transformation: $rendered Bilder in 2 s, ${"%.1f".format(stats.fps)} fps, ${"%.1f".format(stats.frameMs)} ms/Bild, ${stats.renderer}")
-            assertTrue("GPU aktiv", stats.gpu)
+            assertTrue("GPU aktiv (${stats.error})", stats.gpu && stats.error == null)
             assertTrue("Vorschau läuft mit (${stats.fps} fps)", rendered >= 20)
             engine.video.detach(target)
             reader.close()

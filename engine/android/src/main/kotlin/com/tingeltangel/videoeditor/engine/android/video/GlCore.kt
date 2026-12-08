@@ -174,6 +174,9 @@ class TextureCache {
     private val luts = HashMap<Int, Pair<QuantizedLut, Int>>()
     private var lutsByContent = HashMap<String, Int>()
 
+    /** Neue Texturen auf einer freien Einheit anlegen – die Einheiten der laufenden Pässe bleiben unberührt. */
+    private fun scratchUnit() = GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + SCRATCH_UNIT)
+
     fun curve(table: ByteArray): Int {
         curves[table]?.let { return it }
         // Inhaltlich gleiche Tabelle bereits vorhanden?
@@ -184,6 +187,7 @@ class TextureCache {
             return existing.second
         }
         if (curves.size > 64) clearCurves()
+        scratchUnit()
         val tex = Gl.createTexture()
         val buffer = ByteBuffer.allocateDirect(table.size).order(ByteOrder.nativeOrder()).put(table).also { it.position(0) }
         GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, table.size / 4, 1, 0, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, buffer)
@@ -208,6 +212,7 @@ class TextureCache {
             luts.values.forEach { Gl.deleteTexture(it.second) }
             luts.clear()
         }
+        scratchUnit()
         val tex = Gl.createTexture(GLES30.GL_TEXTURE_3D)
         val buffer = ByteBuffer.allocateDirect(lut.rgba.size).order(ByteOrder.nativeOrder()).put(lut.rgba).also { it.position(0) }
         GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1)
@@ -222,6 +227,10 @@ class TextureCache {
         luts.values.forEach { Gl.deleteTexture(it.second) }
         luts.clear()
         lutsByContent.clear()
+    }
+
+    private companion object {
+        const val SCRATCH_UNIT = 15
     }
 }
 

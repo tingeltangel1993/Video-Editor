@@ -117,10 +117,17 @@ class GlVideoPreview(
         onGl {
             val core = egl ?: return@onGl
             window?.let { core.releaseSurface(it) }
-            window = core.createWindowSurface(surface)
-            this.target = target
-            outW = width
-            outH = height
+            window = null
+            try {
+                window = core.createWindowSurface(surface)
+                this.target = target
+                outW = width
+                outH = height
+                Log.i(TAG, "Ausgabefläche ${width}×$height angebunden")
+            } catch (t: Throwable) {
+                Log.e(TAG, "Ausgabefläche nicht nutzbar", t)
+                _stats.value = _stats.value.copy(error = "Ausgabefläche: ${t.message}")
+            }
         }
         requestRender()
     }
