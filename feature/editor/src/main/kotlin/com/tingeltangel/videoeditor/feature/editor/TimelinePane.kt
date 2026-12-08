@@ -205,9 +205,16 @@ fun TimelinePane(
     val currentPosition by rememberUpdatedState(playback.positionUs)
     // Audio-Bereich geöffnet: die Spur des ausgewählten Audioclips (sonst A1) in den sichtbaren Bereich holen,
     // damit Fades, Lautstärkelinie und Keyframes beim Einstellen zu sehen sind.
-    val audioLane = if (state.activeCategory == ToolCategory.AUDIO) {
-        val selectedAudio = state.selectedClipIds.mapNotNull { timeline.trackOf(it) }.firstOrNull { it.type == TrackType.AUDIO }
-        layout.tracks.indexOfFirst { it.id == (selectedAudio ?: layout.tracks.firstOrNull { t -> t.type == TrackType.AUDIO })?.id }
+    // Ebenso für Farbe/Effekte die Spur des ausgewählten Videoclips (sonst V1).
+    val laneType = when (state.activeCategory) {
+        ToolCategory.AUDIO -> TrackType.AUDIO
+        ToolCategory.COLOR, ToolCategory.EFFECTS -> TrackType.VIDEO
+        else -> null
+    }
+    val audioLane = if (laneType != null) {
+        val selected = state.selectedClipIds.mapNotNull { timeline.trackOf(it) }.firstOrNull { it.type == laneType }
+        val fallback = if (laneType == TrackType.AUDIO) layout.tracks.firstOrNull { it.type == laneType } else layout.tracks.lastOrNull { it.type == laneType }
+        layout.tracks.indexOfFirst { it.id == (selected ?: fallback)?.id }
     } else {
         -1
     }

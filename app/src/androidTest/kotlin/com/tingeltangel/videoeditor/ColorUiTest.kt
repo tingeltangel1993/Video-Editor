@@ -254,8 +254,15 @@ class ColorUiTest {
 
             // Look kopieren und auf das Foto übertragen; der Ton (A1) bleibt unberührt
             click("Look kopieren")
-            val photoX = (4.0 * pps - scrollX).toFloat()
-            compose.onNodeWithTag("timeline_tracks").performTouchInput { click(Offset(photoX, v1.center.y - tracks.top)) }
+            // Lage neu bestimmen: die Timeline holt V1 bei geöffnetem Bedienfeld ins Bild
+            val tracksNow = compose.bounds("timeline_tracks")
+            val v1Now = compose.bounds("track_header_V1")
+            val (scrollNow, ppsNow) = compose.onNodeWithTag("timeline_tracks").fetchSemanticsNode().config[TimelineMappingKey]
+            val visibleTop = maxOf(v1Now.top, tracksNow.top)
+            val visibleBottom = minOf(v1Now.bottom, tracksNow.bottom)
+            assertTrue("V1 sichtbar (${v1Now.top}…${v1Now.bottom} in ${tracksNow.top}…${tracksNow.bottom})", visibleBottom - visibleTop > 20f)
+            val photoX = (4.0 * ppsNow - scrollNow).toFloat()
+            compose.onNodeWithTag("timeline_tracks").performTouchInput { click(Offset(photoX, (visibleTop + visibleBottom) / 2f - tracksNow.top)) }
             compose.waitFor(hasText("1 Clip"))
             click("Look einfügen")
             waitStored("Look auf Foto") { t -> t.findClip(photoId)!!.look.lut?.lutId == "builtin:teal-orange" && t.findClip(photoId)!!.look.effects.size == 2 }
