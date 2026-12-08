@@ -149,32 +149,30 @@ class ColorUiTest {
             Log.i("DeviceTest", "Farbe: Sättigung der Vorschau ohne Korrektur ${"%.1f".format(colourful)}")
             assertTrue("Vorschau zeigt das farbige Video ($colourful)", colourful > 60)
 
-            // Farbe → Korrektur
+            // Farbe → öffnet die Großansicht (Vorschau-Editor) für den ausgewählten Clip
             compose.onNode(hasText("Farbe") and hasClickAction()).performClick()
-            compose.waitFor(hasTestTag("color_panel"))
-            assertEquals("Strand", compose.text("look_clip_name"))
+            compose.waitFor(hasTestTag("look_studio"))
+            assertEquals("Strand", compose.text("studio_clip_name"))
             setProgress("Belichtung", 0.5f)
             setProgress("Kontrast", 20f)
             setProgress("Farbtemperatur", 30f)
-            waitStored("Belichtung, Kontrast, Temperatur") { t ->
-                t.findClip(videoId)!!.look.adjust.let { abs(it[ColorParam.EXPOSURE] - 0.5f) < 0.01f && abs(it[ColorParam.CONTRAST] - 20f) < 0.1f && abs(it[ColorParam.TEMPERATURE] - 30f) < 0.1f }
-            }
+            assertEquals("+20", compose.text("value_Kontrast"))
             setProgress("Sättigung", -100f)
-            waitStored("Sättigung −100") { t -> t.findClip(videoId)!!.look.adjust[ColorParam.SATURATION] == -100f }
             assertEquals("−100", compose.text("value_Sättigung"))
             val grey = previewSaturation()
             Log.i("DeviceTest", "Farbe: Sättigung der Vorschau bei Sättigung −100: ${"%.1f".format(grey)} (vorher ${"%.1f".format(colourful)})")
-            assertTrue("GPU-Vorschau zeigt die Korrektur", grey < 8)
+            assertTrue("GPU-Vorschau zeigt die Korrektur sofort ($grey)", grey < 8)
+            assertTrue("vor dem Übernehmen nichts gespeichert", look().isNeutral)
             val stats = compose.text("video_stats")
             Log.i("DeviceTest", "Farbe: Anzeige „$stats“")
             assertTrue("GPU aktiv ($stats)", stats.startsWith("GPU"))
             TestMedia.screenshot("26_farbe_korrektur")
             click("Sättigung zurücksetzen")
-            waitStored("Sättigung zurückgesetzt") { t -> t.findClip(videoId)!!.look.adjust[ColorParam.SATURATION] == 0f }
+            assertEquals("+0", compose.text("value_Sättigung"))
             assertTrue("Farbe wieder da", previewSaturation() > 40)
 
             // Farbräder: Gain Richtung Orange ziehen, Lift-Helligkeit
-            click("Farbe Farbräder")
+            click("Bereich Farbräder")
             compose.waitFor(hasTestTag("wheel_pad_GAIN"))
             compose.onNodeWithTag("wheel_pad_GAIN").performTouchInput {
                 val c = center
@@ -186,16 +184,11 @@ class ColorUiTest {
                 advanceEventTime(16)
                 up()
             }
-            waitStored("Gain verschoben") { t -> t.findClip(videoId)!!.look.wheels.gain.amount > 0.4f }
-            val gain = look().wheels.gain
-            Log.i("DeviceTest", "Farbe: Gain-Rad ${gain.hue}°, Stärke ${gain.amount}")
-            assertTrue("Richtung rechts unten ≈ 30° (${gain.hue})", gain.hue in 15f..45f)
             setProgress("Lift Helligkeit", 0.3f)
-            waitStored("Lift-Helligkeit") { t -> abs(t.findClip(videoId)!!.look.wheels.lift.luma - 0.3f) < 0.01f }
             TestMedia.screenshot("27_farbraeder")
 
             // Kurven: Punkt in der Mitte anheben, Blau-Kurve
-            click("Farbe Kurven")
+            click("Bereich Kurven")
             compose.waitFor(hasTestTag("curve_editor"))
             compose.onNodeWithTag("curve_editor").performTouchInput {
                 down(Offset(width * 0.5f, height * 0.5f))
@@ -206,39 +199,56 @@ class ColorUiTest {
                 advanceEventTime(16)
                 up()
             }
-            waitStored("Master-Kurve angehoben") { t -> t.findClip(videoId)!!.look.curves.master.let { it.points.size == 3 && it.evaluate(0.5f) > 0.6f } }
             click("Kurve B wählen")
             compose.onNodeWithTag("curve_editor").performTouchInput { click(Offset(width * 0.25f, height * 0.9f)) }
-            waitStored("Punkt auf Blau") { t -> t.findClip(videoId)!!.look.curves.blue.points.size == 3 }
             TestMedia.screenshot("28_kurven")
 
-            // LUT: importierte LUT wählen, Intensität 50 %, Werks-LUT
-            click("Farbe LUT")
+            // LUT: importierte LUT wählen, Intensität 50 %, dann Werks-LUT
+            click("Bereich LUT")
             compose.waitFor(hasContentDescription("LUT Test Invertieren"))
             click("LUT Test Invertieren")
-            waitStored("LUT gewählt") { t -> t.findClip(videoId)!!.look.lut?.name == "Test Invertieren" }
             setProgress("LUT-Intensität", 50f)
-            waitStored("Intensität 50 %") { t -> abs((t.findClip(videoId)!!.look.lut?.intensity ?: 0f) - 0.5f) < 0.01f }
+            assertEquals("50 %", compose.text("value_LUT-Intensität"))
             click("LUT Teal & Orange")
-            waitStored("Werks-LUT") { t -> t.findClip(videoId)!!.look.lut?.lutId == "builtin:teal-orange" }
+            assertEquals("Teal & Orange", compose.text("lut_selected"))
             TestMedia.screenshot("29_lut")
 
             // Effekte: Glow und Sepia, Reihenfolge, an/aus
-            compose.onNode(hasText("Effekte") and hasClickAction()).performClick()
-            compose.waitFor(hasTestTag("fx_panel"))
+            click("Bereich Effekte")
             click("Videoeffekt hinzufügen")
             click("Neuer Videoeffekt Glow")
-            waitStored("Glow") { t -> t.findClip(videoId)!!.look.effects.map { it.type } == listOf(VideoEffectType.GLOW) }
             setProgress("Glow Stärke", 150f)
             click("Videoeffekt hinzufügen")
             click("Neuer Videoeffekt Sepia")
             click("Sepia nach oben")
-            waitStored("Sepia vor Glow") { t -> t.findClip(videoId)!!.look.effects.map { it.type } == listOf(VideoEffectType.SEPIA, VideoEffectType.GLOW) }
-            assertEquals(150f, look().effects.first { it.type == VideoEffectType.GLOW }.value("intensity"))
             click("Glow an/aus")
-            waitStored("Glow aus") { t -> !t.findClip(videoId)!!.look.effects.first { it.type == VideoEffectType.GLOW }.enabled }
             TestMedia.screenshot("30_effekte")
 
+            // Übernehmen: alles auf einmal gespeichert, Großansicht zu
+            click("Übernehmen")
+            compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("look_studio"), useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
+            waitStored("übernommen") { t ->
+                val l = t.findClip(videoId)!!.look
+                abs(l.adjust[ColorParam.EXPOSURE] - 0.5f) < 0.01f && abs(l.adjust[ColorParam.CONTRAST] - 20f) < 0.1f &&
+                    abs(l.adjust[ColorParam.TEMPERATURE] - 30f) < 0.1f && l.adjust[ColorParam.SATURATION] == 0f &&
+                    l.wheels.gain.amount > 0.4f && abs(l.wheels.lift.luma - 0.3f) < 0.01f &&
+                    l.curves.master.points.size == 3 && l.curves.master.evaluate(0.5f) > 0.6f && l.curves.blue.points.size == 3 &&
+                    l.lut?.lutId == "builtin:teal-orange" && abs(l.lut!!.intensity - 0.5f) < 0.01f &&
+                    l.effects.map { it.type } == listOf(VideoEffectType.SEPIA, VideoEffectType.GLOW) &&
+                    l.effects.first { it.type == VideoEffectType.GLOW }.let { !it.enabled && it.value("intensity") == 150f }
+            }
+            val gain = look().wheels.gain
+            Log.i("DeviceTest", "Farbe: Gain-Rad ${gain.hue}°, Stärke ${gain.amount}")
+            assertTrue("Richtung rechts unten ≈ 30° (${gain.hue})", gain.hue in 15f..45f)
+            // Ein Undo-Schritt für den ganzen Bearbeitungsvorgang
+            click("Rückgängig")
+            waitStored("Undo: ganzer Vorgang") { t -> t.findClip(videoId)!!.look.isNeutral }
+            click("Wiederholen")
+            waitStored("Redo") { t -> t.findClip(videoId)!!.look.effects.size == 2 }
+
+            // Effekte-Bereich im Editor: Liste ohne Regler; Transform bleibt dort
+            compose.onNode(hasText("Effekte") and hasClickAction()).performClick()
+            compose.waitFor(hasTestTag("fx_panel"))
             // Transform
             click("Video Transform")
             setProgress("Transparenz", 70f)

@@ -142,9 +142,12 @@ private fun TabChips(labels: List<String>, selected: Int, prefix: String, onSele
     }
 }
 
-/** „GPU · 2,1 ms“ – zeigt, dass die Vorschau auf der Grafikkarte rechnet. */
+/**
+ * „GPU · 2,1 ms“ – zeigt, dass die Vorschau auf der Grafikkarte rechnet; „½“ = Entwurfsqualität,
+ * solange ein Regler gezogen wird.
+ */
 @Composable
-private fun GpuBadge() {
+internal fun GpuBadge(modifier: Modifier = Modifier) {
     val stats by LocalVideoStats.current.collectAsState()
     if (!stats.gpu && stats.error == null) return
     val text = when {
@@ -152,8 +155,16 @@ private fun GpuBadge() {
         stats.fps > 0f -> String.format(Locale.GERMANY, "GPU · %.0f fps", stats.fps)
         stats.framesRendered > 0 -> String.format(Locale.GERMANY, "GPU · %.1f ms", stats.frameMs)
         else -> "GPU"
-    }
-    Text(text, style = MonoSmall, color = if (stats.gpu) VeColors.TextTertiary else WarningColor, maxLines = 1, modifier = Modifier.testTag("video_stats"))
+    } + if (stats.draft) " · ½" else ""
+    Text(
+        text,
+        style = MonoSmall,
+        color = if (stats.gpu) VeColors.TextTertiary else WarningColor,
+        maxLines = 1,
+        modifier = modifier
+            .testTag("video_stats")
+            .semantics { stateDescription = "Entwurf ${if (stats.draft) "an" else "aus"}, Entwurfsbilder ${stats.draftFrames}, ${stats.width}×${stats.height}" },
+    )
 }
 
 /** Beschrifteter Regler; Antippen des Namens setzt auf den Standardwert. */
@@ -167,6 +178,11 @@ internal fun LookSlider(
     valueText: String,
     description: String,
     modifier: Modifier = Modifier,
+    /** Eigene Zurücksetzen-Schaltfläche am Zeilenende (Vorschau-Editor). */
+    showReset: Boolean = false,
+    labelWidth: androidx.compose.ui.unit.Dp = 96.dp,
+    /** Regler losgelassen. */
+    onChangeFinished: (() -> Unit)? = null,
     onChange: (Float) -> Unit,
 ) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier.height(32.dp)) {
@@ -177,13 +193,14 @@ internal fun LookSlider(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
-                .width(96.dp)
+                .width(labelWidth)
                 .clickable { onChange(default) }
-                .semantics { contentDescription = "$description zurücksetzen" },
+                .then(if (showReset) Modifier else Modifier.semantics { contentDescription = "$description zurücksetzen" }),
         )
         Slider(
             value = value.coerceIn(min, max),
             onValueChange = onChange,
+            onValueChangeFinished = onChangeFinished,
             valueRange = min..max,
             colors = SliderDefaults.colors(thumbColor = VeColors.TextPrimary, activeTrackColor = VeColors.Accent),
             modifier = Modifier
@@ -191,7 +208,13 @@ internal fun LookSlider(
                 .height(30.dp)
                 .semantics { contentDescription = description; stateDescription = valueText },
         )
-        Text(valueText, style = MonoSmall, color = VeColors.TextPrimary, maxLines = 1, modifier = Modifier.width(64.dp).padding(start = 6.dp).testTag("value_$description"))
+        Text(valueText, style = MonoSmall, color = VeColors.TextPrimary, maxLines = 1, modifier = Modifier.width(if (showReset) 56.dp else 64.dp).padding(start = 6.dp).testTag("value_$description"))
+        if (showReset) {
+            PanelIcon(Icons.Rounded.RestartAlt, "$description zurücksetzen", enabled = value != default, size = 30.dp) {
+                onChange(default)
+                onChangeFinished?.invoke()
+            }
+        }
     }
 }
 
@@ -292,7 +315,7 @@ fun ColorPanel(project: Project, state: EditorUiState, actions: EditorActions, m
 }
 
 @Composable
-private fun WheelsEditor(clip: Clip, actions: EditorActions, modifier: Modifier) {
+internal fun WheelsEditor(clip: Clip, actions: EditorActions, modifier: Modifier, showReset: Boolean = false) {
     Row(modifier.padding(horizontal = 6.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Wheel.entries.forEach { wheel ->
             val value = clip.look.wheels[wheel]
@@ -308,6 +331,7 @@ private fun WheelsEditor(clip: Clip, actions: EditorActions, modifier: Modifier)
                 Slider(
                     value = value.luma,
                     onValueChange = { actions.onSetWheel(wheel, value.copy(luma = it)) },
+                    onValueChangeFinished = actions.onLookInteractionEnd,
                     valueRange = -1f..1f,
                     colors = SliderDefaults.colors(thumbColor = VeColors.TextPrimary, activeTrackColor = VeColors.TextSecondary),
                     modifier = Modifier
@@ -322,6 +346,11 @@ private fun WheelsEditor(clip: Clip, actions: EditorActions, modifier: Modifier)
                     maxLines = 1,
                     modifier = Modifier.testTag("wheel_${wheel.name}"),
                 )
+                if (showReset) {
+                    PanelIcon(Icons.Rounded.RestartAlt, "${wheel.label} zurücksetzen", enabled = value != WheelValue(), size = 28.dp) {
+                        actions.onSetWheel(wheel, WheelValue())
+                    }
+                }
             }
         }
     }
@@ -383,7 +412,7 @@ private val CurveColors = mapOf(
 )
 
 @Composable
-private fun CurvesTab(curves: RgbCurves, actions: EditorActions, modifier: Modifier) {
+internal fun CurvesTab(curves: RgbCurves, actions: EditorActions, modifier: Modifier) {
     var channel by rememberSaveable { mutableStateOf(CurveChannel.MASTER) }
     Row(modifier.padding(horizontal = 8.dp, vertical = 2.dp)) {
         Column(Modifier.width(44.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -530,7 +559,7 @@ fun CurveEditor(curves: RgbCurves, channel: CurveChannel, onChange: (CurveChanne
 }
 
 @Composable
-private fun LutTab(clip: Clip, library: List<LutInfo>, actions: EditorActions, modifier: Modifier) {
+internal fun LutTab(clip: Clip, library: List<LutInfo>, actions: EditorActions, modifier: Modifier, showReset: Boolean = false) {
     val selected = clip.look.lut
     Column(modifier.padding(horizontal = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(34.dp)) {
@@ -552,7 +581,10 @@ private fun LutTab(clip: Clip, library: List<LutInfo>, actions: EditorActions, m
             Text(selected?.name ?: "keine LUT", style = MaterialTheme.typography.labelMedium, color = VeColors.TextSecondary, modifier = Modifier.testTag("lut_selected"))
         }
         if (selected != null) {
-            LookSlider("Intensität", selected.intensity * 100f, 0f, 100f, 100f, "${fmt(selected.intensity * 100f, signed = false)} %", "LUT-Intensität") {
+            LookSlider(
+                "Intensität", selected.intensity * 100f, 0f, 100f, 100f, "${fmt(selected.intensity * 100f, signed = false)} %", "LUT-Intensität",
+                showReset = showReset, onChangeFinished = actions.onLookInteractionEnd,
+            ) {
                 actions.onSetLutIntensity(it / 100f)
             }
         }
@@ -618,7 +650,7 @@ fun VideoFxPanel(project: Project, state: EditorUiState, actions: EditorActions,
         }
         when (tab) {
             FxTab.TRANSITIONS -> Unit
-            FxTab.EFFECTS -> EffectList(clip.look.effects, actions, content)
+            FxTab.EFFECTS -> EffectList(clip.look.effects, actions, content, expanded = null, onExpand = { id -> if (id != null) actions.onEditVideoEffect(id) })
             FxTab.TRANSFORM -> Column(content.verticalScroll(rememberScrollState()).padding(start = 2.dp, end = 10.dp)) {
                 // Werte am Abspielkopf; animierte Eigenschaften bekommen beim Ändern einen Keyframe
                 val look = clip.lookAtTimeline(positionUs.coerceIn(clip.startUs, clip.endUs))
@@ -654,15 +686,19 @@ fun videoEffectName(effects: List<VideoEffect>, effect: VideoEffect): String {
     return if (same.size <= 1) effect.type.label else "${effect.type.label} ${same.indexOf(effect) + 1}"
 }
 
+/**
+ * Effektliste eines Clips. Im Editor öffnet „bearbeiten“ die Großansicht ([onExpand]); dort
+ * ([inStudio]) klappt ein Effekt seine Regler mit Zurücksetzen je Einstellung auf.
+ */
 @Composable
-private fun EffectList(effects: List<VideoEffect>, actions: EditorActions, modifier: Modifier) {
-    var expanded by rememberSaveable { mutableStateOf<String?>(null) }
-    var count by remember { mutableIntStateOf(effects.size) }
-    LaunchedEffect(effects.size) {
-        // Neu hinzugefügt: gleich aufklappen
-        if (effects.size > count) expanded = effects.lastOrNull()?.id
-        count = effects.size
-    }
+internal fun EffectList(
+    effects: List<VideoEffect>,
+    actions: EditorActions,
+    modifier: Modifier,
+    expanded: String?,
+    onExpand: (String?) -> Unit,
+    inStudio: Boolean = false,
+) {
     Column(modifier.padding(horizontal = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(34.dp)) {
             Text("Reihenfolge = Verarbeitung (oben zuerst)", style = MaterialTheme.typography.labelSmall, color = VeColors.TextTertiary, modifier = Modifier.weight(1f))
@@ -694,7 +730,7 @@ private fun EffectList(effects: List<VideoEffect>, actions: EditorActions, modif
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
-                                .clickable { expanded = if (open) null else effect.id }
+                                .clickable { onExpand(if (open) null else effect.id) }
                                 .semantics { contentDescription = "$name bearbeiten" }
                                 .padding(horizontal = 8.dp, vertical = 11.dp),
                         )
@@ -706,7 +742,10 @@ private fun EffectList(effects: List<VideoEffect>, actions: EditorActions, modif
                         Column(Modifier.padding(start = 10.dp, end = 6.dp, bottom = 4.dp)) {
                             effect.type.params.forEach { param ->
                                 val value = effect.value(param.key)
-                                LookSlider(param.label, value, param.min, param.max, param.default, formatEffectParam(param, value), "${effect.type.label} ${param.label}") {
+                                LookSlider(
+                                    param.label, value, param.min, param.max, param.default, formatEffectParam(param, value), "${effect.type.label} ${param.label}",
+                                    showReset = inStudio, labelWidth = if (inStudio) 84.dp else 96.dp, onChangeFinished = actions.onLookInteractionEnd,
+                                ) {
                                     actions.onSetVideoEffectParam(effect.id, param.key, it)
                                 }
                             }
@@ -726,7 +765,7 @@ private fun formatEffectParam(param: VideoEffectParam, value: Float): String = w
 }
 
 @Composable
-private fun AddVideoEffectButton(onAdd: (VideoEffectType) -> Unit) {
+internal fun AddVideoEffectButton(onAdd: (VideoEffectType) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         Row(

@@ -20,6 +20,9 @@ import com.tingeltangel.videoeditor.core.model.VideoEffect
 import com.tingeltangel.videoeditor.core.model.VideoEffectType
 import com.tingeltangel.videoeditor.core.model.WheelValue
 import com.tingeltangel.videoeditor.feature.editor.ColorTab
+import com.tingeltangel.videoeditor.feature.editor.CompareView
+import com.tingeltangel.videoeditor.feature.editor.LookStudioState
+import com.tingeltangel.videoeditor.feature.editor.StudioTab
 import com.tingeltangel.videoeditor.feature.editor.FxTab
 import com.tingeltangel.videoeditor.core.model.BuiltInPresets
 import com.tingeltangel.videoeditor.core.model.EffectPreset
@@ -456,6 +459,50 @@ class ScreenshotTest {
     fun editor_fx_transform() = snap(PORTRAIT, "editor_fx_transform") {
         EditorContent(SampleData.lookState(ToolCategory.EFFECTS, fxTab = FxTab.TRANSFORM), SampleData.playback, noopActions, SnackbarHostState(), MediaSamples.timelineMedia(SampleData.multitrack))
     }
+
+    // region Vorschau-Editor (Großansicht für Farbe und Effekte)
+
+    private fun studio(
+        tab: StudioTab,
+        view: CompareView = CompareView.EDITED,
+        vertical: Boolean = false,
+        confirm: Boolean = false,
+    ): EditorUiState {
+        val base = SampleData.lookState(if (tab == StudioTab.EFFECTS) ToolCategory.EFFECTS else ToolCategory.COLOR)
+        val state = base.copy(
+            studio = LookStudioState(tab, view = view, split = 0.42f, dirty = view != CompareView.EDITED || confirm, expandedEffectId = "g", confirmClose = confirm),
+        )
+        return if (vertical) vertical(state) else state
+    }
+
+    @Test
+    fun studio_portrait_adjust() = editorSnap(PORTRAIT, "studio_portrait_adjust", studio(StudioTab.ADJUST))
+
+    @Test
+    fun studio_portrait_compare() = editorSnap(PORTRAIT, "studio_portrait_compare", studio(StudioTab.ADJUST, CompareView.SPLIT))
+
+    @Test
+    fun studio_portrait_9x16_lut() = editorSnap(PORTRAIT, "studio_portrait_9x16_lut", studio(StudioTab.LUT, vertical = true))
+
+    @Test
+    fun studio_portrait_effects() = editorSnap(PORTRAIT, "studio_portrait_effects", studio(StudioTab.EFFECTS))
+
+    @Test
+    fun studio_small_portrait_wheels() = editorSnap(SMALL_PORTRAIT, "studio_small_portrait_wheels", studio(StudioTab.WHEELS, CompareView.ORIGINAL))
+
+    @Test
+    fun studio_landscape_adjust() = editorSnap(LANDSCAPE, "studio_landscape_adjust", studio(StudioTab.ADJUST, CompareView.SPLIT))
+
+    @Test
+    fun studio_landscape_9x16_effects() = editorSnap(LANDSCAPE, "studio_landscape_9x16_effects", studio(StudioTab.EFFECTS, vertical = true))
+
+    @Test
+    fun studio_tablet_curves() = editorSnap(TABLET_LANDSCAPE, "studio_tablet_curves", studio(StudioTab.CURVES))
+
+    @Test
+    fun studio_confirm_close() = editorSnap(PORTRAIT, "studio_confirm_close", studio(StudioTab.ADJUST, confirm = true))
+
+    // endregion
 
     @Test
     fun editor_transitions() = snap(PORTRAIT, "editor_transitions") {

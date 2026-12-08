@@ -21,6 +21,7 @@ import com.tingeltangel.videoeditor.core.model.CurveChannel
 import com.tingeltangel.videoeditor.core.model.CurvePoint
 import com.tingeltangel.videoeditor.core.model.LookEdits
 import com.tingeltangel.videoeditor.core.model.LookSection
+import com.tingeltangel.videoeditor.core.model.LookStudioOps
 import com.tingeltangel.videoeditor.core.model.LutSelection
 import com.tingeltangel.videoeditor.core.model.TransformParam
 import com.tingeltangel.videoeditor.core.model.TransitionEdge
@@ -81,6 +82,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.UUID
 
@@ -139,6 +142,8 @@ data class EditorUiState(
     val exportSettings: ExportSettings = ExportSettings(),
     val exportCapabilities: ExportCapabilities = ExportCapabilities(),
     val exportProblem: String? = null,
+    /** Vorschau-Editor für Farbe und Effekte (Großansicht), null = geschlossen. */
+    val studio: LookStudioState? = null,
 ) {
     /** Ziel des Keyframe-Editors: der erste Bildclip und der erste Tonclip der Auswahl. */
     val keyframeClips: List<Clip>
@@ -400,6 +405,9 @@ class EditorViewModel(
             else -> state.selectedClipIds + group
         }
         _uiState.update { it.copy(selectedClipIds = selection, selectedTransition = null, selectedKeyframes = it.selectedKeyframes.filterTo(mutableSetOf()) { k -> k.clipId in selection }) }
+        // Farbe ist offen, aber es war noch kein Clip da: Antippen öffnet die Großansicht
+        val now = _uiState.value
+        if (now.activeCategory == ToolCategory.COLOR && now.studio == null && now.selectedVisualClips.isNotEmpty()) openStudio(now.colorTab.studioTab)
     }
 
     /**
@@ -439,7 +447,10 @@ class EditorViewModel(
 
     fun showAudioTab(tab: AudioTab) = _uiState.update { it.copy(audioTab = tab) }
 
-    fun showColorTab(tab: ColorTab) = _uiState.update { it.copy(colorTab = tab) }
+    fun showColorTab(tab: ColorTab) {
+        _uiState.update { it.copy(colorTab = tab) }
+        if (_uiState.value.studio == null && _uiState.value.activeCategory == ToolCategory.COLOR) openStudio(tab.studioTab, quiet = true)
+    }
 
     fun showFxTab(tab: FxTab) = _uiState.update { it.copy(fxTab = tab) }
 
@@ -538,6 +549,8 @@ class EditorViewModel(
             return
         }
         applyTimeline(result, coalesce = coalesce?.let { "$it:$ids" })
+        // Regler wird gezogen: Vorschau so lange in Entwurfsqualität
+        if (coalesce != null && _uiState.value.studio != null) markInteraction()
     }
 
     fun setColor(param: ColorParam, value: Float) = applyLook("color:${param.key}") { t, ids -> LookEdits.setAdjust(t, ids, param, value) }
@@ -585,7 +598,19 @@ class EditorViewModel(
 
     fun setLutIntensity(intensity: Float) = applyLook("lut") { t, ids -> LookEdits.setLutIntensity(t, ids, intensity) }
 
-    fun addVideoEffect(type: VideoEffectType) = applyLook { t, ids -> LookEdits.addEffect(t, ids, type, "vfx-" + newId().take(8)) }
+    /** Effekt anwenden: öffnet die Großansicht (falls nötig) und klappt den neuen Effekt auf. */
+    fun addVideoEffect(type: VideoEffectType) {
+        if (_uiState.value.studio == null && !openStudio(StudioTab.EFFECTS)) return
+        val id = "vfx-" + newId().take(8)
+        applyLook { t, ids -> LookEdits.addEffect(t, ids, type, id) }
+        _uiState.update { state -> state.copy(studio = state.studio?.copy(tab = StudioTab.EFFECTS, expandedEffectId = id)) }
+    }
+
+    /** Einstellungen eines Effekts öffnen – in der Großansicht. */
+    fun editVideoEffect(effectId: String) {
+        if (_uiState.value.studio == null && !openStudio(StudioTab.EFFECTS)) return
+        _uiState.update { state -> state.copy(studio = state.studio?.copy(tab = StudioTab.EFFECTS, expandedEffectId = effectId)) }
+    }
 
     fun removeVideoEffect(effectId: String) = applyLook { t, ids -> LookEdits.removeEffect(t, ids, effectId) }
 
@@ -770,7 +795,226 @@ class EditorViewModel(
         return if (state.linkedSelection) ClipEdits.expandLinks(timeline, existing) else existing
     }
 
-    fun selectCategory(category: ToolCategory) = _uiState.update { it.copy(activeCategory = category) }
+    fun selectCategory(category: ToolCategory) {
+        val previous = _uiState.value.activeCategory
+        _uiState.update { it.copy(activeCategory = category) }
+        // Farbe öffnen = Einstellungen öffnen: gleich in der Großansicht
+        if (category == ToolCategory.COLOR && _uiState.value.studio == null) {
+            openStudio(_uiState.value.colorTab.studioTab, returnTo = previous, quiet = true)
+        }
+    }
+
+    // region Vorschau-Editor (Großansicht für Farbe und Effekte)
+
+    /** Stand beim Öffnen – Grundlage für Abbrechen und für den einen Undo-Schritt beim Übernehmen. */
+    private var studioBase: Timeline? = null
+    private var studioUndoDepth = 0
+    private var studioRedo: List<Timeline> = emptyList()
+
+    /** Alle Clips, die in diesem Bearbeitungsvorgang angezeigt (und damit evtl. geändert) wurden. */
+    private val studioTouched = mutableSetOf<String>()
+    private var studioReturnCategory = ToolCategory.EDIT
+    private var studioReference: Project? = null
+    private var draftJob: Job? = null
+
+    /**
+     * Öffnet die Großansicht für die ausgewählten Bildclips – ohne Auswahl für den sichtbaren Clip
+     * am Abspielkopf (sonst den ersten). Die Vorschau springt in den Clip, falls der Abspielkopf
+     * außerhalb liegt. @return false, wenn es keinen Bildclip gibt
+     */
+    fun openStudio(tab: StudioTab, returnTo: ToolCategory? = null, quiet: Boolean = false): Boolean {
+        val state = _uiState.value
+        val project = state.project ?: return false
+        if (state.studio != null) {
+            _uiState.update { it.copy(studio = it.studio?.copy(tab = tab)) }
+            return true
+        }
+        val timeline = project.timeline
+        val selected = state.selectedVisualClips
+        val clip = selected.firstOrNull() ?: LookStudioOps.clipFor(timeline, playback.value.positionUs)
+        if (clip == null) {
+            if (!quiet) message("Füge zuerst ein Video oder Bild hinzu")
+            return false
+        }
+        val selection = if (selected.isNotEmpty()) state.selectedClipIds else group(timeline, clip.id)
+        studioBase = timeline
+        studioUndoDepth = undoStack.size
+        studioRedo = redoStack.toList()
+        studioTouched.clear()
+        studioTouched += selection
+        studioReturnCategory = (returnTo ?: state.activeCategory).let { if (it == ToolCategory.COLOR) ToolCategory.EDIT else it }
+        lastCoalesceKey = null
+        val position = studioSeek(clip)
+        _uiState.update {
+            it.copy(
+                studio = LookStudioState(tab, solo = LookStudioOps.isCovered(timeline, clip.id, position)),
+                selectedClipIds = selection,
+                selectedTransition = null,
+                openEffectId = null,
+                colorTab = tab.colorTab ?: it.colorTab,
+            )
+        }
+        syncVideo()
+        return true
+    }
+
+    /** Springt in den Clip, falls der Abspielkopf außerhalb liegt; liefert die Vorschauposition. */
+    private fun studioSeek(clip: Clip): Long {
+        val current = playback.value.positionUs
+        val wanted = LookStudioOps.previewPosition(clip, current)
+        if (wanted == current) return current
+        val snapped = Timecode.snapToFrame(wanted, frameRate).coerceIn(clip.startUs, (clip.endUs - 1).coerceAtLeast(clip.startUs))
+        engine.playback.seekTo(snapped)
+        return snapped
+    }
+
+    fun setStudioTab(tab: StudioTab) = _uiState.update { state ->
+        state.copy(studio = state.studio?.copy(tab = tab), colorTab = tab.colorTab ?: state.colorTab)
+    }
+
+    fun setStudioView(view: CompareView) {
+        _uiState.update { it.copy(studio = it.studio?.copy(view = view)) }
+        syncVideo()
+    }
+
+    fun setStudioSplit(split: Float) {
+        val value = split.coerceIn(0f, 1f)
+        _uiState.update { it.copy(studio = it.studio?.copy(split = value)) }
+        if (_uiState.value.studio?.view == CompareView.SPLIT) engine.video.setComparison(studioReference, value)
+    }
+
+    fun toggleStudioSolo() {
+        _uiState.update { state -> state.copy(studio = state.studio?.let { it.copy(solo = !it.solo) }) }
+        syncVideo()
+    }
+
+    fun setStudioExpandedEffect(effectId: String?) = _uiState.update { it.copy(studio = it.studio?.copy(expandedEffectId = effectId)) }
+
+    /** Zum vorherigen (−1) bzw. nächsten (+1) Bildclip wechseln; die Vorschau folgt. */
+    fun studioStep(direction: Int) {
+        val state = _uiState.value
+        val timeline = state.project?.timeline ?: return
+        val current = state.selectedVisualClips.firstOrNull() ?: return
+        val next = LookStudioOps.neighbour(timeline, current.id, direction) ?: return
+        studioSelectClip(next.id)
+    }
+
+    fun studioSelectClip(clipId: String) {
+        val state = _uiState.value
+        if (state.studio == null) return
+        val timeline = state.project?.timeline ?: return
+        val clip = timeline.findClip(clipId)?.takeIf(LookEdits::isVisual) ?: return
+        val selection = group(timeline, clipId)
+        studioTouched += selection
+        lastCoalesceKey = null
+        val position = studioSeek(clip)
+        _uiState.update {
+            it.copy(
+                selectedClipIds = selection,
+                studio = it.studio?.copy(expandedEffectId = null, solo = LookStudioOps.isCovered(timeline, clipId, position)),
+            )
+        }
+        syncVideo()
+    }
+
+    /** Zurück-Taste: mit offenen Änderungen nachfragen, sonst schließen. */
+    fun requestStudioClose() {
+        val studio = _uiState.value.studio ?: return
+        if (studio.dirty) _uiState.update { it.copy(studio = studio.copy(confirmClose = true)) } else finishStudio(apply = false)
+    }
+
+    fun dismissStudioConfirm() = _uiState.update { it.copy(studio = it.studio?.copy(confirmClose = false)) }
+
+    /**
+     * Großansicht schließen. Übernehmen: Änderungen werden gespeichert und bilden einen einzigen
+     * Undo-Schritt. Abbrechen: Look und Keyframes der bearbeiteten Clips kehren auf den Stand beim
+     * Öffnen zurück, der Undo-Verlauf auf den Stand davor.
+     */
+    fun finishStudio(apply: Boolean) {
+        val state = _uiState.value
+        val project = state.project ?: return
+        val base = studioBase ?: return
+        val ids = studioTouched.toSet()
+        val changed = LookStudioOps.changed(project.timeline, base, ids)
+        while (undoStack.size > studioUndoDepth) undoStack.removeLast()
+        if (apply && changed) {
+            pushHistory(base)
+        } else {
+            redoStack.clear()
+            redoStack.addAll(studioRedo)
+        }
+        studioBase = null
+        studioTouched.clear()
+        studioReference = null
+        lastCoalesceKey = null
+        draftJob?.cancel()
+        engine.video.setDraft(false)
+        engine.video.setComparison(null, 0.5f)
+        _uiState.update { it.copy(studio = null, activeCategory = studioReturnCategory) }
+        when {
+            apply && changed -> {
+                commit(project)
+                message("Änderungen übernommen")
+            }
+            changed -> {
+                commit(project.copy(timeline = LookStudioOps.revert(project.timeline, base, ids)))
+                message("Änderungen verworfen")
+            }
+            else -> {
+                _uiState.update { it.copy(canUndo = undoStack.isNotEmpty(), canRedo = redoStack.isNotEmpty()) }
+                syncEngine(project)
+            }
+        }
+    }
+
+    /**
+     * Regler wird bewegt: Vorschau in Entwurfsqualität. Ohne weitere Änderung schaltet sie nach
+     * kurzer Zeit wieder auf volle Qualität (auch für Farbräder und Kurven ohne Loslass-Ereignis).
+     */
+    private fun markInteraction() {
+        engine.video.setDraft(true)
+        draftJob?.cancel()
+        draftJob = viewModelScope.launch {
+            delay(DRAFT_IDLE_MS)
+            engine.video.setDraft(false)
+        }
+    }
+
+    /** Regler losgelassen: gleich wieder in voller Qualität. */
+    fun endLookInteraction() {
+        if (_uiState.value.studio == null) return
+        draftJob?.cancel()
+        draftJob = viewModelScope.launch {
+            delay(DRAFT_RELEASE_MS)
+            engine.video.setDraft(false)
+        }
+    }
+
+    /**
+     * Was die Bildvorschau zeigt: normal das Projekt; im Vorschau-Editor wahlweise nur den Clip,
+     * das Original oder (Vergleich) beides.
+     */
+    private fun videoProject(project: Project): Project {
+        val state = _uiState.value
+        val studio = state.studio
+        if (studio == null) {
+            studioReference = null
+            return project
+        }
+        val ids = state.selectedVisualClips.mapTo(mutableSetOf()) { it.id }
+        val shown = if (studio.solo) project.copy(timeline = LookStudioOps.solo(project.timeline, ids)) else project
+        val original = shown.copy(timeline = LookStudioOps.original(shown.timeline, ids))
+        studioReference = if (studio.view == CompareView.SPLIT) original else null
+        return if (studio.view == CompareView.ORIGINAL) original else shown
+    }
+
+    private fun syncVideo() {
+        val project = _uiState.value.project ?: return
+        engine.video.load(videoProject(project))
+        engine.video.setComparison(studioReference, _uiState.value.studio?.split ?: 0.5f)
+    }
+
+    // endregion
 
     fun toggleSafeAreas() = _uiState.update { it.copy(showSafeAreas = !it.showSafeAreas) }
 
@@ -1391,7 +1635,13 @@ class EditorViewModel(
                     if (keys.size != next.selectedKeyframes.size) next.copy(selectedKeyframes = keys) else next
                 }
         }
+        studioBase?.let { base ->
+            val dirty = LookStudioOps.changed(updated.timeline, base, studioTouched)
+            _uiState.update { it.copy(studio = it.studio?.copy(dirty = dirty)) }
+        }
         syncEngine(updated)
+        // Im Vorschau-Editor wird erst beim Übernehmen gespeichert
+        if (_uiState.value.studio != null) return
         // Speichern zusammenfassen: bei schnellen Änderungen (Reglerzug) wird nur der jeweils neueste
         // Stand geschrieben, nicht jeder Zwischenschritt.
         pendingSave.set(updated)
@@ -1401,7 +1651,8 @@ class EditorViewModel(
     private fun syncEngine(project: Project) {
         engine.playback.load(project)
         engine.audio.load(project)
-        engine.video.load(project)
+        engine.video.load(videoProject(project))
+        engine.video.setComparison(studioReference, _uiState.value.studio?.split ?: 0.5f)
     }
 
     /** Meldung von außen (z. B. Dateizugriff im Bildschirm). */
@@ -1422,5 +1673,9 @@ class EditorViewModel(
     companion object {
         private const val MAX_HISTORY = 100
         private const val COALESCE_WINDOW_MS = 1_500L
+
+        /** Ohne weitere Reglerbewegung so lange, bis die Vorschau wieder in voller Qualität rechnet. */
+        private const val DRAFT_IDLE_MS = 450L
+        private const val DRAFT_RELEASE_MS = 200L
     }
 }

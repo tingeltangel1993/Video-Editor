@@ -38,6 +38,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 /**
  * GPU-Vorschau der Timeline (OpenGL ES 3 auf eigenem Render-Thread). Setzt alle sichtbaren
@@ -59,6 +60,9 @@ class GlVideoPreview(
     @Volatile private var project: Project? = null
     @Volatile private var positionUs = 0L
     @Volatile private var playing = false
+    @Volatile private var reference: Project? = null
+    @Volatile private var split = 0.5f
+    @Volatile private var draft = false
 
     // Nur auf dem Render-Thread
     private var egl: EglCore? = null
@@ -75,6 +79,11 @@ class GlVideoPreview(
     private var retries = 0
     private var resizeRetries = 0
     private var failed: String? = null
+    private var draftFrames = 0L
+    private var offscreenBroken = false
+
+    /** Zwischenflächen für Entwurfsqualität und Vergleich (nur Render-Thread). */
+    private val offscreen = arrayOfNulls<Framebuffer>(2)
 
     init {
         handler.post { initGl() }
@@ -192,10 +201,40 @@ class GlVideoPreview(
             val w = if (surfaceW > 0) surfaceW else outW
             val h = if (surfaceH > 0) surfaceH else outH
             val started = SystemClock.elapsedRealtimeNanos()
-            val settled = render(p, positionUs, playing, w, h, 0)
+            val ref = reference
+            val isDraft = draft && !offscreenBroken
+            var complete = true
+            val direct = { render(p, positionUs, playing, w, h, 0).also { complete = timeline?.lastFrameComplete ?: true } }
+            val settled = if ((!isDraft && ref == null) || offscreenBroken) direct() else try {
+                // Entwurf: in reduzierter Auflösung rechnen und hochskalieren; Vergleich: zweites Bild
+                // (Original) links von der Trennlinie darüberlegen
+                val scale = if (isDraft) DRAFT_SCALE else 1f
+                val rw = max(1, (w * scale).roundToInt())
+                val rh = max(1, (h * scale).roundToInt())
+                val main = offscreenBuffer(0, rw, rh)
+                var ok = render(p, positionUs, playing, rw, rh, main.fbo)
+                complete = timeline?.lastFrameComplete ?: true
+                blit(main.fbo, rw, rh, w, h, 1f)
+                if (ref != null) {
+                    val other = offscreenBuffer(1, rw, rh)
+                    ok = render(ref, positionUs, playing, rw, rh, other.fbo) && ok
+                    complete = complete && (timeline?.lastFrameComplete ?: true)
+                    val fraction = split.coerceIn(0f, 1f)
+                    // Die Trennlinie mit Griff zeichnet die Oberfläche darüber
+                    blit(other.fbo, rw, rh, w, h, fraction)
+                }
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+                ok
+            } catch (e: GlException) {
+                // Treiber kann nicht zwischen Flächen kopieren: ohne Entwurf und Vergleich weiter
+                Log.w(TAG, "Zwischenfläche nicht nutzbar – Vorschau ohne Entwurf/Vergleich", e)
+                offscreenBroken = true
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+                direct()
+            }
+            if (isDraft && !offscreenBroken) draftFrames++
             // Standbild mit fehlender Ebene (Dekoder liefert noch nichts): altes Bild stehen lassen statt
             // Schwarz zu zeigen – außer nach zu vielen Versuchen oder während der Wiedergabe
-            val complete = timeline?.lastFrameComplete ?: true
             if (complete || playing || retries >= MAX_STILL_RETRIES - 1) core.swap(surface)
             if ((w != outW || h != outH) && resizeRetries++ < 10) handler.postDelayed({ requestRender(retry = true) }, 16) else if (w == outW && h == outH) resizeRetries = 0
             val ms = (SystemClock.elapsedRealtimeNanos() - started) / 1e6f
@@ -210,6 +249,7 @@ class GlVideoPreview(
                 gpu = true, renderer = renderer, width = w, height = h,
                 layers = TransitionLayout.layersAt(p.timeline, positionUs).size, frameMs = ms, fps = if (playing) fps else 0f,
                 framesRendered = frameCounter,
+                draft = isDraft && !offscreenBroken, draftFrames = draftFrames, comparing = ref != null && !offscreenBroken,
             )
             // Standbild: weiterdekodieren, bis das genaue Bild da ist
             if (!settled && !playing && retries++ < MAX_STILL_RETRIES) handler.postDelayed({ requestRender(retry = true) }, 10) else if (settled) retries = 0
@@ -217,6 +257,38 @@ class GlVideoPreview(
             Log.e(TAG, "Bild konnte nicht gezeichnet werden", t)
             _stats.value = _stats.value.copy(error = t.message)
         }
+    }
+
+    override fun setComparison(reference: Project?, split: Float) {
+        this.reference = reference
+        this.split = split.coerceIn(0f, 1f)
+        requestRender()
+    }
+
+    override fun setDraft(draft: Boolean) {
+        if (this.draft == draft) return
+        this.draft = draft
+        requestRender()
+    }
+
+    private fun offscreenBuffer(index: Int, width: Int, height: Int): Framebuffer {
+        offscreen[index]?.let { if (it.width == width && it.height == height) return it else it.release() }
+        return Framebuffer(width, height).also { offscreen[index] = it }
+    }
+
+    /**
+     * Kopiert den linken Anteil [fraction] von [srcFbo] ([srcW]×[srcH]) skaliert in die Ausgabefläche
+     * ([dstW]×[dstH]); bei gleicher Größe ohne Filter, sonst linear interpoliert.
+     */
+    private fun blit(srcFbo: Int, srcW: Int, srcH: Int, dstW: Int, dstH: Int, fraction: Float) {
+        val sx = (srcW * fraction).roundToInt()
+        val dx = (dstW * fraction).roundToInt()
+        if (sx <= 0 || dx <= 0) return
+        GLES30.glBindFramebuffer(GLES30.GL_READ_FRAMEBUFFER, srcFbo)
+        GLES30.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, 0)
+        val filter = if (srcW == dstW && srcH == dstH) GLES30.GL_NEAREST else GLES30.GL_LINEAR
+        GLES30.glBlitFramebuffer(0, 0, sx, srcH, 0, 0, dx, dstH, GLES30.GL_COLOR_BUFFER_BIT, filter)
+        Gl.check("glBlitFramebuffer")
     }
 
     /** Zeichnet alle Ebenen in den Framebuffer [fbo]. Liefert true, wenn jede Ebene ihr genaues Bild hat. */
@@ -272,6 +344,7 @@ class GlVideoPreview(
         onGl {
             timeline?.release()
             timeline = null
+            offscreen.forEachIndexed { i, fb -> fb?.release(); offscreen[i] = null }
             window?.let { egl?.releaseSurface(it) }
             window = null
             egl?.release()
@@ -287,5 +360,8 @@ class GlVideoPreview(
 
         /** So oft wird ein Standbild nachdekodiert, bis jede Ebene ihr genaues Bild hat. */
         private const val MAX_STILL_RETRIES = 20
+
+        /** Kantenlänge der Entwurfsvorschau relativ zur Ausgabefläche (½ = ein Viertel der Pixel). */
+        const val DRAFT_SCALE = 0.5f
     }
 }

@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -76,6 +77,10 @@ fun PreviewPane(
     media: TimelineMedia,
     modifier: Modifier = Modifier,
     padding: androidx.compose.ui.unit.Dp = 10.dp,
+    /** Clipname und Format einblenden (im Vorschau-Editor aus: dort steht beides in der Kopfzeile). */
+    showInfo: Boolean = true,
+    /** Zusätzliche Ebene über dem Bild (genau in Bildgröße), z. B. die Vergleichslinie. */
+    overlay: (@Composable BoxScope.() -> Unit)? = null,
 ) {
     val ratio = project.settings.resolution.aspectRatio
     val layers = project.timeline.videoLayersAt(playback.positionUs)
@@ -92,8 +97,8 @@ fun PreviewPane(
         val frameWidth = if (containerRatio > ratio) maxHeight * ratio else maxWidth
         val frameHeight = if (containerRatio > ratio) maxHeight else maxWidth / ratio
         // Sehr kleiner Viewer (Einzelspur-Ansicht im Querformat): Einblendungen nicht übereinanderlegen.
-        val showLabel = frameWidth >= 120.dp && frameHeight >= 48.dp
-        val showFormat = frameWidth >= 200.dp && frameHeight >= 100.dp
+        val showLabel = showInfo && frameWidth >= 120.dp && frameHeight >= 48.dp
+        val showFormat = showInfo && frameWidth >= 200.dp && frameHeight >= 100.dp
 
         Box(
             modifier = Modifier
@@ -151,6 +156,7 @@ fun PreviewPane(
                     .background(Color.Black.copy(alpha = 0.6f))
                     .padding(horizontal = 5.dp, vertical = 2.dp),
             )
+            overlay?.invoke(this)
         }
     }
 }

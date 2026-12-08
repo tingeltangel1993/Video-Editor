@@ -27,6 +27,18 @@ interface VideoPreview {
     /** Bild an [positionUs] ohne Ausgabefläche rendern (Tests, Standbild-Export). ARGB, Zeile 0 oben. */
     suspend fun snapshot(positionUs: Long, width: Int, height: Int): VideoSnapshot?
 
+    /**
+     * Vorher/Nachher-Vergleich: Links von [split] (Anteil der Breite, 0 … 1) zeigt die Fläche
+     * [reference], rechts den normalen Stand aus [load]. null schaltet den Vergleich aus.
+     */
+    fun setComparison(reference: Project?, split: Float) = Unit
+
+    /**
+     * Entwurfsqualität, solange ein Regler bewegt wird: Die Bildschirmvorschau rechnet in reduzierter
+     * Auflösung und wird hochskaliert. Export und [snapshot] rechnen immer in voller Auflösung.
+     */
+    fun setDraft(draft: Boolean) = Unit
+
     fun release()
 }
 
@@ -45,6 +57,12 @@ data class VideoPreviewStats(
     val fps: Float = 0f,
     val framesRendered: Long = 0,
     val error: String? = null,
+    /** Letztes Bild in Entwurfsqualität (reduzierte Auflösung beim Ziehen eines Reglers). */
+    val draft: Boolean = false,
+    /** Bisher in Entwurfsqualität gezeichnete Bilder. */
+    val draftFrames: Long = 0,
+    /** Vorher/Nachher-Vergleich aktiv. */
+    val comparing: Boolean = false,
 )
 
 /** Keine Bildausgabe (z. B. ohne GPU) – die Oberfläche zeigt dann Vorschaubilder. */

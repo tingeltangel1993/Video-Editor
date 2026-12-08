@@ -237,6 +237,19 @@ class EditorActions(
     val onCopyKeyframes: () -> Unit = {},
     val onPasteKeyframes: () -> Unit = {},
     val onJumpToAnyKeyframe: (Int) -> Unit = {},
+    // Vorschau-Editor (Großansicht für Farbe und Effekte)
+    val onEditVideoEffect: (String) -> Unit = {},
+    val onStudioTab: (StudioTab) -> Unit = {},
+    val onStudioView: (CompareView) -> Unit = {},
+    val onStudioSplit: (Float) -> Unit = {},
+    val onStudioSolo: () -> Unit = {},
+    val onStudioStep: (Int) -> Unit = {},
+    val onStudioExpandEffect: (String?) -> Unit = {},
+    val onStudioApply: () -> Unit = {},
+    val onStudioCancel: () -> Unit = {},
+    val onStudioDismissConfirm: () -> Unit = {},
+    /** Regler losgelassen (Vorschau wieder in voller Qualität). */
+    val onLookInteractionEnd: () -> Unit = {},
 )
 
 @Composable
@@ -280,6 +293,8 @@ fun EditorScreen(
     // System-Zurück (Taste oder Wischgeste vom Rand) verlässt zuerst die Einzelspur-Ansicht.
     BackHandler(enabled = state.focusedTrackId != null) { viewModel.exitFocus() }
     BackHandler(enabled = state.openEffectId != null) { viewModel.closeEffect() }
+    // Zuletzt angemeldet = Vorrang: im Vorschau-Editor fragt Zurück bei offenen Änderungen nach
+    BackHandler(enabled = state.studio != null) { viewModel.requestStudioClose() }
 
     val actions = remember(viewModel) {
         EditorActions(
@@ -390,6 +405,17 @@ fun EditorScreen(
             onCopyKeyframes = viewModel::copyKeyframes,
             onPasteKeyframes = viewModel::pasteKeyframes,
             onJumpToAnyKeyframe = viewModel::jumpToAnyKeyframe,
+            onEditVideoEffect = viewModel::editVideoEffect,
+            onStudioTab = viewModel::setStudioTab,
+            onStudioView = viewModel::setStudioView,
+            onStudioSplit = viewModel::setStudioSplit,
+            onStudioSolo = viewModel::toggleStudioSolo,
+            onStudioStep = viewModel::studioStep,
+            onStudioExpandEffect = viewModel::setStudioExpandedEffect,
+            onStudioApply = { viewModel.finishStudio(apply = true) },
+            onStudioCancel = { viewModel.finishStudio(apply = false) },
+            onStudioDismissConfirm = viewModel::dismissStudioConfirm,
+            onLookInteractionEnd = viewModel::endLookInteraction,
         )
     }
 
@@ -640,7 +666,9 @@ private fun EditorScaffold(
                     val landscape = maxWidth > maxHeight
                     // Im Hochformat wird der Querformat-Schnittmodus für die nächste Drehung wieder scharf geschaltet.
                     LaunchedEffect(landscape) { if (!landscape) actions.onPortraitShown() }
+                    val studio = state.studio
                     when {
+                        studio != null -> LookStudio(project, state, studio, playback, actions, media, Modifier.fillMaxSize())
                         landscape && state.landscapeFullscreen ->
                             LandscapeFullscreenEditor(project, state, playback, actions, media, viewports, maxWidth, maxHeight)
                         landscape -> LandscapeEditor(project, state, playback, actions, media, viewports)
