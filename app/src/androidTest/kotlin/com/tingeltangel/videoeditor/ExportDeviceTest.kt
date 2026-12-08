@@ -373,7 +373,7 @@ class ExportDeviceTest {
             for (t in times) {
                 val exported = frameAt(uri, t)
                 val same = diff(e.video.snapshot(t, 640, 360)!!.argb, exported)
-                val before = diff(e.video.snapshot((t - frame - 1).coerceAtLeast(0), 640, 360)!!.argb, exported)
+                val before = diff(e.video.snapshot((t - frame).coerceAtLeast(0), 640, 360)!!.argb, exported)
                 val after = diff(e.video.snapshot(t + frame, 640, 360)!!.argb, exported)
                 val motion = diff(e.video.snapshot(t, 640, 360)!!.argb, e.video.snapshot(t + frame, 640, 360)!!.argb)
                 frameRows += "%.2f s: %.1f (Nachbarbilder %.1f / %.1f, Bewegung %.1f)".format(t / 1e6, same, before, after, motion)
