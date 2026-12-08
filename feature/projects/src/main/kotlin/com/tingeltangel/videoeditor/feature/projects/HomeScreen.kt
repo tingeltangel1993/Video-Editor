@@ -31,6 +31,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -61,6 +63,7 @@ fun HomeScreen(
     onBrowseProjects: () -> Unit,
     onOpenProject: (String) -> Unit,
     onOpenProjectSettings: (String) -> Unit,
+    onOpenSfxLibrary: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var pendingDelete by remember { mutableStateOf<Project?>(null) }
@@ -72,6 +75,7 @@ fun HomeScreen(
         onOpenProject = onOpenProject,
         onOpenProjectSettings = onOpenProjectSettings,
         onDeleteProject = { pendingDelete = it },
+        onOpenSfxLibrary = onOpenSfxLibrary,
     )
 
     pendingDelete?.let { project ->
@@ -95,6 +99,7 @@ fun HomeContent(
     onOpenProject: (String) -> Unit,
     onOpenProjectSettings: (String) -> Unit,
     onDeleteProject: (Project) -> Unit,
+    onOpenSfxLibrary: () -> Unit = {},
 ) {
     Scaffold(containerColor = VeColors.Background) { padding ->
         LazyVerticalGrid(
@@ -114,6 +119,7 @@ fun HomeContent(
                     onBrowseProjects = onBrowseProjects,
                 )
             }
+            fullWidthItem { SfxLibraryTile(onOpenSfxLibrary) }
             fullWidthItem {
                 SectionHeader(
                     title = "Zuletzt bearbeitet",
@@ -197,6 +203,31 @@ private fun HomeHeader() {
                 .border(1.dp, VeColors.Outline, MaterialTheme.shapes.extraSmall)
                 .padding(horizontal = 6.dp, vertical = 3.dp),
         )
+    }
+}
+
+/** Zugang zur projektübergreifenden SFX-Bibliothek. */
+@Composable
+private fun SfxLibraryTile(onClick: () -> Unit) {
+    val shape = MaterialTheme.shapes.large
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(64.dp)
+            .clip(shape)
+            .background(VeColors.SurfaceRaised)
+            .border(1.dp, VeColors.Outline, shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = VeColors.Accent, modifier = Modifier.size(24.dp))
+        Spacer(Modifier.size(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text("SFX-Bibliothek", style = MaterialTheme.typography.titleSmall, color = VeColors.TextPrimary)
+            Text("Eigene Soundeffekte für alle Projekte", style = MaterialTheme.typography.bodySmall, color = VeColors.TextSecondary, maxLines = 1)
+        }
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = VeColors.TextTertiary)
     }
 }
 

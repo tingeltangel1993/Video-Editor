@@ -32,6 +32,7 @@ dependencies {
     implementation(project(":feature:editor"))
     implementation(project(":feature:settings"))
     implementation(project(":feature:media"))
+    implementation(project(":feature:sfx"))
     testImplementation(libs.junit)
 }
 

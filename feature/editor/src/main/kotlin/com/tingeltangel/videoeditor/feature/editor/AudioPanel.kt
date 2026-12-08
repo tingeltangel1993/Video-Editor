@@ -148,11 +148,13 @@ fun AudioPanel(
         val content = Modifier
             .fillMaxWidth()
             .weight(1f)
-            .let { if (scrollable) it.verticalScroll(rememberScrollState()) else it }
+            // Die SFX-Liste scrollt selbst (LazyColumn) – nicht in einen zweiten Bildlauf schachteln
+            .let { if (scrollable && tab != AudioTab.SFX) it.verticalScroll(rememberScrollState()) else it }
         when (tab) {
             AudioTab.CLIP -> ClipAudioEditor(project, audioClips, state, playback, actions, content)
             AudioTab.MIXER -> MixerStrips(project, actions, content)
             AudioTab.EFFECTS -> EffectChainPanel(project, state, actions, content)
+            AudioTab.SFX -> SfxEditorPanel(project, state, playback, actions, content)
         }
     }
 }

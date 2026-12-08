@@ -137,6 +137,13 @@ class EditorActions(
     val onEnterFullscreen: (Boolean) -> Unit = {},
     val onExitFullscreen: () -> Unit = {},
     val onPortraitShown: () -> Unit = {},
+    // SFX-Bibliothek
+    val onToggleSfxPreview: (String) -> Unit = {},
+    val onAddSfx: (effectId: String, trackId: String, atUs: Long) -> Unit = { _, _, _ -> },
+    val onSfxDropMissed: () -> Unit = {},
+    val onSfxQuery: (String) -> Unit = {},
+    val onSfxCategory: (String?) -> Unit = {},
+    val onOpenSfxLibrary: () -> Unit = {},
     /** Tippen auf einen Clip bzw. ins Leere (null). */
     val onTapClip: (String?) -> Unit = {},
     /** Langes Drücken auf einen Clip: wählt ihn aus und liefert die zu bewegenden Clips. */
@@ -238,6 +245,7 @@ fun EditorScreen(
     onBack: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenMediaPool: () -> Unit,
+    onOpenSfxLibrary: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val playback by viewModel.playback.collectAsStateWithLifecycle()
@@ -256,6 +264,7 @@ fun EditorScreen(
 
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { viewModel.pause() }
     val audioFeeds = remember(viewModel) { AudioFeeds(viewModel.mixerMeters, viewModel.audioStatus) }
+    val sfxFeeds = remember(viewModel) { SfxFeeds(viewModel.sfxLibrary, viewModel.sfxWaveforms, viewModel.sfxPreviewState) }
 
     // .cube-Datei über den Dateimanager wählen, Text lesen und importieren
     val context = LocalContext.current
@@ -287,6 +296,12 @@ fun EditorScreen(
             onEnterFullscreen = viewModel::enterFullscreen,
             onExitFullscreen = viewModel::exitFullscreen,
             onPortraitShown = viewModel::onPortraitShown,
+            onToggleSfxPreview = viewModel::toggleSfxPreview,
+            onAddSfx = { id, track, at -> viewModel.addSfx(id, track, at) },
+            onSfxDropMissed = viewModel::sfxDropMissed,
+            onSfxQuery = viewModel::setSfxQuery,
+            onSfxCategory = viewModel::setSfxCategory,
+            onOpenSfxLibrary = onOpenSfxLibrary,
             onTapClip = viewModel::tapClip,
             onBeginDrag = viewModel::beginDrag,
             onTrimGroup = viewModel::trimGroup,
@@ -442,6 +457,7 @@ fun EditorScreen(
             snackbarHostState = snackbarHostState,
             media = media,
             audio = audioFeeds,
+            sfx = sfxFeeds,
             videoStats = viewModel.videoStats,
             videoSurface = videoSurface,
         )
@@ -565,14 +581,26 @@ fun EditorContent(
     audio: AudioFeeds = AudioFeeds.Idle,
     videoStats: StateFlow<VideoPreviewStats> = MutableStateFlow(VideoPreviewStats()),
     videoSurface: (@Composable (Modifier) -> Unit)? = null,
+    sfx: SfxFeeds = SfxFeeds.Idle,
 ) {
     // Die GPU-Bildfläche wird bei Hoch ↔ Quer nicht neu angelegt, sondern an die neue Stelle verschoben
     // (kein schwarzes Bild, kein erneutes Anbinden der Engine).
     val movableSurface = remember(videoSurface) {
         videoSurface?.let { surface -> movableContentOf<Modifier> { modifier -> surface(modifier) } }
     }
-    CompositionLocalProvider(LocalAudioFeeds provides audio, LocalVideoStats provides videoStats, LocalVideoSurface provides movableSurface) {
-        EditorScaffold(state, playback, actions, snackbarHostState, media)
+    val sfxDrag = remember { SfxDragState() }
+    CompositionLocalProvider(
+        LocalAudioFeeds provides audio,
+        LocalVideoStats provides videoStats,
+        LocalVideoSurface provides movableSurface,
+        LocalSfxFeeds provides sfx,
+        LocalSfxDrag provides sfxDrag,
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            EditorScaffold(state, playback, actions, snackbarHostState, media)
+            // Gezogener Soundeffekt folgt dem Finger über alle Bereiche hinweg
+            SfxDragOverlay(sfxDrag, state.project?.settings?.frameRate)
+        }
     }
 }
 

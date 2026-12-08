@@ -35,6 +35,12 @@ import com.tingeltangel.videoeditor.core.model.WheelValue
 import com.tingeltangel.videoeditor.engine.api.RenderTarget
 import com.tingeltangel.videoeditor.engine.api.video.VideoPreviewStats
 import com.tingeltangel.videoeditor.core.data.PresetRepository
+import com.tingeltangel.videoeditor.core.data.SfxRepository
+import com.tingeltangel.videoeditor.core.model.SfxLibrary
+import com.tingeltangel.videoeditor.core.model.SfxPlacement
+import com.tingeltangel.videoeditor.feature.sfx.SfxPreview
+import com.tingeltangel.videoeditor.feature.sfx.SfxPreviewState
+import com.tingeltangel.videoeditor.feature.sfx.SfxWaveforms
 import com.tingeltangel.videoeditor.core.data.ProjectRepository
 import com.tingeltangel.videoeditor.core.model.AudioEdits
 import com.tingeltangel.videoeditor.core.model.AudioEffect
@@ -103,8 +109,11 @@ data class EditorUiState(
     val hasClipboard: Boolean = false,
     /** Einzelspur-Ansicht: ID der vergrößerten Spur, null = Gesamtübersicht. */
     val focusedTrackId: String? = null,
-    /** Audio-Bereich: Clip, Mixer oder Effekte. */
+    /** Audio-Bereich: Clip, Mixer, Effekte oder SFX-Bibliothek. */
     val audioTab: AudioTab = AudioTab.CLIP,
+    /** Suche und Kategorie-Filter der SFX-Bibliothek im Editor. */
+    val sfxQuery: String = "",
+    val sfxCategory: String? = null,
     /** Spur-ID oder [EffectTargets.MASTER], deren Effektkette im Effekte-Reiter gezeigt wird. */
     val effectTarget: String? = null,
     /** Geöffneter Effekt (Editor statt Timeline), null = keiner. */
@@ -181,7 +190,7 @@ enum class ColorTab(val label: String) { ADJUST("Korrektur"), WHEELS("Farbräder
 enum class FxTab(val label: String) { EFFECTS("Effekte"), TRANSITIONS("Übergänge"), TRANSFORM("Transform") }
 
 /** Reiter des Audio-Bereichs. */
-enum class AudioTab(val label: String) { CLIP("Clip"), MIXER("Mixer"), EFFECTS("Effekte") }
+enum class AudioTab(val label: String) { CLIP("Clip"), MIXER("Mixer"), EFFECTS("Effekte"), SFX("SFX") }
 
 sealed interface EditorEvent {
     data class Message(val text: String) : EditorEvent
@@ -198,6 +207,7 @@ class EditorViewModel(
     private val media: MediaServices,
     private val presets: PresetRepository = InMemoryPresetRepository(),
     private val lutRepository: LutRepository? = null,
+    private val sfx: SfxRepository? = null,
 ) : ViewModel() {
 
     /** Zustand der GPU-Vorschau (Renderer, Bildrate, Rechenzeit). */
@@ -278,7 +288,65 @@ class EditorViewModel(
 
     // region Transport
 
-    fun togglePlayback() = engine.playback.togglePlayback()
+    fun togglePlayback() {
+        sfxPreview?.pause()
+        engine.playback.togglePlayback()
+    }
+
+    // region SFX-Bibliothek
+
+    /** Projektübergreifende Bibliothek (leer, wenn keine angebunden ist). */
+    val sfxLibrary: StateFlow<SfxLibrary> = sfx?.library ?: MutableStateFlow(SfxLibrary())
+
+    val sfxWaveforms = SfxWaveforms { effect -> sfx?.let { media.waveforms.waveform(SfxPlacement.assetFor(effect, it.uriOf(effect))) } }
+
+    private var sfxPreview: SfxPreview? = null
+    private val _sfxPreviewState = MutableStateFlow(SfxPreviewState())
+    val sfxPreviewState: StateFlow<SfxPreviewState> = _sfxPreviewState.asStateFlow()
+
+    fun setSfxQuery(query: String) = _uiState.update { it.copy(sfxQuery = query) }
+
+    fun setSfxCategory(category: String?) = _uiState.update { it.copy(sfxCategory = category) }
+
+    /** Soundeffekt anhören bzw. pausieren (eigener Player; die Timeline-Wiedergabe hält an). */
+    fun toggleSfxPreview(effectId: String) {
+        val repository = sfx ?: return
+        val effect = repository.library.value.effect(effectId) ?: return
+        engine.playback.pause()
+        val preview = sfxPreview ?: SfxPreview(media.createPlayer(), repository::uriOf, viewModelScope).also { created ->
+            sfxPreview = created
+            viewModelScope.launch { created.state.collect { _sfxPreviewState.value = it } }
+        }
+        preview.toggle(effect)
+    }
+
+    /**
+     * Soundeffekt als normalen Audioclip auf [trackId] bei [atUs] einfügen (gezogen oder über
+     * „Zur Timeline hinzufügen“). Belegte Stellen weichen auf die nächste freie Audiospur aus.
+     */
+    fun addSfx(effectId: String, trackId: String, atUs: Long) {
+        val repository = sfx ?: return
+        val project = _uiState.value.project ?: return
+        val effect = repository.library.value.effect(effectId) ?: return message("Soundeffekt nicht mehr in der Bibliothek")
+        val result = SfxPlacement.add(project, effect, repository.uriOf(effect), trackId, atUs, ::newId)
+            ?: return message("Soundeffekte gehören auf eine Audiospur")
+        lastCoalesceKey = null
+        pushHistory(project.timeline)
+        commit(result.project)
+        _uiState.update { it.copy(selectedClipIds = setOf(result.clipId)) }
+        val where = "${result.trackId} bei ${Timecode.format(result.startUs, project.settings.frameRate)}"
+        message(
+            when {
+                result.addedTrack -> "„${effect.name}“ auf neuer Spur $where eingefügt"
+                result.trackId != trackId -> "$trackId ist dort belegt – „${effect.name}“ auf $where eingefügt"
+                else -> "„${effect.name}“ auf $where eingefügt"
+            },
+        )
+    }
+
+    fun sfxDropMissed() = message("Zum Einfügen auf eine (nicht gesperrte) Audiospur ziehen")
+
+    // endregion
 
     fun pause() = engine.playback.pause()
 
@@ -1330,6 +1398,7 @@ class EditorViewModel(
     private fun newId(): String = UUID.randomUUID().toString()
 
     override fun onCleared() {
+        sfxPreview?.release()
         saveSignal.close() // ausstehenden Stand noch schreiben, dann endet die Speicher-Schleife
         engine.release()
     }

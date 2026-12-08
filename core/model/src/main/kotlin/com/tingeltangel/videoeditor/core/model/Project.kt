@@ -36,7 +36,7 @@ enum class MediaType { VIDEO, AUDIO, IMAGE }
 
 /**
  * Eine importierte Mediendatei im Medienpool. [uri] ist ein persistenter content://-URI;
- * die Datei selbst wird nicht kopiert. Breite/Höhe sind bereits um die Rotation korrigiert.
+ * die Datei selbst wird nicht kopiert (Ausnahme: Soundeffekte aus der SFX-Bibliothek, siehe [sfxId]). Breite/Höhe sind bereits um die Rotation korrigiert.
  */
 @Serializable
 data class MediaAsset(
@@ -58,6 +58,11 @@ data class MediaAsset(
     val channelCount: Int? = null,
     val bitrate: Int? = null,
     val importedAt: Long = 0L,
+    /**
+     * Stammt aus der SFX-Bibliothek: ID des Soundeffekts. [uri] zeigt dann auf die Kopie im
+     * SFX-Ordner der App (file://), die erhalten bleibt, solange ein Projekt sie verwendet.
+     */
+    val sfxId: String? = null,
 ) {
     val aspectRatio: Float?
         get() {

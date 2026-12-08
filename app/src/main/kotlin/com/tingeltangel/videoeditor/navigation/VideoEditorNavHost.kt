@@ -25,6 +25,8 @@ import com.tingeltangel.videoeditor.feature.projects.ProjectBrowserScreen
 import com.tingeltangel.videoeditor.feature.projects.ProjectBrowserViewModel
 import com.tingeltangel.videoeditor.feature.settings.ProjectSettingsScreen
 import com.tingeltangel.videoeditor.feature.settings.ProjectSettingsViewModel
+import com.tingeltangel.videoeditor.feature.sfx.SfxLibraryScreen
+import com.tingeltangel.videoeditor.feature.sfx.SfxLibraryViewModel
 import kotlinx.serialization.Serializable
 
 /** Typsichere Navigationsziele. */
@@ -37,6 +39,7 @@ sealed interface Destination {
     @Serializable data class ProjectSettings(val projectId: String) : Destination
     @Serializable data class MediaPool(val projectId: String) : Destination
     @Serializable data class MediaPlayer(val projectId: String, val assetId: String) : Destination
+    @Serializable data object SfxLibrary : Destination
 }
 
 @Composable
@@ -61,6 +64,14 @@ fun VideoEditorNavHost(
                 onBrowseProjects = { navController.navigate(Destination.ProjectBrowser) },
                 onOpenProject = { id -> navController.navigate(Destination.Editor(id)) },
                 onOpenProjectSettings = { id -> navController.navigate(Destination.ProjectSettings(id)) },
+                onOpenSfxLibrary = { navController.navigate(Destination.SfxLibrary) },
+            )
+        }
+
+        composable<Destination.SfxLibrary> {
+            SfxLibraryScreen(
+                viewModel = viewModel { SfxLibraryViewModel(container.sfxRepository, container.sfxImporter, repository, container.mediaServices) },
+                onBack = { navController.popBackStack() },
             )
         }
 
@@ -90,11 +101,12 @@ fun VideoEditorNavHost(
             val route = entry.toRoute<Destination.Editor>()
             EditorScreen(
                 viewModel = viewModel {
-                    EditorViewModel(route.projectId, repository, container.engineFactory.create(), container.mediaServices, container.presetRepository, container.lutRepository)
+                    EditorViewModel(route.projectId, repository, container.engineFactory.create(), container.mediaServices, container.presetRepository, container.lutRepository, container.sfxRepository)
                 },
                 onBack = { navController.popBackStack() },
                 onOpenSettings = { navController.navigate(Destination.ProjectSettings(route.projectId)) },
                 onOpenMediaPool = { navController.navigate(Destination.MediaPool(route.projectId)) },
+                onOpenSfxLibrary = { navController.navigate(Destination.SfxLibrary) },
             )
         }
 

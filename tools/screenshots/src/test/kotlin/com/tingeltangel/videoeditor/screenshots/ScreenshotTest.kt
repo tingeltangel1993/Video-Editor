@@ -50,6 +50,15 @@ import com.tingeltangel.videoeditor.feature.editor.AudioFeeds
 import com.tingeltangel.videoeditor.feature.editor.LaneKey
 import com.tingeltangel.videoeditor.feature.editor.AudioTab
 import kotlinx.coroutines.flow.MutableStateFlow
+import com.tingeltangel.videoeditor.core.model.SfxLibrary
+import com.tingeltangel.videoeditor.core.model.SoundEffect
+import com.tingeltangel.videoeditor.core.model.MediaFileFormat
+import com.tingeltangel.videoeditor.feature.editor.SfxFeeds
+import com.tingeltangel.videoeditor.feature.sfx.SfxLibraryCallbacks
+import com.tingeltangel.videoeditor.feature.sfx.SfxLibraryContent
+import com.tingeltangel.videoeditor.feature.sfx.SfxLibraryUiState
+import com.tingeltangel.videoeditor.feature.sfx.SfxPreviewState
+import com.tingeltangel.videoeditor.feature.sfx.SfxWaveforms
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.fillMaxSize
@@ -171,6 +180,74 @@ class ScreenshotTest {
     fun editor_landscape() = snap(LANDSCAPE, "editor_landscape") {
         EditorContent(SampleData.editorState(), SampleData.playback, noopActions, SnackbarHostState(), MediaSamples.timelineMedia(SampleData.multitrack))
     }
+
+    // region SFX-Bibliothek
+
+    private fun sfxLibraryState(query: String = "", category: String? = null, deleting: Boolean = false) = SfxLibraryUiState(
+        library = MediaSamples.sfxLibrary,
+        query = query,
+        category = category,
+        preview = SfxPreviewState(effectId = "sfx-2", isPlaying = true, progress = 0.42f),
+        deleteTarget = if (deleting) MediaSamples.sfxLibrary.effect("sfx-2") else null,
+        deleteUsage = if (deleting) listOf("Alpen-Roadtrip", "Café Reel") else null,
+    )
+
+    @Test
+    fun sfx_library() = snap(PORTRAIT, "sfx_library") {
+        SfxLibraryContent(sfxLibraryState(), MediaSamples.sfxWaveforms(), SnackbarHostState(), SfxLibraryCallbacks())
+    }
+
+    @Test
+    fun sfx_library_search_category() = snap(PORTRAIT, "sfx_library_search_category") {
+        SfxLibraryContent(sfxLibraryState(query = "tür", category = "Foley"), MediaSamples.sfxWaveforms(), SnackbarHostState(), SfxLibraryCallbacks())
+    }
+
+    @Test
+    fun sfx_library_delete_used() = snap(PORTRAIT, "sfx_library_delete_used") {
+        SfxLibraryContent(sfxLibraryState(deleting = true), MediaSamples.sfxWaveforms(), SnackbarHostState(), SfxLibraryCallbacks())
+    }
+
+    @Test
+    fun sfx_library_empty() = snap(PORTRAIT, "sfx_library_empty") {
+        SfxLibraryContent(SfxLibraryUiState(), MediaSamples.sfxWaveforms(), SnackbarHostState(), SfxLibraryCallbacks())
+    }
+
+    @Test
+    fun sfx_library_landscape() = snap(LANDSCAPE, "sfx_library_landscape") {
+        SfxLibraryContent(sfxLibraryState(), MediaSamples.sfxWaveforms(), SnackbarHostState(), SfxLibraryCallbacks())
+    }
+
+    private fun sfxEditorFeeds() = SfxFeeds(
+        MutableStateFlow(MediaSamples.sfxLibrary),
+        MediaSamples.sfxWaveforms(),
+        MutableStateFlow(SfxPreviewState(effectId = "sfx-2", isPlaying = true, progress = 0.42f)),
+    )
+
+    @Test
+    fun editor_sfx_panel() = snap(PORTRAIT, "editor_sfx_panel") {
+        EditorContent(
+            SampleData.editorState(category = ToolCategory.AUDIO).copy(audioTab = AudioTab.SFX),
+            SampleData.playback, noopActions, SnackbarHostState(), MediaSamples.timelineMedia(SampleData.multitrack),
+            sfx = sfxEditorFeeds(),
+        )
+    }
+
+    @Test
+    fun editor_sfx_panel_landscape_9x16() = snap(LANDSCAPE, "editor_sfx_panel_landscape_9x16") {
+        val state = SampleData.editorState(category = ToolCategory.AUDIO).copy(audioTab = AudioTab.SFX)
+        EditorContent(
+            state.copy(project = state.project!!.copy(settings = state.project!!.settings.copy(resolution = Resolution(1080, 1920)))),
+            SampleData.playback, noopActions, SnackbarHostState(), MediaSamples.timelineMedia(SampleData.multitrack),
+            sfx = sfxEditorFeeds(),
+        )
+    }
+
+    @Test
+    fun home_with_sfx_library() = snap(PORTRAIT, "home_with_sfx_library") {
+        HomeContent(HomeUiState(isLoading = false, projects = SampleData.projects), {}, {}, {}, {}, {}, {})
+    }
+
+    // endregion
 
     // region Querformat-Schnittmodus: Hoch- und Querformatprojekte auf verschiedenen Bildschirmgrößen
 
@@ -811,6 +888,26 @@ private object SampleData {
 }
 
 private object MediaSamples {
+    val sfxLibrary: SfxLibrary by lazy {
+        fun e(id: String, name: String, ms: Long, file: String, category: String?, format: MediaFileFormat) =
+            SoundEffect(id, name, "$id.$file", "$name.$file", format, ms * 1000, 48_000L * ms / 10, 48_000, 2, "audio/raw", category = category)
+        SfxLibrary(
+            effects = listOf(
+                e("sfx-1", "Tür knallt", 820, "wav", "Foley", MediaFileFormat.WAV),
+                e("sfx-2", "Whoosh schnell", 1050, "m4a", "Übergänge", MediaFileFormat.AAC),
+                e("sfx-3", "Applaus Saal", 6400, "mp3", null, MediaFileFormat.MP3),
+                e("sfx-4", "Schritte Kies", 3200, "wav", "Foley", MediaFileFormat.WAV),
+                e("sfx-5", "Kamera-Auslöser", 400, "aac", "Foley", MediaFileFormat.AAC),
+                e("sfx-6", "Riser 4 Takte", 7800, "wav", "Übergänge", MediaFileFormat.WAV),
+            ),
+            categories = listOf("Foley", "Übergänge"),
+        )
+    }
+
+    fun sfxWaveforms(): SfxWaveforms = SfxWaveforms { null }.also { w ->
+        sfxLibrary.effects.forEach { w.put(it.id, syntheticWaveform(it.durationUs, it.name.hashCode())) }
+    }
+
     /** Filmstreifen (hier je ein Bild) und Wellenformen für die Timeline-Screenshots. */
     fun timelineMedia(project: Project): TimelineMedia {
         val media = TimelineMedia()

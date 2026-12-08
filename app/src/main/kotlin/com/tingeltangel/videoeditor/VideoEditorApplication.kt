@@ -2,6 +2,16 @@ package com.tingeltangel.videoeditor
 
 import android.app.Application
 import android.content.Context
+import android.util.Log
+import com.tingeltangel.videoeditor.core.data.FileSfxRepository
+import com.tingeltangel.videoeditor.core.data.SfxImporter
+import com.tingeltangel.videoeditor.core.data.SfxRepository
+import com.tingeltangel.videoeditor.core.model.SfxUsage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import com.tingeltangel.videoeditor.core.data.FileLutRepository
 import com.tingeltangel.videoeditor.core.data.FilePresetRepository
 import com.tingeltangel.videoeditor.core.data.LutRepository
@@ -24,7 +34,19 @@ class VideoEditorApplication : Application() {
         container = AppContainer(this)
         // Läuft ein Export, hält ein Vordergrund-Dienst die App mit Fortschritt in der Benachrichtigung am Leben.
         ExportService.observe(this, container.exporter)
+        // SFX-Ordner aufräumen: nur Dateien, die weder in der Bibliothek stehen noch von einem Projekt
+        // verwendet werden (z. B. gelöschte Soundeffekte, die inzwischen kein Projekt mehr braucht).
+        // Beim Start gibt es noch keinen Rückgängig-Verlauf, der auf solche Dateien zeigen könnte.
+        appScope.launch {
+            runCatching {
+                val projects = container.projectRepository.observeProjects().first()
+                val removed = container.sfxRepository.collectGarbage(SfxUsage.referencedUris(projects))
+                if (removed > 0) Log.i("SfxLibrary", "$removed nicht mehr verwendete SFX-Dateien entfernt")
+            }
+        }
     }
+
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 }
 
 /**
@@ -51,4 +73,9 @@ class AppContainer(context: Context) {
 
     val mediaServices: MediaServices =
         AndroidMediaServices(context)
+
+    /** Projektübergreifende SFX-Bibliothek: Kopien in files/sfx, Inhaltsverzeichnis library.json. */
+    val sfxRepository: SfxRepository = FileSfxRepository(File(context.filesDir, "sfx"))
+
+    val sfxImporter: SfxImporter = AndroidSfxImporter(context, sfxRepository, mediaServices.probe)
 }

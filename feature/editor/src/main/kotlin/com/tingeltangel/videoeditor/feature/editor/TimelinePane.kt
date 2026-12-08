@@ -65,6 +65,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
@@ -170,6 +172,7 @@ private val AudioLaneAlt = Color(0xFF0D130F)
 private val VideoHeader = Color(0xFF151A23)
 private val AudioHeader = Color(0xFF141A16)
 private val SnapColor = Color(0xFFFFC53D)
+private val SfxGhostColor = Color(0xFF3DDC97)
 private val SoloColor = Color(0xFFFFC53D)
 private val LockColor = Color(0xFFFF9F43)
 private val TrimHandleColor = Color(0xFFF2F2F2)
@@ -740,6 +743,17 @@ internal fun TrackArea(
         return track to clip
     }
 
+    // Ablageziel für Soundeffekte aus der Bibliothek: Ort (Wurzelkoordinaten) → Audiospur und Zeit
+    var areaBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    val sfxDrag = LocalSfxDrag.current
+    RegisterSfxDropTarget(areaTag) { root ->
+        val bounds = areaBounds ?: return@RegisterSfxDropTarget null
+        if (!bounds.contains(root)) return@RegisterSfxDropTarget null
+        val local = root - bounds.topLeft
+        val track = trackAt(local)?.takeIf { it.type == TrackType.AUDIO && !it.isLocked } ?: return@RegisterSfxDropTarget null
+        SfxDropTarget(track.id, viewport.timeAt(local.x).coerceAtLeast(0L))
+    }
+
     /** Übergangsmarke (mittleres Band der Videospur) an einer Position. */
     fun hitTransition(position: Offset): TransitionRef? {
         val index = currentLayout.indexAt(position.y + viewport.scrollY)
@@ -903,6 +917,7 @@ internal fun TrackArea(
     Box(
         modifier
             .clipToBounds()
+            .onGloballyPositioned { areaBounds = it.boundsInRoot() }
             .onSizeChanged {
                 viewport.viewportWidth = it.width.toFloat()
                 viewport.viewportHeight = it.height.toFloat()
@@ -1094,6 +1109,17 @@ internal fun TrackArea(
             (currentDrag?.snapUs ?: currentTrim?.snapUs)?.let {
                 val sx = viewport.xOf(it)
                 drawLine(SnapColor, Offset(sx, 0f), Offset(sx, size.height), 1.5.dp.toPx())
+            }
+            // Gezogener Soundeffekt: Vorschau auf der Zielspur
+            if (sfxDrag.effect != null) {
+                layout.tracks.forEachIndexed { index, layoutTrack ->
+                    val top = layout.tops[index] - viewport.scrollY + 3.dp.toPx()
+                    val height = layout.heights[index] - 6.dp.toPx()
+                    sfxGhostRect(sfxDrag, layoutTrack.id, { viewport.xOf(it) }, top, height)?.let { r ->
+                        drawRoundRect(SfxGhostColor.copy(alpha = 0.35f), r.topLeft, r.size, CornerRadius(5.dp.toPx()))
+                        drawRoundRect(SfxGhostColor, r.topLeft, r.size, CornerRadius(5.dp.toPx()), style = Stroke(2.dp.toPx()))
+                    }
+                }
             }
             // Playhead
             val x = viewport.xOf(playheadUs)
