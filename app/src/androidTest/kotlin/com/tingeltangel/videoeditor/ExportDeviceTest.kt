@@ -367,12 +367,13 @@ class ExportDeviceTest {
             // Bild: Export = Vorschau (dieselbe GPU-Berechnung), gemessen an der dekodierten Datei
             e.video.load(p)
             val frame = 1_000_000L / 30
-            val times = listOf(0L, 250_000L, 766_667L, 1_500_000L, 1_766_667L, 2_500_000L, 3_000_000L, 3_266_667L, 4_000_000L, 4_766_667L)
+            // Bildanfänge (30 fps), an denen der Export ein Bild hat
+            val times = listOf(0, 8, 23, 45, 53, 75, 90, 98, 120, 143).map { com.tingeltangel.videoeditor.core.model.ExportPlan.frameTimeUs(it.toLong(), FrameRate.FPS_30) }
             val frameRows = mutableListOf<String>()
             for (t in times) {
                 val exported = frameAt(uri, t)
                 val same = diff(e.video.snapshot(t, 640, 360)!!.argb, exported)
-                val before = diff(e.video.snapshot((t - frame).coerceAtLeast(0), 640, 360)!!.argb, exported)
+                val before = diff(e.video.snapshot((t - frame - 1).coerceAtLeast(0), 640, 360)!!.argb, exported)
                 val after = diff(e.video.snapshot(t + frame, 640, 360)!!.argb, exported)
                 val motion = diff(e.video.snapshot(t, 640, 360)!!.argb, e.video.snapshot(t + frame, 640, 360)!!.argb)
                 frameRows += "%.2f s: %.1f (Nachbarbilder %.1f / %.1f, Bewegung %.1f)".format(t / 1e6, same, before, after, motion)
