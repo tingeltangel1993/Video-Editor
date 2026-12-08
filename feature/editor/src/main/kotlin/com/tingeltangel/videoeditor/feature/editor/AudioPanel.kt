@@ -68,7 +68,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tingeltangel.videoeditor.core.designsystem.VeColors
+import com.tingeltangel.videoeditor.core.model.AnimTarget
 import com.tingeltangel.videoeditor.core.model.AudioEdits
+import com.tingeltangel.videoeditor.core.model.keys
 import com.tingeltangel.videoeditor.core.model.AudioMath
 import com.tingeltangel.videoeditor.core.model.Clip
 import com.tingeltangel.videoeditor.core.model.ClipEdits
@@ -273,9 +275,9 @@ private fun ClipAudioEditor(
         if (key != null) {
             AudioSliderRow(
                 label = "Keyframe",
-                value = key.gainDb,
+                value = key.value,
                 range = AudioMath.MIN_DB..AudioMath.MAX_CLIP_DB,
-                valueText = formatDb(key.gainDb),
+                valueText = formatDb(key.value),
                 description = "Keyframe-Pegel",
                 onChange = actions.onSetKeyframeGain,
                 onReset = { actions.onSetKeyframeGain(0f) },
