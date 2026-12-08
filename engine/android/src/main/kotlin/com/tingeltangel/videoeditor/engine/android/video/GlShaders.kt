@@ -62,9 +62,10 @@ uniform float uStep;
 void main() {
     vec4 sum = vec4(0.0);
     float total = 0.0;
-    for (int i = -64; i <= 64; i++) {
-        if (i < -uRadius || i > uRadius) continue;
-        float x = float(i) * uStep;
+    // Schleife endet nach 2·Radius+1 Schritten (kein Durchlauf über die Höchstzahl)
+    for (int k = 0; k <= 128; k++) {
+        if (k > 2 * uRadius) break;
+        float x = float(k - uRadius) * uStep;
         float w = exp(-(x * x) / (2.0 * uSigma * uSigma));
         sum += texture(uTex, vUv + uDir * uTexel * x) * w;
         total += w;

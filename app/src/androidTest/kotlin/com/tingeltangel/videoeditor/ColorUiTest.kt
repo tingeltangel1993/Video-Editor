@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ActivityScenario
@@ -97,6 +98,8 @@ class ColorUiTest {
     }
 
     private fun click(description: String) {
+        // In langen Listen erst in den sichtbaren Bereich scrollen
+        runCatching { compose.onNodeWithContentDescription(description).performScrollTo() }
         compose.onNodeWithContentDescription(description).performClick()
         compose.waitForIdle()
     }

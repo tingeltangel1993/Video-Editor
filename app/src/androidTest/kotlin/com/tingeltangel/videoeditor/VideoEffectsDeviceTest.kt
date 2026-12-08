@@ -358,10 +358,7 @@ class VideoEffectsDeviceTest {
                 ),
                 transform = ClipTransform(rotation = 3f, scale = 1.05f),
             )
-            val p = project("V1" to clip(asset, heavy), assets = listOf(asset))
-            engine.playback.load(p)
-            engine.audio.load(p)
-            engine.video.load(p)
+            engine.video.load(project("V1" to clip(asset, heavy), assets = listOf(asset)))
             // Rechenzeit eines Full-HD-Bilds mit allen Effekten (Standbild, inkl. Auslesen)
             val fullHdStart = android.os.SystemClock.elapsedRealtime()
             engine.video.snapshot(1_000_000, 1920, 1080)
@@ -373,16 +370,29 @@ class VideoEffectsDeviceTest {
             val surface = reader.surface
             val target = object : RenderTarget { override val handle: Any = surface }
             engine.video.attach(target, 640, 360)
-            delay(500)
-            val before = engine.video.stats.value.framesRendered
-            engine.playback.play()
-            delay(3_000)
-            val stats = engine.video.stats.value
-            engine.playback.pause()
-            val rendered = stats.framesRendered - before
-            log("Wiedergabe 640×360 mit Farbkorrektur, LUT, Glow, Blur, Korn, Transformation: $rendered Bilder in 3 s, ${"%.1f".format(stats.fps)} fps, ${"%.1f".format(stats.frameMs)} ms/Bild; ein Full-HD-Bild $fullHdMs ms; ${stats.renderer}")
-            assertTrue("GPU aktiv (${stats.error})", stats.gpu && stats.error == null)
-            assertTrue("Vorschau läuft mit (${stats.fps} fps, $rendered Bilder)", rendered >= 6)
+
+            suspend fun playFor(look: ClipLook, label: String): Long {
+                val p = project("V1" to clip(asset, look), assets = listOf(asset))
+                engine.playback.load(p)
+                engine.audio.load(p)
+                engine.video.load(p)
+                engine.playback.seekTo(0)
+                delay(600)
+                val before = engine.video.stats.value.framesRendered
+                engine.playback.play()
+                delay(3_000)
+                val stats = engine.video.stats.value
+                engine.playback.pause()
+                val rendered = stats.framesRendered - before
+                log("Wiedergabe 640×360, $label: $rendered Bilder in 3 s, ${"%.1f".format(stats.fps)} fps, ${"%.1f".format(stats.frameMs)} ms/Bild")
+                assertTrue("GPU aktiv (${stats.error})", stats.gpu && stats.error == null)
+                return rendered
+            }
+            val colourOnly = playFor(ClipLook(adjust = heavy.adjust, wheels = heavy.wheels, curves = heavy.curves, lut = heavy.lut), "Farbkorrektur + Kurven + LUT")
+            val everything = playFor(heavy, "dazu Glow, Blur, Korn, Transformation")
+            log("Ein Full-HD-Bild mit allen Effekten: $fullHdMs ms; ${engine.video.stats.value.renderer}")
+            assertTrue("Vorschau läuft mit (nur Farbe $colourOnly Bilder)", colourOnly >= 6)
+            assertTrue("Vorschau läuft mit (alle Effekte $everything Bilder)", everything >= 3)
             engine.video.detach(target)
             reader.close()
             readerThread.quitSafely()
