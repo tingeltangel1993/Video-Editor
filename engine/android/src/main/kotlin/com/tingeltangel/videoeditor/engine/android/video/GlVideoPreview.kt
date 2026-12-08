@@ -73,6 +73,7 @@ class GlVideoPreview(
     private var fps = 0f
     private var pending = false
     private var retries = 0
+    private var resizeRetries = 0
     private var failed: String? = null
 
     private class SourceEntry(val source: FrameSource, var lastUsed: Long)
@@ -182,9 +183,15 @@ class GlVideoPreview(
         if (outW <= 0 || outH <= 0) return@Runnable
         try {
             core.makeCurrent(surface)
+            // In der tatsächlichen Flächengröße zeichnen; nach einer Größenänderung folgt sie erst
+            // mit dem nächsten Bild – dann gleich noch einmal zeichnen.
+            val (surfaceW, surfaceH) = core.surfaceSize(surface)
+            val w = if (surfaceW > 0) surfaceW else outW
+            val h = if (surfaceH > 0) surfaceH else outH
             val started = SystemClock.elapsedRealtimeNanos()
-            val settled = render(p, positionUs, playing, outW, outH, 0)
+            val settled = render(p, positionUs, playing, w, h, 0)
             core.swap(surface)
+            if ((w != outW || h != outH) && resizeRetries++ < 10) handler.postDelayed({ requestRender() }, 16) else if (w == outW && h == outH) resizeRetries = 0
             val ms = (SystemClock.elapsedRealtimeNanos() - started) / 1e6f
             val now = SystemClock.elapsedRealtime()
             if (lastFrameAt > 0) {
@@ -194,7 +201,7 @@ class GlVideoPreview(
             lastFrameAt = now
             frameCounter++
             _stats.value = VideoPreviewStats(
-                gpu = true, renderer = renderer, width = outW, height = outH,
+                gpu = true, renderer = renderer, width = w, height = h,
                 layers = TransitionLayout.layersAt(p.timeline, positionUs).size, frameMs = ms, fps = if (playing) fps else 0f,
                 framesRendered = frameCounter,
             )

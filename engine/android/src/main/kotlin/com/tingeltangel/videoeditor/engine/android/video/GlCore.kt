@@ -57,6 +57,15 @@ class EglCore {
 
     fun makeOffscreenCurrent() = makeCurrent(pbuffer)
 
+    /** Tatsächliche Größe der Fläche (folgt der TextureView erst beim nächsten Bild). */
+    fun surfaceSize(surface: EGLSurface): Pair<Int, Int> {
+        val v = IntArray(1)
+        EGL14.eglQuerySurface(display, surface, EGL14.EGL_WIDTH, v, 0)
+        val w = v[0]
+        EGL14.eglQuerySurface(display, surface, EGL14.EGL_HEIGHT, v, 0)
+        return w to v[0]
+    }
+
     fun swap(surface: EGLSurface): Boolean = EGL14.eglSwapBuffers(display, surface)
 
     fun releaseSurface(surface: EGLSurface) {

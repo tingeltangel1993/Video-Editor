@@ -154,6 +154,10 @@ class TransitionsUiTest {
             compose.onNode(hasText("Effekte") and hasClickAction()).performClick()
             click("Video Übergänge")
             compose.waitFor(hasTestTag("transitions_tab"))
+            // Die Vorschau ist durch das größere Bedienfeld kleiner geworden: Bild füllt sie weiter ganz aus
+            val whole = previewColor(0.03f, 0.2f, 0.97f, 0.97f)
+            Log.i("DeviceTest", "Übergang-UI: Vorschau nach Größenänderung $whole")
+            assertTrue("Bild füllt die verkleinerte Vorschau ($whole)", whole.first > 235 && whole.second < 20 && whole.third < 20)
             TestMedia.screenshot("32_uebergaenge_bibliothek")
 
             // Am Ende (Schnitt mit Blau): Cross Dissolve
