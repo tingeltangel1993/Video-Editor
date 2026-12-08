@@ -21,7 +21,8 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.pinch
+import androidx.compose.ui.test.swipe
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -218,7 +219,7 @@ class FocusModeUiTest {
             waitStored("Musik geteilt") { it.track("A3")!!.clips.size == 2 }
 
             // 11) Zurück per Wischen nach unten
-            compose.onNodeWithTag("focus_track_area").performTouchInput { swipeDown(startX = width * 0.9f, startY = height * 0.05f, endY = height * 0.95f, durationMillis = 250) }
+            compose.onNodeWithTag("focus_track_area").performTouchInput { swipe(Offset(width * 0.9f, height * 0.05f), Offset(width * 0.9f, height * 0.95f), 250) }
             compose.waitFor(hasTestTag("track_header_V1"))
 
             // 12) Doppeltippen auf V1 öffnet die Einzelspur, System-Zurück schließt sie
