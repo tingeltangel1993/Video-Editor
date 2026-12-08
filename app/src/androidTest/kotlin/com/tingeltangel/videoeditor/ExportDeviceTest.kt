@@ -370,18 +370,21 @@ class ExportDeviceTest {
             // Bildanfänge (30 fps), an denen der Export ein Bild hat
             val times = listOf(0, 8, 23, 45, 53, 75, 90, 98, 120, 143).map { com.tingeltangel.videoeditor.core.model.ExportPlan.frameTimeUs(it.toLong(), FrameRate.FPS_30) }
             val frameRows = mutableListOf<String>()
+            val checks = mutableListOf<Triple<Long, Double, Pair<Double, Double>>>()
             for (t in times) {
                 val exported = frameAt(uri, t)
                 val same = diff(e.video.snapshot(t, 640, 360)!!.argb, exported)
-                val before = diff(e.video.snapshot((t - frame).coerceAtLeast(0), 640, 360)!!.argb, exported)
+                val before = if (t == 0L) Double.MAX_VALUE else diff(e.video.snapshot(t - frame, 640, 360)!!.argb, exported)
                 val after = diff(e.video.snapshot(t + frame, 640, 360)!!.argb, exported)
-                val motion = diff(e.video.snapshot(t, 640, 360)!!.argb, e.video.snapshot(t + frame, 640, 360)!!.argb)
-                frameRows += "%.2f s: %.1f (Nachbarbilder %.1f / %.1f, Bewegung %.1f)".format(t / 1e6, same, before, after, motion)
-                // Kompression (H.264, 0,16 bit/Pixel) lässt eine kleine Abweichung; das richtige Bild liegt immer am nächsten
-                assertTrue("Bild bei $t µs weicht ab: $same", same < 15.0)
-                if (motion > 3.0 && t > 0) assertTrue("Bild bei $t µs: genau dieses Bild (${"%.1f".format(same)}) statt eines Nachbarn (${"%.1f".format(before)} / ${"%.1f".format(after)})", same < before && same < after)
+                frameRows += "%.3f s: %.1f (Nachbarbilder %s / %.1f)".format(t / 1e6, same, if (t == 0L) "–" else "%.1f".format(before), after)
+                checks += Triple(t, same, before to after)
             }
             log("Bild Export vs. Vorschau (mittlere Abweichung je Kanal, 0…255): ${frameRows.joinToString("; ")}")
+            for ((t, same, n) in checks) {
+                // Kompression (H.264, 0,16 bit/Pixel) lässt eine kleine Abweichung; kein Nachbarbild passt besser
+                assertTrue("Bild bei $t µs weicht ab: $same", same < 15.0)
+                assertTrue("Bild bei $t µs: dieses Bild (${"%.1f".format(same)}) passt schlechter als ein Nachbar (${"%.1f".format(n.first)} / ${"%.1f".format(n.second)})", same <= n.first + 0.05 && same <= n.second + 0.05)
+            }
             // Gegenprobe: ein anderes Bild der Vorschau unterscheidet sich deutlich
             val wrong = diff(e.video.snapshot(2_000_000, 640, 360)!!.argb, frameAt(uri, 3_266_667))
             log("Gegenprobe (Vorschau 2,0 s gegen Export 3,27 s): $wrong")
