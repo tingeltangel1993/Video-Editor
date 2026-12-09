@@ -37,7 +37,7 @@ object ClipEdits {
 
             /** Grenzen aus dem Medienpool: Video und Audio sind durch ihre Dateilänge begrenzt. */
             fun of(project: Project): SourceLimits = SourceLimits { clip ->
-                if (clip.type == MediaType.IMAGE) null else project.asset(clip.assetId)?.durationUs?.takeIf { it > 0 }
+                if (clip.type == MediaType.IMAGE || clip.type == MediaType.TEXT) null else project.asset(clip.assetId)?.durationUs?.takeIf { it > 0 }
             }
         }
     }
@@ -383,7 +383,7 @@ object ClipEdits {
 
     /** Spuren gleichen Typs in Reihenfolge ihrer Nummer (V1, V2, … bzw. A1, A2, …). */
     fun tracksOfTypeAscending(timeline: Timeline, type: TrackType): List<Track> =
-        timeline.tracks.filter { it.type == type }.let { if (type == TrackType.VIDEO) it.reversed() else it }
+        timeline.tracks.filter { it.type == type }.let { if (type == TrackType.VIDEO || type == TrackType.TEXT) it.reversed() else it }
 
     /** Spur [shift] Positionen weiter (höhere Nummer) als [track]; null außerhalb. */
     fun shiftedTrack(timeline: Timeline, track: Track, shift: Int): Track? {

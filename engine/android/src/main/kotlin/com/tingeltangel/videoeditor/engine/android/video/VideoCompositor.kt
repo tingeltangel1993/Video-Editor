@@ -57,6 +57,7 @@ class VideoCompositor(luts: LutLibrary?) {
     private val grain = GlProgram(GlShaders.VERTEX, GlShaders.GRAIN)
     private val composite = GlProgram(GlShaders.VERTEX, GlShaders.COMPOSITE)
     private val transition = GlProgram(GlShaders.VERTEX, GlShaders.TRANSITION)
+    private val textOverlay = GlProgram(GlShaders.VERTEX, GlShaders.TEXT_OVERLAY)
 
     /** Anzahl der GPU-Pässe des letzten Bilds (Statistik/Tests). */
     var passes = 0
@@ -172,6 +173,24 @@ class VideoCompositor(luts: LutLibrary?) {
         draw(layerQuad)
         GLES30.glDisable(GLES30.GL_BLEND)
         pool.recycle(current)
+    }
+
+    /**
+     * Legt eine fertige Textur ([texture], [w] × [h] Pixel, vormultipliziert) mit Position,
+     * Größe, Drehung und Deckkraft aus [t] über das Bild – für Texte und Untertitel.
+     */
+    fun drawOverlay(texture: Int, w: Int, h: Int, t: ClipTransform, outW: Int, outH: Int, targetFbo: Int) {
+        if (t.opacity <= 0f) return
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, targetFbo)
+        GLES30.glViewport(0, 0, outW, outH)
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        fillLayerQuad(w * t.scale, h * t.scale, t.rotation, outW / 2f + t.positionX * outW, outH / 2f + t.positionY * outH, outW, outH)
+        textOverlay.use()
+        textOverlay.texture("uTex", GLES30.GL_TEXTURE_2D, texture, 0)
+        textOverlay.float("uOpacity", t.opacity.coerceIn(0f, 1f))
+        draw(layerQuad)
+        GLES30.glDisable(GLES30.GL_BLEND)
     }
 
     /** Eine Seite eines Übergangs: Quelle mit Look, durchsichtig (null) oder schwarz. */
@@ -340,7 +359,7 @@ class VideoCompositor(luts: LutLibrary?) {
     fun trim() = pool.trim()
 
     fun release() {
-        listOf(inputOes, inputBitmap, blur, motion, bright, glowCombine, sharpen, chroma, rgbSplit, blackWhite, sepia, grain, composite, transition).forEach { it.release() }
+        listOf(inputOes, inputBitmap, blur, motion, bright, glowCombine, sharpen, chroma, rgbSplit, blackWhite, sepia, grain, composite, transition, textOverlay).forEach { it.release() }
         gradePrograms.values.forEach { it.release() }
         gradePrograms.clear()
         textures.release()

@@ -42,6 +42,9 @@ object TimelineOps {
                 )
                 timeline.replaceTrack(track.copy(clips = track.clips + clip))
             }
+
+            // Texte sind keine Medien im Pool
+            MediaType.TEXT -> timeline
         }
     }
 
@@ -126,27 +129,45 @@ object TimelineOps {
 
     // region Spuren
 
-    /** Neue Spur: Videospuren kommen oben hinzu (V5 über V4), Audiospuren unten (A5 unter A4). */
+    /**
+     * Neue Spur: Videospuren kommen oben hinzu (V5 über V4), Audiospuren unten (A5 unter A4),
+     * Textspuren über den Videospuren (T2 über T1), die Untertitelspur ganz oben (nur eine).
+     */
     fun addTrack(timeline: Timeline, type: TrackType): Timeline {
-        val prefix = if (type == TrackType.VIDEO) "V" else "A"
+        if (type == TrackType.SUBTITLE && timeline.tracks.any { it.type == TrackType.SUBTITLE }) return timeline
+        val prefix = type.prefix
         var number = (timeline.tracks.filter { it.type == type }.mapNotNull { it.id.removePrefix(prefix).toIntOrNull() }.maxOrNull() ?: 0) + 1
         while (timeline.track("$prefix$number") != null) number++
-        val track = Track(id = "$prefix$number", type = type, name = "$prefix$number")
+        val name = when (type) {
+            TrackType.SUBTITLE -> "Untertitel"
+            else -> "$prefix$number"
+        }
+        val track = Track(id = "$prefix$number", type = type, name = name)
         val tracks = timeline.tracks.toMutableList()
-        if (type == TrackType.VIDEO) {
-            val firstVideo = tracks.indexOfFirst { it.type == TrackType.VIDEO }
-            tracks.add(if (firstVideo >= 0) firstVideo else 0, track)
-        } else {
-            val lastAudio = tracks.indexOfLast { it.type == TrackType.AUDIO }
-            tracks.add(if (lastAudio >= 0) lastAudio + 1 else tracks.size, track)
+        when (type) {
+            TrackType.SUBTITLE -> tracks.add(0, track)
+            TrackType.TEXT -> {
+                val firstText = tracks.indexOfFirst { it.type == TrackType.TEXT }
+                val afterSubtitles = tracks.indexOfLast { it.type == TrackType.SUBTITLE } + 1
+                tracks.add(if (firstText >= 0) firstText else afterSubtitles, track)
+            }
+            TrackType.VIDEO -> {
+                val firstVideo = tracks.indexOfFirst { it.type == TrackType.VIDEO }
+                val afterText = tracks.indexOfLast { it.type.isText } + 1
+                tracks.add(if (firstVideo >= 0) firstVideo else afterText, track)
+            }
+            TrackType.AUDIO -> {
+                val lastAudio = tracks.indexOfLast { it.type == TrackType.AUDIO }
+                tracks.add(if (lastAudio >= 0) lastAudio + 1 else tracks.size, track)
+            }
         }
         return timeline.copy(tracks = tracks)
     }
 
-    /** Mindestens eine Spur je Typ bleibt erhalten. */
+    /** Mindestens eine Video- und eine Audiospur bleibt erhalten; Text- und Untertitelspuren dürfen alle weg. */
     fun canRemoveTrack(timeline: Timeline, trackId: String): Boolean {
         val track = timeline.track(trackId) ?: return false
-        return !track.isLocked && timeline.tracks.count { it.type == track.type } > 1
+        return !track.isLocked && (track.type.isText || timeline.tracks.count { it.type == track.type } > 1)
     }
 
     /** Löscht eine Spur samt Clips; verknüpfte Partner-Clips auf anderen Spuren werden entkoppelt. */

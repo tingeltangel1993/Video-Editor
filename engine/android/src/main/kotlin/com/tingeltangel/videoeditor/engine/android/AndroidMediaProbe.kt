@@ -56,6 +56,7 @@ class AndroidMediaProbe(
             val asset = when (format.type) {
                 MediaType.IMAGE -> probeImage(parsed, uri, name, format, mimeType, meta.size)
                 MediaType.VIDEO, MediaType.AUDIO -> probeAudioVideo(parsed, uri, name, format, mimeType, meta.size)
+                MediaType.TEXT -> null
             }
             if (asset != null) {
                 ProbeResult.Success(asset)

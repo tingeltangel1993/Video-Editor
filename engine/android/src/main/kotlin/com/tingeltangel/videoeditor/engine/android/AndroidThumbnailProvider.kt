@@ -199,6 +199,7 @@ class AndroidThumbnailProvider(
             MediaType.IMAGE -> decodeImage(uri, maxSize, rotate = asset.format == MediaFileFormat.JPEG)
             MediaType.VIDEO -> videoFrame(uri, asset.durationUs, maxSize)
             MediaType.AUDIO -> embeddedArtwork(uri, maxSize)
+            MediaType.TEXT -> null
         }
     }
 

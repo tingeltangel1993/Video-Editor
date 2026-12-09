@@ -376,8 +376,14 @@ enum class TransformParam(val label: String, val min: Float, val max: Float, val
 object LookEdits {
     fun isVisual(clip: Clip) = clip.type == MediaType.VIDEO || clip.type == MediaType.IMAGE
 
-    fun update(timeline: Timeline, clipIds: Set<String>, transform: (ClipLook) -> ClipLook): Timeline? {
-        val targets = clipIds.filter { id -> timeline.findClip(id)?.let(::isVisual) == true }.toSet()
+    /** Position/Größe/Drehung/Deckkraft: Video, Bild und Texte mit eigenem Stil (Keyframes wie bei Videos). */
+    fun isTransformable(clip: Clip) = isVisual(clip) || (clip.type == MediaType.TEXT && clip.text?.useGlobalStyle != true)
+
+    fun update(timeline: Timeline, clipIds: Set<String>, transform: (ClipLook) -> ClipLook): Timeline? =
+        update(timeline, clipIds, ::isVisual, transform)
+
+    private fun update(timeline: Timeline, clipIds: Set<String>, accept: (Clip) -> Boolean, transform: (ClipLook) -> ClipLook): Timeline? {
+        val targets = clipIds.filter { id -> timeline.findClip(id)?.let(accept) == true }.toSet()
         if (targets.isEmpty()) return null
         if (timeline.tracks.any { track -> track.isLocked && track.clips.any { it.id in targets } }) return null
         var changed = false
@@ -400,7 +406,7 @@ object LookEdits {
         update(t, ids) { it.copy(adjust = it.adjust.with(param, value)) }
 
     fun setTransform(t: Timeline, ids: Set<String>, param: TransformParam, value: Float) =
-        update(t, ids) { it.copy(transform = param.write(it.transform, value)) }
+        update(t, ids, ::isTransformable) { it.copy(transform = param.write(it.transform, value)) }
 
     fun setWheel(t: Timeline, ids: Set<String>, wheel: Wheel, value: WheelValue) =
         update(t, ids) { it.copy(wheels = it.wheels.with(wheel, value)) }

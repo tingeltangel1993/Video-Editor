@@ -21,7 +21,6 @@ import androidx.compose.material.icons.rounded.LibraryAdd
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material.icons.rounded.Equalizer
-import androidx.compose.material.icons.rounded.FormatColorText
 import androidx.compose.material.icons.rounded.FirstPage
 import androidx.compose.material.icons.rounded.Gradient
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -30,11 +29,9 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.Timeline
-import androidx.compose.material.icons.rounded.Title
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.rounded.WbSunny
@@ -51,7 +48,7 @@ enum class ToolCategory(val label: String, val icon: ImageVector) {
 }
 
 /**
- * Werkzeuge der Werkzeugleiste (Kategorien „Schnitt“ und „Text“; Audio, Effekte, Keyframes und
+ * Werkzeuge der Werkzeugleiste (Kategorie „Schnitt“; Audio, Text, Effekte, Keyframes und
  * Farbe haben eigene Bedienfelder). [available] = false: noch nicht umgesetzt – die Schaltfläche
  * ist als „bald“ gekennzeichnet und meldet das beim Antippen (siehe PROJECT_STATUS.md).
  */
@@ -81,11 +78,6 @@ enum class EditorTool(
     SPEED("Tempo", Icons.Rounded.Speed, ToolCategory.EDIT, false),
 
     DETACH_AUDIO("Ton lösen", Icons.Rounded.LinkOff, ToolCategory.AUDIO, true),
-
-    TITLE("Titel", Icons.Rounded.Title, ToolCategory.TEXT, false),
-    SUBTITLES("Untertitel", Icons.Rounded.Subtitles, ToolCategory.TEXT, false),
-    TEXT_STYLE("Textstil", Icons.Rounded.FormatColorText, ToolCategory.TEXT, false),
-
 
     ;
 

@@ -180,6 +180,7 @@ private fun typeName(type: MediaType) = when (type) {
     MediaType.VIDEO -> "Video"
     MediaType.IMAGE -> "Bild"
     MediaType.AUDIO -> "Audio"
+    MediaType.TEXT -> "Text"
 }
 
 /** Fortschritt beim Import ins geöffnete Projekt. */

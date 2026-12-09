@@ -395,7 +395,7 @@ private fun Stage(
     ) {
         when (asset.type) {
             MediaType.IMAGE -> imageContent(Modifier.fillMaxSize())
-            MediaType.AUDIO -> AudioArtwork(asset, imageContent)
+            MediaType.AUDIO, MediaType.TEXT -> AudioArtwork(asset, imageContent)
             MediaType.VIDEO -> BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 val aspect = player.videoAspectRatio ?: asset.aspectRatio ?: (16f / 9f)
                 val (width, height) = fitInto(maxWidth, maxHeight, aspect)

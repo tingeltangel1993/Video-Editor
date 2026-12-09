@@ -17,11 +17,16 @@ import kotlin.math.max
 /**
  * Zeichnet die Timeline zu einem Zeitpunkt – **ein** Weg für Vorschau und Export: alle sichtbaren
  * Videospuren von unten nach oben ([TransitionLayout.layersAt]), Übergänge, Farbkorrektur,
- * Effekte, Transformation und Keyframes ([lookAt]). Hält die Bildquellen (Dekoder) der Clips.
+ * Effekte, Transformation und Keyframes ([lookAt]), darüber Texte und Untertitel ([TextLayers]).
+ * Hält die Bildquellen (Dekoder) der Clips.
  * Nur auf dem GL-Thread mit aktuellem Kontext benutzen.
  */
 class TimelineRenderer(private val context: Context, luts: LutLibrary?) {
     val compositor = VideoCompositor(luts)
+    private val texts = TextLayers(context)
+
+    /** Texte/Untertitel im letzten Bild. */
+    val lastTextCount: Int get() = texts.lastCount
     private val sources = HashMap<String, SourceEntry>()
     private var tick = 0L
 
@@ -83,6 +88,8 @@ class TimelineRenderer(private val context: Context, luts: LutLibrary?) {
                 }
             }
         }
+        // Texte und Untertitel über allen Videospuren
+        texts.draw(p, positionUs, comp, width, height, fbo)
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo)
         if (now % 60 == 0L) releaseUnusedSources(force = false)
         return settled
@@ -167,6 +174,7 @@ class TimelineRenderer(private val context: Context, luts: LutLibrary?) {
         sources.values.forEach { runCatching { it.source.release() } }
         sources.clear()
         countSources()
+        texts.release()
         compositor.release()
     }
 

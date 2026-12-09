@@ -260,7 +260,7 @@ class AndroidProjectThumbnails(
     private suspend fun render(source: ProjectPoster.Source): Bitmap? = when (source.asset.type) {
         MediaType.VIDEO -> videoFrame(source.asset, source.sourceUs)
         MediaType.IMAGE -> images.thumbnail(source.asset, MAX_SIDE)?.let { BitmapFactory.decodeFile(it) }
-        MediaType.AUDIO -> null
+        MediaType.AUDIO, MediaType.TEXT -> null
     }
 
     private fun videoFrame(asset: MediaAsset, atUs: Long): Bitmap? {

@@ -93,6 +93,13 @@ class AppContainer(context: Context) {
     /** Aus anderen Apps geteilte Medien, bis die Startseite sie einem Projekt zuordnet. */
     val incomingMedia = IncomingMedia()
 
+    /** Schriften (mitgeliefert und importiert), Spracherkennung (Whisper, auf dem Gerät), SRT-Dateien. */
+    val fonts: com.tingeltangel.videoeditor.engine.api.text.FontCatalog =
+        com.tingeltangel.videoeditor.engine.android.text.AndroidFontRepository.shared(context)
+    val speech = com.tingeltangel.videoeditor.engine.android.speech.AndroidSpeechRecognizer.shared(context)
+    val subtitleFiles: com.tingeltangel.videoeditor.engine.api.text.SubtitleFiles =
+        com.tingeltangel.videoeditor.engine.android.text.AndroidSubtitleFiles(context)
+
     /**
      * Welches Projekt im Editor offen ist – erkennt beim nächsten Start eine unterbrochene Bearbeitung.
      * Austauschbar, damit Gerätetests einen Neustart nach Absturz nachstellen können.

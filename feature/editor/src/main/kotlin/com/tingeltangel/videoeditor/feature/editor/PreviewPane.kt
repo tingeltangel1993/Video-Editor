@@ -114,7 +114,7 @@ fun PreviewPane(
                 // GPU-Vorschau: echtes Bild aller Ebenen mit Farbkorrektur, Effekten und Transformation
                 surface != null && !project.timeline.isEmpty -> {
                     surface(Modifier.matchParentSize())
-                    if (clip == null) ViewerMessage(Icons.Rounded.Movie, "Kein Bild an dieser Position", null)
+                    if (clip == null && !hasTextAt(project, playback.positionUs)) ViewerMessage(Icons.Rounded.Movie, "Kein Bild an dieser Position", null)
                 }
                 clip != null -> {
                     val strip = media.filmstrips[clip.assetId]

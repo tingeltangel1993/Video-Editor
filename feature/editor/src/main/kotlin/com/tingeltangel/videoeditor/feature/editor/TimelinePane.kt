@@ -38,6 +38,8 @@ import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.OpenInFull
+import androidx.compose.material.icons.rounded.Subtitles
+import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.ZoomOutMap
@@ -482,8 +484,14 @@ private fun TrackHeader(
     canRemove: Boolean,
     actions: EditorActions,
 ) {
-    val isVideo = track.type == TrackType.VIDEO
-    val accent = if (isVideo) VeColors.TrackVideoLabel else VeColors.TrackAudioLabel
+    // Bild-Spuren (Video, Text, Untertitel) haben „sichtbar“, Audiospuren „stumm/solo“
+    val isVideo = track.type != TrackType.AUDIO
+    val accent = when (track.type) {
+        TrackType.VIDEO -> VeColors.TrackVideoLabel
+        TrackType.AUDIO -> VeColors.TrackAudioLabel
+        TrackType.TEXT -> VeColors.TrackTextLabel
+        TrackType.SUBTITLE -> VeColors.TrackSubtitleLabel
+    }
     val active = if (isVideo) track.isVisible else audible
     Column {
         Row(
@@ -508,7 +516,12 @@ private fun TrackHeader(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
-                        if (isVideo) Icons.Rounded.Movie else Icons.Rounded.MusicNote,
+                        when (track.type) {
+                            TrackType.VIDEO -> Icons.Rounded.Movie
+                            TrackType.AUDIO -> Icons.Rounded.MusicNote
+                            TrackType.TEXT -> Icons.Rounded.TextFields
+                            TrackType.SUBTITLE -> Icons.Rounded.Subtitles
+                        },
                         contentDescription = null,
                         tint = if (active) accent else VeColors.TextTertiary,
                         modifier = Modifier.size(11.dp),
@@ -644,6 +657,14 @@ private fun AddTrackFooter(actions: EditorActions) {
                 onClick = {
                     expanded = false
                     actions.onAddTrack(TrackType.AUDIO)
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("Textspur hinzufügen") },
+                leadingIcon = { Icon(Icons.Rounded.TextFields, contentDescription = null, tint = VeColors.TrackTextLabel) },
+                onClick = {
+                    expanded = false
+                    actions.onAddTrack(TrackType.TEXT)
                 },
             )
         }
@@ -1076,12 +1097,13 @@ internal fun TrackArea(
                 val top = layout.tops[index] - viewport.scrollY
                 val height = layout.heights[index]
                 if (top + height < 0f || top > size.height) return@forEachIndexed
-                val dim = (track.type == TrackType.VIDEO && !track.isVisible) || (track.type == TrackType.AUDIO && !shown.isAudible(track))
+                val dim = (track.type != TrackType.AUDIO && !track.isVisible) || (track.type == TrackType.AUDIO && !shown.isAudible(track))
                 track.clips.forEach { clip ->
                     val isActive = clip.id in active
                     drawClip(
                         clip = clip,
                         project = project,
+                        trackType = track.type,
                         top = top,
                         height = height,
                         viewport = viewport,
@@ -1249,7 +1271,7 @@ private fun DrawScope.drawLanes(layout: TrackLayout, viewport: TimelineViewport,
     layout.tracks.forEachIndexed { index, track ->
         val top = layout.tops[index] - viewport.scrollY
         val height = layout.heights[index]
-        val isVideo = track.type == TrackType.VIDEO
+        val isVideo = track.type != TrackType.AUDIO
         val color = if (isVideo) {
             if (videoIndex++ % 2 == 0) VideoLane else VideoLaneAlt
         } else {
@@ -1296,6 +1318,7 @@ private fun DrawScope.drawClip(
     hintStyle: TextStyle,
     startUs: Long = clip.startUs,
     ghostValid: Boolean? = null,
+    trackType: TrackType? = null,
 ) {
     val inset = 3.dp.toPx()
     val left = viewport.xOf(startUs) + 1f
@@ -1308,12 +1331,19 @@ private fun DrawScope.drawClip(
         MediaType.VIDEO -> VeColors.ClipVideo
         MediaType.IMAGE -> VeColors.ClipImage
         MediaType.AUDIO -> VeColors.ClipAudio
+        MediaType.TEXT -> if (trackType == TrackType.SUBTITLE) VeColors.ClipSubtitle else VeColors.ClipText
     }
     val asset = project.asset(clip.assetId)
 
     clipPath(path) {
         drawRect(base.copy(alpha = 0.9f), rect.topLeft, rect.size)
-        if (clip.type == MediaType.AUDIO) {
+        if (clip.type == MediaType.TEXT) {
+            // Text/Untertitel: Inhalt als Beschriftung, Keyframes oben; Untertitel mit Streifenmuster unten
+            if (trackType == TrackType.SUBTITLE) {
+                drawRect(VeColors.TrackSubtitleLabel.copy(alpha = 0.55f), Offset(rect.left, rect.bottom - 3.dp.toPx()), Size(rect.width, 3.dp.toPx()))
+            }
+            drawVisualKeyframes(clip, rect, viewport)
+        } else if (clip.type == MediaType.AUDIO) {
             drawWaveform(clip, rect, viewport, media, hintStyle, textMeasurer)
             drawAudioEnvelope(clip, rect, viewport, selected)
         } else {
@@ -1341,7 +1371,11 @@ private fun DrawScope.drawClip(
                 softWrap = false,
                 constraints = Constraints(maxWidth = available.toInt()),
             )
-            val textTop = if (clip.type == MediaType.AUDIO) rect.top + 2.dp.toPx() else rect.bottom - text.size.height - 2.dp.toPx()
+            val textTop = when (clip.type) {
+                MediaType.AUDIO -> rect.top + 2.dp.toPx()
+                MediaType.TEXT -> rect.center.y - text.size.height / 2f
+                else -> rect.bottom - text.size.height - 2.dp.toPx()
+            }
             drawText(text, topLeft = Offset(textLeft, textTop))
         }
     }
@@ -1679,6 +1713,7 @@ private fun DrawScope.drawInvalidGhosts(
         drawClip(
             clip = clip,
             project = project,
+            trackType = track.type,
             top = layout.tops[index] - viewport.scrollY,
             height = layout.heights[index],
             viewport = viewport,

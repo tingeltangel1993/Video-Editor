@@ -13,6 +13,8 @@ data class Timeline(
     val tracks: List<Track> = emptyList(),
     /** Master-Bus: Summe aller Audiospuren. */
     val master: MasterBus = MasterBus(),
+    /** Gemeinsamer Stil aller Untertitel ohne eigene Formatierung (Teil der Bearbeitung: Rückgängig). */
+    val subtitleStyle: SubtitleStyle = SubtitleStyle(),
 ) {
     val durationUs: Long get() = tracks.maxOfOrNull { it.endUs } ?: 0L
     val isEmpty: Boolean get() = tracks.all { it.clips.isEmpty() }
@@ -40,6 +42,8 @@ data class Timeline(
 
     val videoTracks: List<Track> get() = tracks.filter { it.type == TrackType.VIDEO }
     val audioTracks: List<Track> get() = tracks.filter { it.type == TrackType.AUDIO }
+    val textTracks: List<Track> get() = tracks.filter { it.type == TrackType.TEXT }
+    val subtitleTrack: Track? get() = tracks.firstOrNull { it.type == TrackType.SUBTITLE }
 
     fun trackOf(clipId: String): Track? = tracks.firstOrNull { track -> track.clips.any { it.id == clipId } }
 
@@ -71,8 +75,24 @@ data class Timeline(
     }
 }
 
+/**
+ * Spurtyp. Reihenfolge in der Timeline von oben: Untertitel (S1), Textspuren (T…), Videospuren
+ * (V…), Audiospuren (A…). Text- und Untertitelspuren entstehen erst mit dem ersten Text.
+ */
 @Serializable
-enum class TrackType { VIDEO, AUDIO }
+enum class TrackType(val prefix: String) {
+    VIDEO("V"),
+    AUDIO("A"),
+    TEXT("T"),
+    SUBTITLE("S"),
+    ;
+
+    /** Spuren mit Bildinhalt (Video, Text, Untertitel). */
+    val isVisual: Boolean get() = this != AUDIO
+
+    /** Text oder Untertitel. */
+    val isText: Boolean get() = this == TEXT || this == SUBTITLE
+}
 
 /** Lautstärkepunkt des alten Formats (bis 0.9) – beim Laden in [Clip.keyframes] überführt. */
 @Serializable
@@ -148,6 +168,8 @@ data class Clip(
      * in dB zur Clip-Lautstärke addiert).
      */
     val keyframes: Map<String, List<Keyframe>> = emptyMap(),
+    /** Nur Text- und Untertitelclips ([MediaType.TEXT]): Inhalt, Schrift, Animation. */
+    val text: TextContent? = null,
 ) {
     val endUs: Long get() = startUs + durationUs
 

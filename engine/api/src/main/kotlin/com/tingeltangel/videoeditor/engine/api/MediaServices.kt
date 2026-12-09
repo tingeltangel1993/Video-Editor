@@ -2,6 +2,7 @@ package com.tingeltangel.videoeditor.engine.api
 
 import com.tingeltangel.videoeditor.core.model.ExportSettings
 import com.tingeltangel.videoeditor.core.model.VideoCodec
+import com.tingeltangel.videoeditor.core.model.VideoContainer
 import com.tingeltangel.videoeditor.core.model.MediaAsset
 import com.tingeltangel.videoeditor.core.model.Project
 import com.tingeltangel.videoeditor.core.model.SourceDetails
@@ -129,11 +130,44 @@ data class EncoderInfo(
     val maxBitrate: Int = 0,
 )
 
-data class ExportCapabilities(val encoders: List<EncoderInfo> = emptyList(), val audioEncoder: String? = null) {
+data class ExportCapabilities(
+    val encoders: List<EncoderInfo> = emptyList(),
+    val audioEncoder: String? = null,
+    /** Opus-Encoder vorhanden (für WebM). */
+    val opusEncoder: Boolean = false,
+    /** Android-API-Stufe (0 = unbekannt, z. B. in Tests). */
+    val sdk: Int = 0,
+    /** MP3-Encoder (LAME) geladen; null = fehlt. */
+    val mp3Encoder: String? = null,
+) {
     /** Bevorzugter Encoder (Hardware zuerst) für [codec]. */
     fun best(codec: VideoCodec): EncoderInfo? = encoders.filter { it.codec == codec }.sortedByDescending { it.hardware }.firstOrNull()
 
     fun supports(codec: VideoCodec): Boolean = encoders.any { it.codec == codec }
+
+    /**
+     * Ob dieses Gerät [codec] in [container] schreiben kann: Encoder vorhanden, Container nimmt
+     * den Codec auf, WebM braucht einen Opus-Encoder, AV1 in MP4 den Systemmuxer ab Android 14.
+     */
+    fun supports(container: VideoContainer, codec: VideoCodec): Boolean {
+        if (codec !in container.codecs || !supports(codec)) return false
+        if (container == VideoContainer.WEBM && !opusEncoder) return false
+        if (codec == VideoCodec.AV1 && container == VideoContainer.MP4 && sdk < 34) return false
+        return true
+    }
+
+    /** Codecs, die in [container] auf diesem Gerät möglich sind. */
+    fun codecsFor(container: VideoContainer): List<VideoCodec> = container.codecs.filter { supports(container, it) }
+
+    /** Container mit mindestens einem möglichen Codec. */
+    val containers: List<VideoContainer> get() = VideoContainer.entries.filter { codecsFor(it).isNotEmpty() }
+
+    /** Warum [container] hier nicht geht (für die Anzeige), null = geht. */
+    fun whyNot(container: VideoContainer): String? = when {
+        codecsFor(container).isNotEmpty() -> null
+        container == VideoContainer.WEBM && !opusEncoder -> "kein Opus-Encoder auf diesem Gerät"
+        else -> "kein passender Encoder (${container.codecs.joinToString { it.label }})"
+    }
 }
 
 enum class ExportPhase(val label: String) {
@@ -180,6 +214,10 @@ sealed interface ExportResult {
         val encoder: String,
         val hardware: Boolean,
         val elapsedMs: Long,
+        /** Weitere gespeicherte Dateien (z. B. „Download/VideoEditor/Film.srt“). */
+        val extraFiles: List<String> = emptyList(),
+        /** Nur Ton exportiert. */
+        val audioOnly: Boolean = false,
     ) : ExportResult
 
     data class Failure(val reason: String, val detail: String? = null) : ExportResult

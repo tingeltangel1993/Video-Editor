@@ -80,6 +80,29 @@ class FileProjectRepositoryTest {
     }
 
     @Test
+    fun textsSubtitlesAndTheirStylesRoundTrip() = runBlocking {
+        val dir = folder.newFolder("text")
+        val repo = FileProjectRepository(dir)
+        val base = repo.createProject("Text", ProjectSettings())
+        var n = 0
+        val style = com.tingeltangel.videoeditor.core.model.TextStyle(fontId = "user:Meine.ttf", italic = true, underline = true, outlineWidth = 3f, shadow = true, letterSpacing = 0.1f, lineSpacing = 1.4f)
+        var (t, textId) = com.tingeltangel.videoeditor.core.model.TextEdits.addText(base.timeline, "Gespeichert", 500_000, style) { "c${n++}" }
+        t = com.tingeltangel.videoeditor.core.model.TextEdits.setAnimation(t, setOf(textId), true, com.tingeltangel.videoeditor.core.model.TextAnimation.TYPEWRITER, 800_000)!!
+        t = com.tingeltangel.videoeditor.core.model.KeyframeEdits.setKey(t, textId, com.tingeltangel.videoeditor.core.model.AnimTarget.SCALE, 0, 1.5f)!!
+        t = com.tingeltangel.videoeditor.core.model.SubtitleEdits.addSegments(
+            t, listOf(com.tingeltangel.videoeditor.core.model.SubtitleEdits.Segment(0, 1_000_000, "Hallo")),
+        ) { "c${n++}" }!!.first
+        val project = base.copy(
+            timeline = t.copy(subtitleStyle = com.tingeltangel.videoeditor.core.model.SubtitleStyle(positionY = -0.2f)),
+        ).revised()
+        repo.saveProject(project)
+        val loaded = FileProjectRepository(dir).getProject(project.id)!!
+        assertEquals(project.timeline, loaded.timeline)
+        assertEquals(-0.2f, loaded.timeline.subtitleStyle.positionY, 0f)
+        assertEquals("user:Meine.ttf", loaded.timeline.findClip(textId)!!.text!!.style.fontId)
+    }
+
+    @Test
     fun theWholeProjectStateRoundTrips() = runBlocking {
         val dir = folder.newFolder("full")
         val repo = FileProjectRepository(dir)

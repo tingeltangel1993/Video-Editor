@@ -47,6 +47,10 @@ object VeColors {
     val ClipAudio = Color(0xFF2C6A4B)
     val TrackVideoLabel = Color(0xFF7FA8E8)
     val TrackAudioLabel = Color(0xFF6FC79A)
+    val ClipText = Color(0xFF7A3F72)
+    val ClipSubtitle = Color(0xFF7D6020)
+    val TrackTextLabel = Color(0xFFE59AD6)
+    val TrackSubtitleLabel = Color(0xFFEBC56A)
 }
 
 private val ColorScheme = darkColorScheme(

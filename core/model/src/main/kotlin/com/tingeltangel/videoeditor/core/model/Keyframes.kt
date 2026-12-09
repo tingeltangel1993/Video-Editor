@@ -249,7 +249,7 @@ object KeyframeEdits {
             listOf(AnimTarget.POSITION, AnimTarget.SCALE, AnimTarget.ROTATION, AnimTarget.OPACITY) +
                 clip.look.effects.map { AnimTarget.effect(it.id) }
         MediaType.AUDIO -> listOf(AnimTarget.VOLUME)
-        else -> emptyList()
+        MediaType.TEXT -> if (clip.text?.useGlobalStyle == true) emptyList() else listOf(AnimTarget.POSITION, AnimTarget.SCALE, AnimTarget.ROTATION, AnimTarget.OPACITY)
     }
 
     fun supports(clip: Clip, target: AnimTarget): Boolean = targets(clip).contains(target)

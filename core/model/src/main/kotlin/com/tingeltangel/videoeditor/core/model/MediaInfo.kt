@@ -21,6 +21,7 @@ object MediaInfo {
                 asset.channelCount?.let { parts += channels(it) }
             }
             MediaType.IMAGE -> resolution(asset)?.let(parts::add)
+            MediaType.TEXT -> Unit
         }
         return parts.joinToString(" · ")
     }
@@ -84,6 +85,7 @@ object MediaInfo {
             MediaType.VIDEO -> "Video"
             MediaType.AUDIO -> "Audio"
             MediaType.IMAGE -> "Bild"
+            MediaType.TEXT -> "Text"
         }
 
     /** Dezimalzahl mit deutschem Komma, ohne überflüssige Nachkommanullen. */

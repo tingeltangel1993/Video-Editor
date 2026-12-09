@@ -119,6 +119,7 @@ class OriginalSourceTest {
             val ok = when (s.codec) {
                 VideoCodec.H265 -> s.size.shortSide <= 1080
                 VideoCodec.H264 -> s.size.shortSide <= 2160 && s.frameRate.fps <= 30.5
+                VideoCodec.AV1, VideoCodec.VP9 -> false
             }
             if (ok) null else "zu groß"
         }

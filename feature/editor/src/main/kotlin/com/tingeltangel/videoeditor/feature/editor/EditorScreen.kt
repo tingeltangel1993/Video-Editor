@@ -264,6 +264,8 @@ class EditorActions(
     val onRelinkMedia: (MediaAsset) -> Unit = {},
     /** Zoom (Pixel je Sekunde) und linker Rand (µs) der Timeline – für die gespeicherte Ansicht. */
     val onViewportChanged: (Float, Long) -> Unit = { _, _ -> },
+    /** Texte und Untertitel. */
+    val text: TextActions = TextActions(),
 )
 
 @Composable
@@ -316,6 +318,10 @@ fun EditorScreen(
             if (file == null) viewModel.reportMessage("Datei konnte nicht gelesen werden") else viewModel.importLut(file.first, file.second)
         }
     }
+    // Schrift (TTF/OTF), SRT-Datei und Sprachmodell vom Gerät wählen
+    val fontPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) viewModel.importFont(uri.toString()) }
+    val srtPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) viewModel.importSrt(uri.toString()) }
+    val modelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) viewModel.importSpeechModel(uri.toString()) }
     val videoSurface: @Composable (Modifier) -> Unit = { modifier -> VideoSurface(viewModel, modifier) }
 
     // System-Zurück (Taste oder Wischgeste vom Rand) verlässt zuerst die Einzelspur-Ansicht.
@@ -458,11 +464,48 @@ fun EditorScreen(
                             MediaType.VIDEO -> "video/*"
                             MediaType.IMAGE -> "image/*"
                             MediaType.AUDIO -> "audio/*"
+                            MediaType.TEXT -> "*/*"
                         },
                     ),
                 )
             },
             onViewportChanged = viewModel::reportViewport,
+            text = TextActions(
+                onAddText = viewModel::addText,
+                onSetText = viewModel::setTextContent,
+                onStyle = viewModel::updateTextStyle,
+                onAnimation = viewModel::setTextAnimation,
+                onTransform = viewModel::setTextTransform,
+                onToggleKeyframe = viewModel::toggleTextKeyframe,
+                onMoveBy = viewModel::moveTextBy,
+                onScaleBy = viewModel::scaleTextBy,
+                onTab = viewModel::showTextTab,
+                onImportFont = { fontPicker.launch(arrayOf("font/ttf", "font/otf", "font/sfnt", "application/x-font-ttf", "application/x-font-otf", "application/vnd.ms-opentype", "application/octet-stream", "*/*")) },
+                onDeleteFont = viewModel::deleteFont,
+                onAddSubtitle = viewModel::addSubtitle,
+                onOpenSubtitle = viewModel::openSubtitleDialog,
+                onCloseSubtitle = viewModel::closeSubtitleDialog,
+                onSubtitleText = viewModel::setSubtitleText,
+                onSubtitleTimes = viewModel::setSubtitleTimes,
+                onShiftSubtitle = viewModel::shiftSubtitle,
+                onSplitSubtitle = viewModel::splitSubtitle,
+                onMergeNext = viewModel::mergeSubtitleWithNext,
+                onMergeSelected = viewModel::mergeSelectedSubtitles,
+                onDeleteSubtitle = viewModel::deleteSubtitle,
+                onUseGlobal = viewModel::setSubtitleUseGlobal,
+                onResetAllToGlobal = viewModel::resetAllSubtitlesToGlobal,
+                onGlobalStyleOpen = viewModel::openGlobalSubtitleStyle,
+                onGlobalStyle = viewModel::updateGlobalSubtitleStyle,
+                onImportSrt = { srtPicker.launch(arrayOf("application/x-subrip", "text/plain", "text/*", "application/octet-stream", "*/*")) },
+                onExportSrt = viewModel::exportSrt,
+                onAutoOpen = viewModel::openAutoSubtitles,
+                onDownloadModel = viewModel::downloadSpeechModel,
+                onCancelDownload = viewModel::cancelModelDownload,
+                onImportModel = { modelPicker.launch(arrayOf("application/octet-stream", "*/*")) },
+                onDeleteModel = viewModel::deleteSpeechModel,
+                onStartTranscription = viewModel::startTranscription,
+                onCancelTranscription = viewModel::cancelTranscription,
+            ),
         )
     }
 
@@ -535,9 +578,16 @@ fun EditorScreen(
             videoStats = viewModel.videoStats,
             videoSurface = videoSurface,
         )
-        if (!state.exportOpen) {
-            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) { ExportBanner(exportState, viewModel::openExport) }
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+            TranscriptionBanner(state, actions.text)
+            if (!state.exportOpen) ExportBanner(exportState, viewModel::openExport)
         }
+    }
+    // Texte und Untertitel: Bearbeitungsfenster, gemeinsamer Stil, automatische Erkennung
+    state.project?.let { p ->
+        state.subtitleDialogClipId?.let { id -> SubtitleEditDialog(p, id, playback.positionUs, actions.text) }
+        if (state.globalStyleOpen) GlobalSubtitleStyleDialog(p, state.fonts, actions.text)
+        if (state.autoSubtitlesOpen) AutoSubtitlesDialog(p, state, actions.text)
     }
     val exportProject = state.project
     if (state.exportOpen && exportProject != null) {
@@ -787,6 +837,7 @@ private fun PortraitEditor(
             playback = playback,
             showSafeAreas = state.showSafeAreas,
             media = media,
+            overlay = { TextDragOverlay(project, state, playback, actions) },
             modifier = Modifier
                 .fillMaxWidth()
                 // Einzelspur: Spur möglichst groß, die Vorschau darüber bleibt erkennbar
@@ -871,6 +922,7 @@ private fun LandscapeEditor(
                     playback = playback,
                     showSafeAreas = state.showSafeAreas,
                     media = media,
+                    overlay = { TextDragOverlay(project, state, playback, actions) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f),

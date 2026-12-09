@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -59,6 +60,12 @@ import com.tingeltangel.videoeditor.core.model.ExportResolution
 import com.tingeltangel.videoeditor.core.model.ExportSettings
 import com.tingeltangel.videoeditor.core.model.Project
 import com.tingeltangel.videoeditor.core.model.VideoCodec
+import com.tingeltangel.videoeditor.core.model.VideoContainer
+import com.tingeltangel.videoeditor.core.model.AudioCodec
+import com.tingeltangel.videoeditor.core.model.AudioFileFormat
+import com.tingeltangel.videoeditor.core.model.ExportKind
+import com.tingeltangel.videoeditor.core.model.SubtitleEdits
+import com.tingeltangel.videoeditor.core.model.WavEncoding
 import com.tingeltangel.videoeditor.engine.api.ExportCapabilities
 import com.tingeltangel.videoeditor.engine.api.ExportResult
 import com.tingeltangel.videoeditor.engine.api.ExportState
@@ -170,6 +177,30 @@ private fun Choice(label: String, description: String, selected: Boolean, enable
 @Composable
 private fun OptionsSection(project: Project, settings: ExportSettings, caps: ExportCapabilities, problem: String?, actions: ExportActions) {
     val update = actions.onUpdate
+    // Video oder nur Ton – klar getrennt, die Optionen darunter passen sich an
+    Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ExportKind.entries.forEach { k ->
+            val selected = settings.kind == k
+            Column(
+                Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (selected) VeColors.Accent.copy(alpha = 0.25f) else VeColors.SurfaceHigh)
+                    .clickable { update { it.copy(kind = k) } }
+                    .semantics { contentDescription = k.label; this.selected = selected }
+                    .testTag("export_kind_${k.name.lowercase(Locale.ROOT)}")
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Icon(if (k == ExportKind.VIDEO) Icons.Rounded.Movie else Icons.Rounded.MusicNote, contentDescription = null, tint = if (selected) VeColors.Accent else VeColors.TextSecondary)
+                Text(k.label, style = MaterialTheme.typography.labelLarge, color = if (selected) VeColors.TextPrimary else VeColors.TextSecondary)
+            }
+        }
+    }
+    if (settings.kind == ExportKind.AUDIO) {
+        AudioOnlyOptions(project, settings, caps, problem, actions)
+        return
+    }
     Choices("Auflösung") {
         ExportResolution.entries.forEach { r ->
             Choice(r.label, "Auflösung ${r.label}", settings.resolution == r) { update { it.copy(resolution = r) } }
@@ -203,22 +234,45 @@ private fun OptionsSection(project: Project, settings: ExportSettings, caps: Exp
             Choice(label, "Bildrate ${f.label}", settings.frameRate == f, detail = "fps") { update { it.copy(frameRate = f) } }
         }
     }
-    Choices("Videoformat") {
-        VideoCodec.entries.forEach { c ->
+    // Container und Codec: nur, was dieses Gerät wirklich kodieren und speichern kann
+    val known = caps.encoders.isNotEmpty()
+    Choices("Dateiformat") {
+        VideoContainer.entries.forEach { c ->
+            val possible = !known || c in caps.containers
+            Choice(c.label, "Container ${c.label}", settings.container == c, enabled = possible, detail = if (possible) ".${c.extension}" else caps.whyNot(c)) {
+                update { s ->
+                    val codec = if (known) (s.codec.takeIf { caps.supports(c, it) } ?: caps.codecsFor(c).firstOrNull() ?: s.codec) else (s.codec.takeIf { it in c.codecs } ?: c.codecs.first())
+                    s.copy(container = c, codec = codec)
+                }
+            }
+        }
+    }
+    Text(settings.container.description, style = MaterialTheme.typography.labelSmall, color = VeColors.TextTertiary, modifier = Modifier.padding(top = 4.dp))
+    Choices("Videocodec") {
+        settings.container.codecs.forEach { c ->
             val encoder = caps.best(c)
-            val supported = caps.encoders.isEmpty() || encoder != null
+            val supported = !known || caps.supports(settings.container, c)
             Choice(
                 c.label,
                 "Codec ${c.label}",
                 settings.codec == c,
                 enabled = supported,
                 detail = when {
-                    caps.encoders.isEmpty() -> null
-                    encoder == null -> "nicht unterstützt"
+                    !known -> null
+                    encoder == null -> "kein Encoder"
+                    !supported -> "ab Android 14"
                     encoder.hardware -> "Hardware"
                     else -> "Software"
                 },
             ) { update { it.copy(codec = c) } }
+        }
+    }
+    // Untertitel: einbrennen und/oder als SRT-Datei
+    val subtitles = SubtitleEdits.subtitles(project.timeline).size
+    if (subtitles > 0) {
+        Choices("Untertitel ($subtitles)") {
+            Choice("Einbrennen", "Untertitel einbrennen", settings.burnSubtitles, detail = "ins Bild") { update { it.copy(burnSubtitles = !it.burnSubtitles) } }
+            Choice("SRT-Datei", "Untertitel als SRT-Datei", settings.exportSrt, detail = "Download/VideoEditor") { update { it.copy(exportSrt = !it.exportSrt) } }
         }
     }
     Choices("Qualität") {
@@ -235,9 +289,12 @@ private fun OptionsSection(project: Project, settings: ExportSettings, caps: Exp
     val audio = project.settings.audio
     val rate = settings.audioSampleRateFor(audio)
     val channels = settings.audioChannelsFor(audio)
-    Choices("Audio · AAC · Abtastrate") {
+    val opus = settings.container.audioCodec == AudioCodec.OPUS
+    Choices("Audio · ${settings.container.audioCodec.label} · Abtastrate") {
         ExportSettings.AUDIO_SAMPLE_RATES.forEach { r ->
-            Choice(if (r == 44_100) "44,1" else "${r / 1000}", if (r == 44_100) "Abtastrate 44,1 kHz" else "Abtastrate ${r / 1000} kHz", rate == r, detail = "kHz") { update { it.copy(audioSampleRate = r) } }
+            // Opus (WebM) arbeitet immer mit 48 kHz
+            val shown = if (opus) r == 48_000 else rate == r
+            Choice(if (r == 44_100) "44,1" else "${r / 1000}", if (r == 44_100) "Abtastrate 44,1 kHz" else "Abtastrate ${r / 1000} kHz", shown, enabled = !opus || r == 48_000, detail = "kHz") { update { it.copy(audioSampleRate = r) } }
         }
         AudioChannels.entries.forEach { c ->
             Choice(c.label, "Audiokanäle ${c.label}", channels == c) { update { it.copy(audioChannels = c) } }
@@ -264,9 +321,9 @@ private fun OptionsSection(project: Project, settings: ExportSettings, caps: Exp
     Column(
         Modifier.fillMaxWidth().padding(top = 14.dp).clip(RoundedCornerShape(10.dp)).background(VeColors.SurfaceRaised).padding(12.dp),
     ) {
-        Text("${size.width} × ${size.height} · ${settings.frameRate.label} · ${settings.codec.label} ${mbit(settings.videoBitrate)}", style = MaterialTheme.typography.bodyMedium, color = VeColors.TextPrimary, modifier = Modifier.testTag("export_summary"))
+        Text("${settings.container.label} · ${size.width} × ${size.height} · ${settings.frameRate.label} · ${settings.codec.label} ${mbit(settings.videoBitrate)}", style = MaterialTheme.typography.bodyMedium, color = VeColors.TextPrimary, modifier = Modifier.testTag("export_summary"))
         Text(
-            "AAC ${settings.audioBitrateKbps} kbit/s ${if (rate == 44_100) "44,1" else "${rate / 1000}"} kHz ${channels.label} · Länge ${formatDuration(duration / 1000)} · ca. ${formatBytes(settings.estimatedBytes(duration))}",
+            "${settings.container.audioCodec.label} ${settings.audioBitrateKbps} kbit/s ${if (opus) "48" else if (rate == 44_100) "44,1" else "${rate / 1000}"} kHz ${channels.label} · Länge ${formatDuration(duration / 1000)} · ca. ${formatBytes(settings.estimatedBytes(duration))}",
             style = MaterialTheme.typography.bodySmall,
             color = VeColors.TextSecondary,
         )
@@ -293,6 +350,86 @@ private fun OptionsSection(project: Project, settings: ExportSettings, caps: Exp
         Icon(Icons.Rounded.FileUpload, contentDescription = null)
         Spacer(Modifier.width(8.dp))
         Text("Exportieren")
+    }
+}
+
+/** Nur Ton: MP3 (Bitrate) oder WAV (Bittiefe), Abtastrate, Kanäle – gemischt wie bei der Wiedergabe. */
+@Composable
+private fun AudioOnlyOptions(project: Project, settings: ExportSettings, caps: ExportCapabilities, problem: String?, actions: ExportActions) {
+    val update = actions.onUpdate
+    val audio = project.settings.audio
+    val rate = settings.audioSampleRateFor(audio)
+    val channels = settings.audioChannelsFor(audio)
+    val mp3Available = caps.mp3Encoder != null || caps.encoders.isEmpty()
+    Choices("Audioformat") {
+        AudioFileFormat.entries.forEach { f ->
+            val enabled = f != AudioFileFormat.MP3 || mp3Available
+            Choice(f.label, "Audioformat ${f.label}", settings.audioFormat == f, enabled = enabled, detail = if (enabled) f.description.substringBefore(',').substringBefore('(').trim() else "nicht verfügbar") {
+                update { it.copy(audioFormat = f) }
+            }
+        }
+    }
+    when (settings.audioFormat) {
+        AudioFileFormat.MP3 -> Choices("MP3-Bitrate") {
+            ExportSettings.MP3_BITRATES.forEach { b ->
+                Choice("$b", "MP3 $b kbit/s", settings.mp3BitrateKbps == b, detail = "kbit/s") { update { it.copy(mp3BitrateKbps = b) } }
+            }
+        }
+        AudioFileFormat.WAV -> Choices("WAV-Format") {
+            WavEncoding.entries.forEach { e ->
+                Choice(e.label, "WAV ${e.label}", settings.wavEncoding == e, detail = if (e.isFloat) "Float" else "PCM") { update { it.copy(wavEncoding = e) } }
+            }
+        }
+    }
+    Choices("Abtastrate und Kanäle") {
+        ExportSettings.AUDIO_SAMPLE_RATES.forEach { r ->
+            Choice(if (r == 44_100) "44,1" else "${r / 1000}", if (r == 44_100) "Abtastrate 44,1 kHz" else "Abtastrate ${r / 1000} kHz", rate == r, detail = "kHz") { update { it.copy(audioSampleRate = r) } }
+        }
+        AudioChannels.entries.forEach { c ->
+            Choice(c.label, "Audiokanäle ${c.label}", channels == c) { update { it.copy(audioChannels = c) } }
+        }
+    }
+    OutlinedTextField(
+        value = settings.fileName,
+        onValueChange = { v -> update { it.copy(fileName = v.take(80)) } },
+        label = { Text("Dateiname (optional)") },
+        placeholder = { Text(project.name) },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth().padding(top = 12.dp).testTag("export_file_name"),
+    )
+    val duration = project.timeline.durationUs
+    val audible = project.timeline.audibleAudioTracks.count { it.clips.isNotEmpty() }
+    Column(Modifier.fillMaxWidth().padding(top = 14.dp).clip(RoundedCornerShape(10.dp)).background(VeColors.SurfaceRaised).padding(12.dp)) {
+        Text(
+            "${settings.summary} · ${if (rate == 44_100) "44,1" else "${rate / 1000}"} kHz ${channels.label}",
+            style = MaterialTheme.typography.bodyMedium, color = VeColors.TextPrimary, modifier = Modifier.testTag("export_summary"),
+        )
+        Text(
+            "Länge ${formatDuration(duration / 1000)} · ca. ${formatBytes(settings.estimatedBytes(duration, audio))} · $audible hörbare Spur${if (audible == 1) "" else "en"}",
+            style = MaterialTheme.typography.bodySmall, color = VeColors.TextSecondary,
+        )
+        Text(
+            "Gemischt wie bei der Wiedergabe: alle hörbaren Spuren an ihrer Position mit Lautstärke, Hüllkurven, Effekten und Master; stumme Spuren fehlen.",
+            style = MaterialTheme.typography.labelSmall, color = VeColors.TextTertiary,
+        )
+        if (settings.audioFormat == AudioFileFormat.MP3) caps.mp3Encoder?.let { Text("Encoder: $it", style = MaterialTheme.typography.labelSmall, color = VeColors.TextTertiary) }
+        Text("Speicherort: Mediathek · Musik/VideoEditor", style = MaterialTheme.typography.labelSmall, color = VeColors.TextTertiary)
+    }
+    if (problem != null) {
+        Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = VeColors.Danger)
+            Spacer(Modifier.width(8.dp))
+            Text(problem, style = MaterialTheme.typography.bodySmall, color = VeColors.Danger, modifier = Modifier.testTag("export_problem"))
+        }
+    }
+    Button(
+        onClick = actions.onStart,
+        enabled = problem == null && duration > 0,
+        modifier = Modifier.fillMaxWidth().padding(top = 14.dp).height(48.dp).semantics { contentDescription = "Export starten" },
+    ) {
+        Icon(Icons.Rounded.MusicNote, contentDescription = null)
+        Spacer(Modifier.width(8.dp))
+        Text("Audio exportieren")
     }
 }
 
@@ -388,7 +525,11 @@ private fun ProgressSection(state: ExportState.Running, actions: ExportActions) 
     Row(Modifier.fillMaxWidth()) {
         Text("$percent %", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, color = VeColors.TextPrimary, modifier = Modifier.weight(1f).testTag("export_percent"))
         Column(horizontalAlignment = Alignment.End) {
-            Text("Bild ${state.framesDone} von ${state.framesTotal}", style = MonoSmall, color = VeColors.TextSecondary, modifier = Modifier.testTag("export_frames"))
+            Text(
+                if (state.settings.kind == ExportKind.AUDIO) "Ton ${formatDuration(state.framesDone * 1000 / maxOf(1, state.settings.audioSampleRate ?: 48_000))} von ${formatDuration(state.framesTotal * 1000 / maxOf(1, state.settings.audioSampleRate ?: 48_000))}"
+                else "Bild ${state.framesDone} von ${state.framesTotal}",
+                style = MonoSmall, color = VeColors.TextSecondary, modifier = Modifier.testTag("export_frames"),
+            )
             Text(
                 "Vergangen ${formatDuration(state.elapsedMs)} · Rest " + (state.remainingMs?.let { "ca. ${formatDuration(it)}" } ?: "wird berechnet …"),
                 style = MonoSmall,
@@ -426,15 +567,19 @@ private fun ResultSection(result: ExportResult, actions: ExportActions) {
             }
             Text("${result.location}/${result.displayName}", style = MaterialTheme.typography.bodySmall, color = VeColors.TextSecondary, modifier = Modifier.padding(top = 6.dp))
             Text(
-                "${result.width} × ${result.height} · ${result.frames} Bilder · ${formatDuration(result.durationUs / 1000)} · ${formatBytes(result.sizeBytes)}",
+                if (result.audioOnly) "Nur Ton · ${formatDuration(result.durationUs / 1000)} · ${formatBytes(result.sizeBytes)}"
+                else "${result.width} × ${result.height} · ${result.frames} Bilder · ${formatDuration(result.durationUs / 1000)} · ${formatBytes(result.sizeBytes)}",
                 style = MaterialTheme.typography.bodySmall,
                 color = VeColors.TextSecondary,
             )
+            result.extraFiles.forEach { f ->
+                Text("Zusätzlich: $f", style = MaterialTheme.typography.bodySmall, color = VeColors.TextSecondary, modifier = Modifier.testTag("export_extra"))
+            }
             Text("Gerechnet in ${formatDuration(result.elapsedMs)} mit ${result.encoder} (${if (result.hardware) "Hardware" else "Software"})", style = MaterialTheme.typography.labelSmall, color = VeColors.TextTertiary)
             Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                     onClick = {
-                        val intent = Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(result.uri), "video/mp4").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        val intent = Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(result.uri), mimeOf(result.displayName)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         runCatching { context.startActivity(intent) }
                     },
                     modifier = Modifier.weight(1f),
@@ -444,8 +589,8 @@ private fun ResultSection(result: ExportResult, actions: ExportActions) {
                 }
                 OutlinedButton(
                     onClick = {
-                        val send = Intent(Intent.ACTION_SEND).setType("video/mp4").putExtra(Intent.EXTRA_STREAM, Uri.parse(result.uri)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        runCatching { context.startActivity(Intent.createChooser(send, "Video teilen")) }
+                        val send = Intent(Intent.ACTION_SEND).setType(mimeOf(result.displayName)).putExtra(Intent.EXTRA_STREAM, Uri.parse(result.uri)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        runCatching { context.startActivity(Intent.createChooser(send, if (result.audioOnly) "Audio teilen" else "Video teilen")) }
                     },
                     modifier = Modifier.weight(1f),
                 ) {
@@ -477,6 +622,14 @@ private fun ResultSection(result: ExportResult, actions: ExportActions) {
             Button(onClick = actions.onAcknowledge, modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) { Text("OK") }
         }
     }
+}
+
+/** MIME-Typ aus der Dateiendung (Ansehen/Teilen). */
+private fun mimeOf(name: String): String {
+    val ext = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+    return VideoContainer.entries.firstOrNull { it.extension == ext }?.mime
+        ?: AudioFileFormat.entries.firstOrNull { it.extension == ext }?.mime
+        ?: "*/*"
 }
 
 /** Schmale Leiste im Editor, solange ein Export im Hintergrund läuft (Dialog geschlossen). */

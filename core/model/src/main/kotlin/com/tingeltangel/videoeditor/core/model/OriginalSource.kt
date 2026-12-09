@@ -196,8 +196,9 @@ object OriginalSource {
             else -> null
         }
         val wantCodec = sourceCodec ?: if (codecAvailable(VideoCodec.H265)) VideoCodec.H265 else VideoCodec.H264
-        val codec = if (codecAvailable(wantCodec)) wantCodec else VideoCodec.entries.firstOrNull(codecAvailable) ?: VideoCodec.H264
-        s = s.copy(codec = codec)
+        val codec = if (codecAvailable(wantCodec)) wantCodec else listOf(VideoCodec.H264, VideoCodec.H265).firstOrNull(codecAvailable) ?: VideoCodec.H264
+        // Container behalten, wenn er den Codec aufnimmt (MP4/MOV/MKV), sonst MP4
+        s = s.copy(codec = codec, container = if (codec in s.container.codecs) s.container else VideoContainer.MP4)
         items += OriginalSourceItem(
             "Video-Codec", MediaInfo.codecLabel(details.videoMime) ?: "nicht auslesbar", codec.label, sourceCodec == codec,
             when {

@@ -39,14 +39,14 @@ internal val MediaType.icon: ImageVector
     get() = when (this) {
         MediaType.VIDEO -> Icons.Rounded.Movie
         MediaType.AUDIO -> Icons.Rounded.MusicNote
-        MediaType.IMAGE -> Icons.Rounded.Image
+        MediaType.IMAGE, MediaType.TEXT -> Icons.Rounded.Image
     }
 
 internal val MediaType.tint: Color
     get() = when (this) {
         MediaType.VIDEO -> VeColors.ClipVideo
         MediaType.AUDIO -> VeColors.ClipAudio
-        MediaType.IMAGE -> VeColors.ClipImage
+        MediaType.IMAGE, MediaType.TEXT -> VeColors.ClipImage
     }
 
 internal val MediaType.label: String
@@ -54,6 +54,7 @@ internal val MediaType.label: String
         MediaType.VIDEO -> "Video"
         MediaType.AUDIO -> "Audio"
         MediaType.IMAGE -> "Bild"
+        MediaType.TEXT -> "Text"
     }
 
 /** Platzhalter, solange kein Vorschaubild vorliegt (oder Audio ohne Cover). */

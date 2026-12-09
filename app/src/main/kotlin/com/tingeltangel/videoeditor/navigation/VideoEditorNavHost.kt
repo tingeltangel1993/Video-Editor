@@ -120,6 +120,8 @@ fun VideoEditorNavHost(
                     EditorViewModel(
                         route.projectId, repository, container.engineFactory.create(), container.mediaServices, container.presetRepository,
                         container.lutRepository, container.sfxRepository, container.projectThumbnails, container.mediaImporter,
+                        fonts = container.fonts, speech = container.speech, speechProblem = container.speech.problem,
+                        subtitleFiles = container.subtitleFiles,
                     )
                 },
                 onBack = { navController.popBackStack() },

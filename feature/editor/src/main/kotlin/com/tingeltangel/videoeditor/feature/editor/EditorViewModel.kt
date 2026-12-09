@@ -92,6 +92,28 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.UUID
+import com.tingeltangel.videoeditor.core.model.ExportPlan
+import com.tingeltangel.videoeditor.core.model.Srt
+import com.tingeltangel.videoeditor.core.model.SubtitleEdits
+import com.tingeltangel.videoeditor.core.model.SubtitleStyle
+import com.tingeltangel.videoeditor.core.model.TextAnimation
+import com.tingeltangel.videoeditor.core.model.TextEdits
+import com.tingeltangel.videoeditor.core.model.TextRendering
+import com.tingeltangel.videoeditor.core.model.TextStyle
+import com.tingeltangel.videoeditor.core.model.lookAtTimeline
+import com.tingeltangel.videoeditor.engine.api.text.FontCatalog
+import com.tingeltangel.videoeditor.engine.api.text.FontImportResult
+import com.tingeltangel.videoeditor.engine.api.text.FontInfo
+import com.tingeltangel.videoeditor.engine.api.text.ModelDownload
+import com.tingeltangel.videoeditor.engine.api.text.ModelResult
+import com.tingeltangel.videoeditor.engine.api.text.NoSpeechRecognizer
+import com.tingeltangel.videoeditor.engine.api.text.SpeechLanguages
+import com.tingeltangel.videoeditor.engine.api.text.SpeechModel
+import com.tingeltangel.videoeditor.engine.api.text.SpeechRecognizer
+import com.tingeltangel.videoeditor.engine.api.text.SubtitleFiles
+import com.tingeltangel.videoeditor.engine.api.text.TranscriptResult
+import com.tingeltangel.videoeditor.engine.api.text.TranscriptionRequest
+import com.tingeltangel.videoeditor.engine.api.text.TranscriptionState
 
 data class EditorUiState(
     val isLoading: Boolean = true,
@@ -162,14 +184,41 @@ data class EditorUiState(
     val exportOriginalBusy: Boolean = false,
     /** Import ins geöffnete Projekt: „2 von 5“ usw., null = kein Import. */
     val importStatus: String? = null,
+    /** Text-Bereich: Reiter (Text, Stil, Animation, Position). */
+    val textTab: TextTab = TextTab.TEXT,
+    /** Erhöht sich, wenn das Textfeld den Fokus bekommen soll (neuer Text). */
+    val textFocusRequest: Int = 0,
+    val fonts: List<FontInfo> = emptyList(),
+    /** Bearbeitungsfenster eines Untertitels (Text und Zeiten), null = geschlossen. */
+    val subtitleDialogClipId: String? = null,
+    /** Dialog „Alle Untertitel formatieren“. */
+    val globalStyleOpen: Boolean = false,
+    /** Dialog „Automatische Untertitel“. */
+    val autoSubtitlesOpen: Boolean = false,
+    val speechAvailable: Boolean = false,
+    val speechProblem: String? = null,
+    val speechModels: List<SpeechModel> = emptyList(),
+    val modelDownload: ModelDownload? = null,
+    val transcription: TranscriptionState = TranscriptionState.Idle,
 ) {
+    /** Ausgewählter Text- oder Untertitelclip (der erste). */
+    val selectedTextClip: Clip?
+        get() {
+            val timeline = project?.timeline ?: return null
+            return selectedClipIds.mapNotNull { timeline.findClip(it) }.filter { it.type == MediaType.TEXT }.minByOrNull { it.startUs }
+        }
+
+    /** true, wenn [selectedTextClip] auf der Untertitelspur liegt. */
+    val selectedIsSubtitle: Boolean
+        get() = selectedTextClip?.let { project?.timeline?.trackOf(it.id)?.type == TrackType.SUBTITLE } == true
+
     /** Ziel des Keyframe-Editors: der erste Bildclip und der erste Tonclip der Auswahl. */
     val keyframeClips: List<Clip>
         get() {
             val timeline = project?.timeline ?: return emptyList()
             val ids = if (linkedSelection) ClipEdits.expandLinks(timeline, selectedClipIds) else selectedClipIds
             val clips = ids.mapNotNull { timeline.findClip(it) }.sortedBy { it.startUs }
-            return listOfNotNull(clips.firstOrNull(LookEdits::isVisual), clips.firstOrNull { it.type == MediaType.AUDIO })
+            return listOfNotNull(clips.firstOrNull(LookEdits::isTransformable), clips.firstOrNull { it.type == MediaType.AUDIO })
         }
 
     /** Ausgewählte Video-/Bildclips (Ziel der Farb- und Effektbearbeitung). */
@@ -243,6 +292,14 @@ class EditorViewModel(
     private val sfx: SfxRepository? = null,
     private val thumbnails: ProjectThumbnails? = null,
     private val importer: ProjectMediaImporter? = null,
+    /** Schriften für Texte (mitgeliefert und importiert). */
+    private val fonts: FontCatalog? = null,
+    /** Spracherkennung (automatische Untertitel). */
+    private val speech: SpeechRecognizer = NoSpeechRecognizer,
+    /** Grund, falls die Spracherkennung auf diesem Gerät fehlt. */
+    private val speechProblem: String? = null,
+    /** SRT lesen/speichern. */
+    private val subtitleFiles: SubtitleFiles? = null,
 ) : ViewModel() {
 
     /** Zustand der GPU-Vorschau (Renderer, Bildrate, Rechenzeit). */
@@ -423,6 +480,10 @@ class EditorViewModel(
     }
 
     init {
+        observeTextServices()
+    }
+
+    init {
         // Automatisch speichern in regelmäßigen Abständen (zusätzlich zum Speichern nach jeder Änderung):
         // fehlgeschlagene Versuche werden wiederholt, Abspielposition und Zoom kommen mit
         viewModelScope.launch {
@@ -491,6 +552,7 @@ class EditorViewModel(
         MediaType.VIDEO -> "ein Video"
         MediaType.IMAGE -> "ein Bild"
         MediaType.AUDIO -> "eine Audiodatei"
+        MediaType.TEXT -> "ein Text"
     }
 
     /**
@@ -638,6 +700,14 @@ class EditorViewModel(
         // Farbe ist offen, aber es war noch kein Clip da: Antippen öffnet die Großansicht
         val now = _uiState.value
         if (now.activeCategory == ToolCategory.COLOR && now.studio == null && now.selectedVisualClips.isNotEmpty()) openStudio(now.colorTab.studioTab)
+        // Untertitel antippen: Bearbeitungsfenster (Text und Zeiten); Text antippen: Text-Bereich
+        if (!state.multiSelect) {
+            when (timeline.trackOf(clipId)?.type) {
+                TrackType.SUBTITLE -> _uiState.update { it.copy(subtitleDialogClipId = clipId) }
+                TrackType.TEXT -> if (now.activeCategory == ToolCategory.EDIT) _uiState.update { it.copy(activeCategory = ToolCategory.TEXT) }
+                else -> Unit
+            }
+        }
     }
 
     /**
@@ -790,6 +860,11 @@ class EditorViewModel(
      * Keyframe gesetzt bzw. geändert (Auto-Keyframe), sonst der feste Wert.
      */
     fun setTransform(param: TransformParam, value: Float) = applyLook("transform:${param.name}:${playheadFrame()}") { t, ids ->
+        transformEdit(t, ids, param, value)
+    }
+
+    /** Transformation (fest oder als Keyframe am Abspielkopf, wenn animiert) für [ids]; null = unverändert. */
+    private fun transformEdit(t: Timeline, ids: Set<String>, param: TransformParam, value: Float): Timeline? {
         val target = KeyframeUi.targetOf(param)
         var result = t
         var changed = false
@@ -814,7 +889,7 @@ class EditorViewModel(
                 changed = true
             }
         }
-        if (changed) result else null
+        return if (changed) result else null
     }
 
     fun setWheel(wheel: Wheel, value: WheelValue) = applyLook("wheel:${wheel.name}") { t, ids -> LookEdits.setWheel(t, ids, wheel, value) }
@@ -1768,6 +1843,360 @@ class EditorViewModel(
         commit(project.copy(timeline = next))
     }
 
+
+    // region Text und Untertitel
+
+    private var speechJobProjectRange: LongRange? = null
+    private var speechReplace = false
+    private var speechOwner = false
+
+    private fun observeTextServices() {
+        fonts?.let { catalog -> viewModelScope.launch { catalog.fonts.collect { list -> _uiState.update { it.copy(fonts = list) } } } }
+        _uiState.update { it.copy(speechAvailable = speech.isAvailable, speechProblem = speechProblem) }
+        viewModelScope.launch { speech.models.collect { list -> _uiState.update { it.copy(speechModels = list) } } }
+        viewModelScope.launch { speech.download.collect { d -> _uiState.update { it.copy(modelDownload = d) } } }
+        viewModelScope.launch {
+            speech.state.collect { state ->
+                _uiState.update { it.copy(transcription = state) }
+                if (!speechOwner) return@collect
+                when (state) {
+                    is TranscriptionState.Done -> {
+                        speechOwner = false
+                        applyTranscript(state.result)
+                        speech.acknowledge()
+                    }
+                    is TranscriptionState.Failed -> {
+                        speechOwner = false
+                        message("Untertitel-Erkennung fehlgeschlagen: ${state.reason}")
+                        speech.acknowledge()
+                    }
+                    TranscriptionState.Cancelled -> {
+                        speechOwner = false
+                        message("Untertitel-Erkennung abgebrochen")
+                        speech.acknowledge()
+                    }
+                    else -> Unit
+                }
+            }
+        }
+    }
+
+    /** Ausgewählter Text- oder Untertitelclip. */
+    private fun selectedText(): Clip? = _uiState.value.selectedTextClip
+
+    private fun textOrMessage(): Clip? = selectedText() ?: run {
+        message("Wähle zuerst einen Text oder Untertitel aus")
+        null
+    }
+
+    fun showTextTab(tab: TextTab) = _uiState.update { it.copy(textTab = tab) }
+
+    /** Neuer Text am Abspielkopf (3 s) – ausgewählt und bereit zum Bearbeiten. */
+    fun addText() {
+        val project = _uiState.value.project ?: return
+        val (timeline, id) = TextEdits.addText(project.timeline, "Text", playheadFrame(), newId = ::newId)
+        applyTimeline(timeline)
+        _uiState.update { it.copy(selectedClipIds = setOf(id), activeCategory = ToolCategory.TEXT, textTab = TextTab.TEXT, textFocusRequest = it.textFocusRequest + 1) }
+    }
+
+    fun setTextContent(text: String) {
+        val project = _uiState.value.project ?: return
+        val clip = textOrMessage() ?: return
+        val result = TextEdits.setText(project.timeline, clip.id, text) ?: return
+        applyTimeline(result, coalesce = "text:${clip.id}")
+    }
+
+    /**
+     * Stil ändern: Text bzw. einzeln formatierter Untertitel → eigener Stil; Untertitel mit
+     * globalem Stil → der gemeinsame Stil aller Untertitel ([Timeline.subtitleStyle]).
+     */
+    fun updateTextStyle(key: String, transform: (TextStyle) -> TextStyle) {
+        val project = _uiState.value.project ?: return
+        val clip = textOrMessage() ?: return
+        val result = (
+            if (clip.text?.useGlobalStyle == true) {
+                updateGlobal(project.timeline) { it.copy(style = transform(it.style).clamped()) }
+            } else {
+                TextEdits.setStyle(project.timeline, setOf(clip.id), transform)
+            }
+            ) ?: return lockedOrNothing(clip)
+        applyTimeline(result, coalesce = "style:$key:${clip.id}")
+    }
+
+    /** Gemeinsamer Untertitelstil direkt (Dialog „Alle Untertitel formatieren“). */
+    fun updateGlobalSubtitleStyle(key: String, transform: (SubtitleStyle) -> SubtitleStyle) {
+        val project = _uiState.value.project ?: return
+        val result = updateGlobal(project.timeline, transform) ?: return
+        applyTimeline(result, coalesce = "global:$key")
+    }
+
+    private fun updateGlobal(timeline: Timeline, transform: (SubtitleStyle) -> SubtitleStyle): Timeline? {
+        val next = transform(timeline.subtitleStyle).let { it.copy(style = it.style.clamped(), positionX = it.positionX.coerceIn(-1f, 1f), positionY = it.positionY.coerceIn(-1f, 1f)) }
+        return if (next == timeline.subtitleStyle) null else timeline.copy(subtitleStyle = next)
+    }
+
+    private fun lockedOrNothing(clip: Clip) {
+        if (_uiState.value.project?.timeline?.trackOf(clip.id)?.isLocked == true) lockedMessage()
+    }
+
+    fun setTextAnimation(entering: Boolean, animation: TextAnimation, durationUs: Long? = null) {
+        val project = _uiState.value.project ?: return
+        val clip = textOrMessage() ?: return
+        val result = TextEdits.setAnimation(project.timeline, setOf(clip.id), entering, animation, durationUs) ?: return lockedOrNothing(clip)
+        applyTimeline(result, coalesce = "anim:$entering:${clip.id}")
+    }
+
+    /**
+     * Position, Größe, Drehung, Deckkraft des ausgewählten Textes (mit Auto-Keyframe, wenn
+     * animiert). Untertitel mit globalem Stil verschieben die Position aller Untertitel.
+     */
+    fun setTextTransform(param: TransformParam, value: Float) {
+        val project = _uiState.value.project ?: return
+        val clip = textOrMessage() ?: return
+        val result = (
+            if (clip.text?.useGlobalStyle == true) {
+                when (param) {
+                    TransformParam.POSITION_X -> updateGlobal(project.timeline) { it.copy(positionX = value / 100f) }
+                    TransformParam.POSITION_Y -> updateGlobal(project.timeline) { it.copy(positionY = value / 100f) }
+                    else -> return message("Größe, Drehung und Deckkraft gibt es für einzeln formatierte Untertitel – „Eigener Stil“ einschalten")
+                }
+            } else {
+                transformEdit(project.timeline, setOf(clip.id), param, value)
+            }
+            ) ?: return lockedOrNothing(clip)
+        applyTimeline(result, coalesce = "ttransform:${param.name}:${clip.id}:${playheadFrame()}")
+    }
+
+    /** Verschieben per Ziehen in der Vorschau (Anteil der Bildgröße, +Y = nach oben). */
+    fun moveTextBy(dx: Float, dy: Float) {
+        val project = _uiState.value.project ?: return
+        val clip = selectedText() ?: return
+        val position = playheadFrame()
+        val frame = TextRendering.frameAt(clip, position.coerceIn(clip.startUs, clip.endUs - 1), project.timeline.subtitleStyle)
+        val base = frame?.transform ?: if (clip.text?.useGlobalStyle == true) project.timeline.subtitleStyle.transform else clip.look.transform
+        setTextTransform(TransformParam.POSITION_X, ((base.positionX + dx) * 100f).coerceIn(-100f, 100f))
+        val after = _uiState.value.project?.timeline?.findClip(clip.id) ?: return
+        val baseY = if (after.text?.useGlobalStyle == true) _uiState.value.project!!.timeline.subtitleStyle.positionY else after.lookAtTimeline(position.coerceIn(after.startUs, after.endUs - 1)).transform.positionY
+        setTextTransform(TransformParam.POSITION_Y, ((baseY + dy) * 100f).coerceIn(-100f, 100f))
+    }
+
+    /** Größe per Zwei-Finger-Geste in der Vorschau (Faktor); Untertitel mit globalem Stil: Schriftgröße. */
+    fun scaleTextBy(factor: Float) {
+        val clip = selectedText() ?: return
+        if (clip.text?.useGlobalStyle == true) {
+            updateTextStyle("pinch") { it.copy(sizePt = it.sizePt * factor) }
+        } else {
+            val current = clip.lookAtTimeline(playheadFrame().coerceIn(clip.startUs, clip.endUs - 1)).transform.scale
+            setTextTransform(TransformParam.SCALE, current * factor * 100f)
+        }
+    }
+
+    /** Keyframe für [param] am Abspielkopf setzen bzw. entfernen. */
+    fun toggleTextKeyframe(param: TransformParam) {
+        val clip = textOrMessage() ?: return
+        if (clip.text?.useGlobalStyle == true) return message("Keyframes gibt es für Texte und einzeln formatierte Untertitel")
+        toggleKeyframe(LaneKey(clip.id, KeyframeUi.targetOf(param).key))
+    }
+
+    fun importFont(uri: String) {
+        val catalog = fonts ?: return message("Schriftimport ist hier nicht verfügbar")
+        viewModelScope.launch {
+            when (val r = catalog.importFont(uri)) {
+                is FontImportResult.Success -> {
+                    message("Schrift „${r.font.label}“ importiert")
+                    if (selectedText() != null) updateTextStyle("font") { it.copy(fontId = r.font.id) }
+                }
+                is FontImportResult.Failure -> message(r.reason)
+            }
+        }
+    }
+
+    fun deleteFont(id: String) {
+        val catalog = fonts ?: return
+        viewModelScope.launch { if (catalog.deleteFont(id)) message("Schrift entfernt – Texte damit nutzen jetzt Roboto") }
+    }
+
+    // Untertitel
+
+    /** Neuer Untertitel am Abspielkopf (bis zum nächsten, höchstens 2 s). */
+    fun addSubtitle() {
+        val project = _uiState.value.project ?: return
+        val (timeline, id) = SubtitleEdits.addAt(project.timeline, playheadFrame(), "Untertitel", newId = ::newId)
+            ?: return message(if (SubtitleEdits.subtitleTrack(project.timeline)?.isLocked == true) "Die Untertitelspur ist gesperrt" else "An dieser Stelle liegt schon ein Untertitel")
+        applyTimeline(timeline)
+        _uiState.update { it.copy(selectedClipIds = setOf(id), activeCategory = ToolCategory.TEXT, subtitleDialogClipId = id) }
+    }
+
+    fun openSubtitleDialog(clipId: String) = _uiState.update { it.copy(subtitleDialogClipId = clipId, selectedClipIds = setOf(clipId)) }
+
+    fun closeSubtitleDialog() = _uiState.update { it.copy(subtitleDialogClipId = null) }
+
+    fun setSubtitleText(clipId: String, text: String) {
+        val project = _uiState.value.project ?: return
+        val result = TextEdits.setText(project.timeline, clipId, text) ?: return
+        applyTimeline(result, coalesce = "text:$clipId")
+    }
+
+    fun setSubtitleTimes(clipId: String, startUs: Long, endUs: Long) {
+        val project = _uiState.value.project ?: return
+        val result = SubtitleEdits.setTimes(project.timeline, clipId, startUs, endUs) ?: return
+        applyTimeline(result, coalesce = "times:$clipId")
+    }
+
+    /** Untertitel um [deltaUs] verschieben (Nachbarn begrenzen). */
+    fun shiftSubtitle(clipId: String, deltaUs: Long) {
+        val project = _uiState.value.project ?: return
+        val result = SubtitleEdits.shift(project.timeline, setOf(clipId), deltaUs) ?: return message("Dort liegt schon ein anderer Untertitel")
+        applyTimeline(result, coalesce = "shift:$clipId")
+    }
+
+    /** Am Abspielkopf teilen (liegt er außerhalb, in der Mitte). */
+    fun splitSubtitle(clipId: String) {
+        val project = _uiState.value.project ?: return
+        val clip = project.timeline.findClip(clipId) ?: return
+        val at = playheadFrame().takeIf { it > clip.startUs + TextEdits.MIN_DURATION_US && it < clip.endUs - TextEdits.MIN_DURATION_US } ?: (clip.startUs + clip.durationUs / 2)
+        val (result, ids) = SubtitleEdits.split(project.timeline, clipId, at, newId = ::newId) ?: return message("Der Untertitel ist zu kurz zum Teilen")
+        applyTimeline(result)
+        _uiState.update { it.copy(selectedClipIds = setOf(ids.first), subtitleDialogClipId = it.subtitleDialogClipId?.let { ids.first }) }
+    }
+
+    /** Mit dem nächsten Untertitel zusammenführen. */
+    fun mergeSubtitleWithNext(clipId: String) {
+        val project = _uiState.value.project ?: return
+        val subs = SubtitleEdits.subtitles(project.timeline)
+        val index = subs.indexOfFirst { it.id == clipId }
+        val next = subs.getOrNull(index + 1) ?: return message("Danach folgt kein Untertitel")
+        val (result, merged) = SubtitleEdits.merge(project.timeline, setOf(clipId, next.id)) ?: return lockedMessage()
+        applyTimeline(result)
+        _uiState.update { it.copy(selectedClipIds = setOf(merged)) }
+    }
+
+    /** Ausgewählte Untertitel zusammenführen (Mehrfachauswahl). */
+    fun mergeSelectedSubtitles() {
+        val project = _uiState.value.project ?: return
+        val (result, merged) = SubtitleEdits.merge(project.timeline, _uiState.value.selectedClipIds) ?: return message("Wähle mindestens zwei Untertitel aus (Mehrfachauswahl)")
+        applyTimeline(result)
+        _uiState.update { it.copy(selectedClipIds = setOf(merged)) }
+    }
+
+    fun deleteSubtitle(clipId: String) {
+        val project = _uiState.value.project ?: return
+        val result = ClipEdits.delete(project.timeline, setOf(clipId)) ?: return lockedMessage()
+        applyTimeline(result)
+        _uiState.update { it.copy(selectedClipIds = it.selectedClipIds - clipId, subtitleDialogClipId = null) }
+    }
+
+    /** Einzeln formatieren (übernimmt den globalen Stil als Start) bzw. zurück zum globalen Stil. */
+    fun setSubtitleUseGlobal(clipId: String, global: Boolean) {
+        val project = _uiState.value.project ?: return
+        val result = SubtitleEdits.setUseGlobal(project.timeline, setOf(clipId), global, project.timeline.subtitleStyle) ?: return
+        applyTimeline(result)
+    }
+
+    /** Alle Untertitel auf den gemeinsamen Stil zurücksetzen. */
+    fun resetAllSubtitlesToGlobal() {
+        val project = _uiState.value.project ?: return
+        val ids = SubtitleEdits.subtitles(project.timeline).map { it.id }.toSet()
+        val result = SubtitleEdits.setUseGlobal(project.timeline, ids, true, project.timeline.subtitleStyle) ?: return message("Alle Untertitel nutzen schon den gemeinsamen Stil")
+        applyTimeline(result)
+        message("${ids.size} Untertitel nutzen jetzt den gemeinsamen Stil")
+    }
+
+    fun openGlobalSubtitleStyle(open: Boolean) = _uiState.update { it.copy(globalStyleOpen = open) }
+
+    /** SRT-Datei als Untertitel übernehmen (fügt hinzu, ohne vorhandene zu ersetzen). */
+    fun importSrt(uri: String) {
+        val files = subtitleFiles ?: return message("SRT-Import ist hier nicht verfügbar")
+        viewModelScope.launch {
+            val text = runCatching { files.readText(uri) }.getOrElse { return@launch message("Datei nicht lesbar: ${it.message}") }
+            val segments = Srt.parse(text)
+            if (segments.isEmpty()) return@launch message("Keine Untertitel in der Datei gefunden (SRT-Format?)")
+            val project = _uiState.value.project ?: return@launch
+            val (result, ids) = SubtitleEdits.addSegments(project.timeline, segments, newId = ::newId) ?: return@launch message("Die Untertitelspur ist gesperrt")
+            applyTimeline(result)
+            message("${ids.size} Untertitel importiert")
+        }
+    }
+
+    /** Alle Untertitel als SRT unter Download/VideoEditor speichern. */
+    fun exportSrt() {
+        val files = subtitleFiles ?: return message("SRT-Export ist hier nicht verfügbar")
+        val project = _uiState.value.project ?: return
+        val subs = SubtitleEdits.subtitles(project.timeline)
+        if (subs.isEmpty()) return message("Es gibt noch keine Untertitel")
+        viewModelScope.launch {
+            runCatching { files.saveSrt(ExportPlan.safeFileName(project.name), Srt.format(subs)) }
+                .onSuccess { message("${subs.size} Untertitel gespeichert: ${it.location}/${it.displayName}") }
+                .onFailure { message("SRT nicht gespeichert: ${it.message ?: it.javaClass.simpleName}") }
+        }
+    }
+
+    // Automatische Untertitel
+
+    fun openAutoSubtitles(open: Boolean) = _uiState.update { it.copy(autoSubtitlesOpen = open) }
+
+    /** Modell laden – nur nach Zustimmung im Dialog aufrufen (es werden keine Tondaten gesendet). */
+    fun downloadSpeechModel(id: String) {
+        viewModelScope.launch {
+            when (val r = speech.downloadModel(id)) {
+                is ModelResult.Success -> message("Sprachmodell „${r.model.label}“ installiert")
+                is ModelResult.Failure -> message(r.reason)
+                ModelResult.Cancelled -> message("Download abgebrochen")
+            }
+        }
+    }
+
+    fun cancelModelDownload() = speech.cancelDownload()
+
+    fun importSpeechModel(uri: String) {
+        viewModelScope.launch {
+            when (val r = speech.importModel(uri)) {
+                is ModelResult.Success -> message("Sprachmodell „${r.model.label}“ übernommen")
+                is ModelResult.Failure -> message(r.reason)
+                ModelResult.Cancelled -> Unit
+            }
+        }
+    }
+
+    fun deleteSpeechModel(id: String) {
+        viewModelScope.launch { speech.deleteModel(id) }
+    }
+
+    /**
+     * Erkennung starten: [trackId] null = alle hörbaren Spuren, [selectionOnly] = nur der Bereich
+     * der Auswahl, [replace] = vorhandene Untertitel im Bereich ersetzen.
+     */
+    fun startTranscription(modelId: String, trackId: String?, language: String?, selectionOnly: Boolean, replace: Boolean) {
+        val project = _uiState.value.project ?: return
+        if (!speech.isAvailable) return message(speechProblem ?: "Spracherkennung auf diesem Gerät nicht verfügbar")
+        val range = if (selectionOnly) {
+            val clips = _uiState.value.selectedClipIds.mapNotNull { project.timeline.findClip(it) }
+            if (clips.isEmpty()) return message("Für „Nur Auswahl“ zuerst einen Clip auswählen")
+            clips.minOf { it.startUs }..clips.maxOf { it.endUs }
+        } else {
+            0L..project.timeline.durationUs
+        }
+        speechReplace = replace
+        speechJobProjectRange = range
+        if (!speech.start(project, TranscriptionRequest(modelId, trackId, range, language))) return message("Es läuft bereits eine Erkennung")
+        speechOwner = true
+    }
+
+    fun cancelTranscription() = speech.cancel()
+
+    private fun applyTranscript(result: TranscriptResult) {
+        val project = _uiState.value.project ?: return
+        val segments = result.segments.map { SubtitleEdits.Segment(it.startUs, it.endUs, it.text) }
+        if (segments.isEmpty()) return message("Keine Sprache erkannt (${SpeechLanguages.label(result.language)})")
+        val added = SubtitleEdits.addSegments(project.timeline, segments, if (speechReplace) result.range else null, ::newId)
+            ?: return message("Die Untertitelspur ist gesperrt oder belegt – nichts eingefügt")
+        applyTimeline(added.first)
+        _uiState.update { it.copy(autoSubtitlesOpen = false, activeCategory = ToolCategory.TEXT) }
+        message("${added.second.size} Untertitel erkannt (${SpeechLanguages.label(result.language)}, ${result.elapsedMs / 1000} s)")
+    }
+
+    // endregion
+
     // region Export
 
     /** Fortschritt, Restzeit und Ergebnis des Exports (läuft App-weit, auch nach dem Schließen des Editors). */
@@ -1897,6 +2326,7 @@ class EditorViewModel(
                 selectedClipIds = state.selectedClipIds.filterTo(mutableSetOf()) { updated.timeline.findClip(it) != null },
                 // Wird die vergrößerte Spur gelöscht (z. B. durch Rückgängig), zurück zur Übersicht.
                 focusedTrackId = state.focusedTrackId?.takeIf { updated.timeline.track(it) != null },
+                subtitleDialogClipId = state.subtitleDialogClipId?.takeIf { updated.timeline.findClip(it) != null },
             ).let { next -> if (next.openEffectId != null && next.openEffect == null) next.copy(openEffectId = null) else next }
                 .let { next -> if (next.selectedTransition != null && TransitionEdits.get(updated.timeline, next.selectedTransition) == null) next.copy(selectedTransition = null) else next }
                 .let { next ->

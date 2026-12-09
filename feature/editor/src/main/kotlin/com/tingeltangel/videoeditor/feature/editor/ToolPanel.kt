@@ -69,6 +69,8 @@ fun ToolPanelHorizontal(project: Project, state: EditorUiState, playback: Playba
             VideoFxPanel(project, state, actions, Modifier.fillMaxWidth().height(258.dp), playback.positionUs)
         } else if (state.activeCategory == ToolCategory.KEYFRAMES) {
             KeyframePanel(project, state, playback, actions, Modifier.fillMaxWidth().height(258.dp))
+        } else if (state.activeCategory == ToolCategory.TEXT) {
+            TextPanel(project, state, playback, actions, Modifier.fillMaxWidth().height(258.dp))
         } else ToolRow(project, state, actions, Modifier.fillMaxWidth())
         HorizontalDivider(color = VeColors.Outline)
         Row(
@@ -125,7 +127,7 @@ fun ToolPanelVertical(project: Project, state: EditorUiState, playback: Playback
 
 /** Kategorien mit eigenem Bedienfeld (statt einer Werkzeugleiste). */
 internal val ToolCategory.hasPanel: Boolean
-    get() = this == ToolCategory.AUDIO || this == ToolCategory.COLOR || this == ToolCategory.EFFECTS || this == ToolCategory.KEYFRAMES
+    get() = this == ToolCategory.AUDIO || this == ToolCategory.COLOR || this == ToolCategory.EFFECTS || this == ToolCategory.KEYFRAMES || this == ToolCategory.TEXT
 
 /** Werkzeuge der aktiven Kategorie als waagrechte, scrollbare Leiste. */
 @Composable
@@ -159,6 +161,8 @@ internal fun ColumnScope.CategoryContent(project: Project, state: EditorUiState,
             VideoFxPanel(project, state, actions, Modifier.fillMaxWidth().weight(1f), playback.positionUs)
         } else if (state.activeCategory == ToolCategory.KEYFRAMES) {
             KeyframePanel(project, state, playback, actions, Modifier.fillMaxWidth().weight(1f))
+        } else if (state.activeCategory == ToolCategory.TEXT) {
+            TextPanel(project, state, playback, actions, Modifier.fillMaxWidth().weight(1f))
         } else LazyVerticalGrid(
             columns = GridCells.Fixed(3),
             contentPadding = PaddingValues(6.dp),

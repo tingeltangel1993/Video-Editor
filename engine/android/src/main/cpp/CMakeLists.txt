@@ -1,0 +1,65 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(videoeditor_native C CXX)
+
+# Zwei Bibliotheken:
+#  - vemp3:    MP3-Kodierung (LAME 3.100, LGPL)
+#  - vespeech: Spracherkennung (whisper.cpp v1.9.6 + ggml, MIT), nur CPU
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+
+if (NOT CMAKE_BUILD_TYPE OR CMAKE_BUILD_TYPE STREQUAL "Debug")
+    # Auch im Debug-Build optimiert: sonst ist die Spracherkennung um ein Vielfaches langsamer
+    set(OPT_FLAGS -O2)
+else()
+    set(OPT_FLAGS -O3)
+endif()
+
+# region MP3 (LAME)
+set(LAME_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/lame)
+file(GLOB LAME_SOURCES ${LAME_DIR}/libmp3lame/*.c)
+add_library(vemp3 SHARED mp3/mp3_encoder.c ${LAME_SOURCES})
+target_include_directories(vemp3 PRIVATE ${LAME_DIR}/config ${LAME_DIR}/include ${LAME_DIR}/libmp3lame mp3)
+target_compile_definitions(vemp3 PRIVATE HAVE_CONFIG_H)
+target_compile_options(vemp3 PRIVATE ${OPT_FLAGS} -w -ffunction-sections -fdata-sections)
+target_link_options(vemp3 PRIVATE -Wl,--gc-sections)
+target_link_libraries(vemp3 m)
+# endregion
+
+# region Spracherkennung (whisper.cpp)
+set(WHISPER_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/whisper)
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
+set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
+set(GGML_BACKEND_DL OFF CACHE BOOL "" FORCE)
+set(GGML_CPU_ALL_VARIANTS OFF CACHE BOOL "" FORCE)
+set(GGML_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(GGML_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(GGML_CPU_KLEIDIAI OFF CACHE BOOL "" FORCE)
+if (ANDROID_ABI STREQUAL "arm64-v8a")
+    # Snapdragon 845 und neuer (ARMv8.2 mit Dot-Product und FP16) – vor dem Laden geprüft (WhisperNative.kt)
+    set(GGML_CPU_ARM_ARCH "armv8.2-a+dotprod+fp16" CACHE STRING "" FORCE)
+elseif (ANDROID_ABI STREQUAL "x86_64")
+    # Android-x86_64 garantiert SSE 4.2
+    set(GGML_SSE42 ON CACHE BOOL "" FORCE)
+endif()
+add_subdirectory(${WHISPER_DIR}/ggml ggml EXCLUDE_FROM_ALL)
+foreach (t ggml ggml-base ggml-cpu)
+    if (TARGET ${t})
+        target_compile_options(${t} PRIVATE ${OPT_FLAGS} -w)
+    endif()
+endforeach()
+
+add_library(vespeech SHARED speech/speech.cpp ${WHISPER_DIR}/src/whisper.cpp ${WHISPER_DIR}/src/aneforge/whisper-aneforge.cpp)
+target_include_directories(vespeech PRIVATE ${WHISPER_DIR}/include ${WHISPER_DIR}/src ${WHISPER_DIR}/ggml/include speech)
+target_compile_definitions(vespeech PRIVATE WHISPER_VERSION="1.9.6" GGML_USE_CPU)
+target_compile_options(vespeech PRIVATE ${OPT_FLAGS} -w -fvisibility=hidden -ffunction-sections -fdata-sections)
+target_link_options(vespeech PRIVATE -Wl,--gc-sections -Wl,--exclude-libs,ALL)
+target_link_libraries(vespeech PRIVATE ggml)
+if (ANDROID)
+    find_library(LOG_LIB log)
+    target_link_libraries(vespeech PRIVATE ${LOG_LIB})
+    target_link_libraries(vemp3 ${LOG_LIB})
+endif()
+# endregion

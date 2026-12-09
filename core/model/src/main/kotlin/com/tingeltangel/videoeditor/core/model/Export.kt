@@ -13,11 +13,63 @@ enum class ExportResolution(val label: String, val shortSide: Int) {
     CUSTOM("Individuell", 0),
 }
 
-/** Videocodec; [mime] für MediaCodec. */
+/** Videocodec; [mime] für MediaCodec, [bitrateFactor] = Bitrate im Verhältnis zu H.264 bei gleicher Qualität. */
 @Serializable
-enum class VideoCodec(val label: String, val mime: String, val description: String) {
-    H264("H.264", "video/avc", "AVC – läuft überall"),
-    H265("H.265", "video/hevc", "HEVC – etwa 40 % kleiner bei gleicher Qualität"),
+enum class VideoCodec(val label: String, val mime: String, val description: String, val bitrateFactor: Double) {
+    H264("H.264", "video/avc", "AVC – läuft überall", 1.0),
+    H265("H.265", "video/hevc", "HEVC – etwa 40 % kleiner bei gleicher Qualität", 0.6),
+    AV1("AV1", "video/av01", "Sehr effizient, Kodierung langsam, nicht jeder Player", 0.5),
+    VP9("VP9", "video/x-vnd.on2.vp9", "Offener Codec für WebM", 0.65),
+}
+
+/** Videocontainer: Dateiformat, Endung, MIME-Typ und Tonformat darin. */
+@Serializable
+enum class VideoContainer(val label: String, val extension: String, val mime: String, val description: String) {
+    MP4("MP4", "mp4", "video/mp4", "Standard für Handy, Web und soziale Netzwerke"),
+    MOV("MOV", "mov", "video/quicktime", "QuickTime (Apple, Final Cut, Premiere)"),
+    MKV("MKV", "mkv", "video/x-matroska", "Matroska – offener Container (VLC, Kodi, Schnittprogramme)"),
+    WEBM("WebM", "webm", "video/webm", "Fürs Web (Browser), VP9 mit Opus-Ton"),
+    ;
+
+    /** Codecs, die dieser Container aufnimmt (unabhängig vom Gerät). */
+    val codecs: List<VideoCodec>
+        get() = when (this) {
+            MP4 -> listOf(VideoCodec.H264, VideoCodec.H265, VideoCodec.AV1)
+            MOV -> listOf(VideoCodec.H264, VideoCodec.H265)
+            MKV -> listOf(VideoCodec.H264, VideoCodec.H265, VideoCodec.VP9, VideoCodec.AV1)
+            WEBM -> listOf(VideoCodec.VP9)
+        }
+
+    /** Tonformat im Container: Opus in WebM, sonst AAC. */
+    val audioCodec: AudioCodec get() = if (this == WEBM) AudioCodec.OPUS else AudioCodec.AAC
+}
+
+@Serializable
+enum class AudioCodec(val label: String, val mime: String) {
+    AAC("AAC", "audio/mp4a-latm"),
+    OPUS("Opus", "audio/opus"),
+}
+
+/** Was exportiert wird: Video mit Ton oder nur der Ton. */
+@Serializable
+enum class ExportKind(val label: String) {
+    VIDEO("Video exportieren"),
+    AUDIO("Nur Audio exportieren"),
+}
+
+/** Format des reinen Audio-Exports. */
+@Serializable
+enum class AudioFileFormat(val label: String, val extension: String, val mime: String, val description: String) {
+    MP3("MP3", "mp3", "audio/mpeg", "Komprimiert, läuft überall (LAME-Encoder)"),
+    WAV("WAV", "wav", "audio/x-wav", "Unkomprimiert, verlustfrei"),
+}
+
+/** Abtastformat von WAV-Dateien. */
+@Serializable
+enum class WavEncoding(val label: String, val bitsPerSample: Int, val isFloat: Boolean) {
+    PCM_16("16 Bit", 16, false),
+    PCM_24("24 Bit", 24, false),
+    FLOAT_32("32 Bit Float", 32, true),
 }
 
 /** Bildqualität: Bits je Pixel und Bild (H.264); H.265 braucht etwa 60 % davon. */
@@ -52,6 +104,16 @@ data class ExportSettings(
     val audioSampleRate: Int? = null,
     /** Tonkanäle; null = wie in den Projekteinstellungen. */
     val audioChannels: AudioChannels? = null,
+    /** Video mit Ton oder nur Ton. */
+    val kind: ExportKind = ExportKind.VIDEO,
+    val container: VideoContainer = VideoContainer.MP4,
+    /** Untertitelspur ins Bild einbrennen (sonst nur als SRT-Datei exportierbar). */
+    val burnSubtitles: Boolean = true,
+    /** Zusätzlich eine SRT-Datei mit allen Untertiteln speichern. */
+    val exportSrt: Boolean = false,
+    val audioFormat: AudioFileFormat = AudioFileFormat.MP3,
+    val mp3BitrateKbps: Int = 192,
+    val wavEncoding: WavEncoding = WavEncoding.PCM_16,
 ) {
     /** Bildgröße mit geraden Kantenlängen. */
     val size: Resolution
@@ -75,17 +137,30 @@ data class ExportSettings(
         get() {
             videoBitrateKbps?.let { return (it.toLong() * 1000).coerceIn(MIN_VIDEO_KBPS * 1000L, MAX_VIDEO_KBPS * 1000L).toInt() }
             val s = size
-            val factor = if (codec == VideoCodec.H265) 0.6 else 1.0
+            val factor = codec.bitrateFactor
             return (s.width.toLong() * s.height * frameRate.fps * quality.bitsPerPixel * factor).toLong()
                 .coerceIn(500_000L, 200_000_000L).toInt()
         }
 
     val audioBitrate: Int get() = audioBitrateKbps * 1000
 
+    /** Dateiendung der Ausgabe. */
+    val extension: String get() = if (kind == ExportKind.AUDIO) audioFormat.extension else container.extension
+
+    val mime: String get() = if (kind == ExportKind.AUDIO) audioFormat.mime else container.mime
+
     /** Fehlermeldung für ungültige Einstellungen oder null. */
     fun validate(): String? {
+        if (kind == ExportKind.AUDIO) {
+            return when {
+                audioSampleRate != null && audioSampleRate !in AUDIO_SAMPLE_RATES -> "Abtastrate $audioSampleRate Hz wird nicht angeboten"
+                audioFormat == AudioFileFormat.MP3 && mp3BitrateKbps !in MP3_BITRATES -> "MP3-Bitrate $mp3BitrateKbps kbit/s wird nicht angeboten"
+                else -> null
+            }
+        }
         val s = size
         return when {
+            codec !in container.codecs -> "${codec.label} passt nicht in ${container.label} – möglich: ${container.codecs.joinToString { it.label }}"
             frameRate !in FRAME_RATES -> "Bildrate ${frameRate.label} wird nicht angeboten"
             audioBitrateKbps !in AUDIO_BITRATES -> "Audio-Bitrate $audioBitrateKbps kbit/s wird nicht angeboten"
             audioSampleRate != null && audioSampleRate !in AUDIO_SAMPLE_RATES -> "Abtastrate $audioSampleRate Hz wird nicht angeboten"
@@ -97,12 +172,33 @@ data class ExportSettings(
         }
     }
 
-    /** Geschätzte Dateigröße in Byte (Video + Audio + ~1 % Container). */
-    fun estimatedBytes(durationUs: Long): Long =
-        ((videoBitrate.toLong() + audioBitrate) * durationUs / 8_000_000.0 * 1.01).roundToLong()
+    /**
+     * Geschätzte Dateigröße in Byte (Video + Audio + ~1 % Container). Ohne [project] werden für
+     * WAV 48 kHz Stereo angenommen.
+     */
+    fun estimatedBytes(durationUs: Long, project: AudioSettings? = null): Long {
+        if (kind == ExportKind.AUDIO) {
+            return when (audioFormat) {
+                AudioFileFormat.MP3 -> (mp3BitrateKbps * 1000L * durationUs / 8_000_000.0 * 1.01).roundToLong()
+                AudioFileFormat.WAV -> {
+                    val rate = project?.let { audioSampleRateFor(it) } ?: audioSampleRate ?: 48_000
+                    val channels = project?.let { audioChannelsFor(it).count.coerceIn(1, 2) } ?: (audioChannels?.count?.coerceIn(1, 2) ?: 2)
+                    durationUs * rate / 1_000_000 * channels * (wavEncoding.bitsPerSample / 8) + 44
+                }
+            }
+        }
+        return ((videoBitrate.toLong() + audioBitrate) * durationUs / 8_000_000.0 * 1.01).roundToLong()
+    }
 
     val summary: String
-        get() = "${size.width} × ${size.height} · ${frameRate.label} · ${codec.label} · AAC ${audioBitrateKbps} kbit/s"
+        get() = if (kind == ExportKind.AUDIO) {
+            when (audioFormat) {
+                AudioFileFormat.MP3 -> "MP3 · $mp3BitrateKbps kbit/s"
+                AudioFileFormat.WAV -> "WAV · ${wavEncoding.label}"
+            }
+        } else {
+            "${container.label} · ${size.width} × ${size.height} · ${frameRate.label} · ${codec.label} · ${container.audioCodec.label} ${audioBitrateKbps} kbit/s"
+        }
 
     /** Tatsächliche Abtastrate und Kanäle des exportierten Tons (Einstellung oder Projekt). */
     fun audioSampleRateFor(project: AudioSettings): Int = audioSampleRate ?: project.sampleRate.takeIf { it in AUDIO_SAMPLE_RATES } ?: 48_000
@@ -119,6 +215,7 @@ data class ExportSettings(
          */
         val FRAME_RATES = listOf(FrameRate.FPS_24, FrameRate.FPS_25, FrameRate.FPS_30, FrameRate.FPS_50, FrameRate.FPS_60)
         val AUDIO_BITRATES = listOf(96, 128, 160, 192, 256, 320)
+        val MP3_BITRATES = listOf(128, 192, 256, 320)
         val AUDIO_SAMPLE_RATES = listOf(44_100, 48_000)
         const val MIN_VIDEO_KBPS = 500
         const val MAX_VIDEO_KBPS = 200_000

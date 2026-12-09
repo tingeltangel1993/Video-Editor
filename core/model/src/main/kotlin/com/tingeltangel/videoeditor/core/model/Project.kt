@@ -50,7 +50,13 @@ data class ProjectView(
 )
 
 @Serializable
-enum class MediaType { VIDEO, AUDIO, IMAGE }
+enum class MediaType {
+    VIDEO,
+    AUDIO,
+    IMAGE,
+    /** Text- oder Untertitelclip ohne Mediendatei ([Clip.text]); nie Typ eines Mediums im Pool. */
+    TEXT,
+}
 
 /**
  * Eine importierte Mediendatei im Medienpool. [uri] ist ein persistenter content://-URI;

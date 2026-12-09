@@ -207,6 +207,18 @@ void main() {
 """
 
     /**
+     * Text-Ebene: vormultipliziertes Bitmap (Zeile 0 oben) mit Deckkraft über das Bild legen.
+     */
+    const val TEXT_OVERLAY = """#version 300 es
+precision mediump float;
+in vec2 vUv;
+out vec4 fragColor;
+uniform sampler2D uTex;
+uniform float uOpacity;
+void main() { fragColor = texture(uTex, vec2(vUv.x, 1.0 - vUv.y)) * uOpacity; }
+"""
+
+    /**
      * Übergang zwischen zwei vollflächigen, vormultiplizierten Ebenen (uA = vorher, uB = nachher).
      * Fehlt eine Seite, ist sie durchsichtig (Ebenen darunter) oder bei Fades schwarz.
      */
