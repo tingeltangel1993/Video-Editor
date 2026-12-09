@@ -192,7 +192,9 @@ class ExportOriginalSourceUiTest {
             val summary = compose.text("export_summary")
             log("HEVC: $summary · Codec „${item("Video-Codec")}“ (H.265-Encoder vorhanden: $canHevc) · Bitrate „${item("Videobitrate")}“")
             assertTrue(summary, summary.startsWith("1080 × 1920 · 30 fps"))
-            assertTrue("29,97 → 30 als Anpassung angezeigt: ${item("Bildrate")}", item("Bildrate").startsWith("≈") && item("Bildrate").contains("29,97"))
+            // Android meldet für diese Datei teils genau 30 fps (dann ✓), sonst 29,97 → 30 als Anpassung (≈)
+            val rate = item("Bildrate")
+            assertTrue(rate, (rate.startsWith("✓") && rate.contains("30 fps")) || (rate.startsWith("≈") && rate.contains("29,97")))
             if (canHevc) {
                 assertTrue(item("Video-Codec"), item("Video-Codec").startsWith("✓") || compose.exists(hasTestTag("export_original_Gerät")))
             } else {
