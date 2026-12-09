@@ -197,8 +197,14 @@ private fun FocusHeader(
     compact: Boolean,
 ) {
     val timeline = project.timeline
-    val isVideo = track.type == TrackType.VIDEO
-    val accent = if (isVideo) VeColors.TrackVideoLabel else VeColors.TrackAudioLabel
+    // Bild-Spuren (Video, Text, Untertitel): Sichtbarkeit; Audiospuren: stumm/solo
+    val isVideo = track.type != TrackType.AUDIO
+    val accent = when (track.type) {
+        TrackType.VIDEO -> VeColors.TrackVideoLabel
+        TrackType.AUDIO -> VeColors.TrackAudioLabel
+        TrackType.TEXT -> VeColors.TrackTextLabel
+        TrackType.SUBTITLE -> VeColors.TrackSubtitleLabel
+    }
     val index = timeline.tracks.indexOfFirst { it.id == track.id }
     Row(
         Modifier
@@ -243,7 +249,7 @@ private fun FocusHeader(
                 )
             }
             Text(
-                "${if (isVideo) "Videospur" else "Audiospur"} · ${track.clips.size} ${if (track.clips.size == 1) "Clip" else "Clips"}",
+                "${when (track.type) { TrackType.VIDEO -> "Videospur"; TrackType.AUDIO -> "Audiospur"; TrackType.TEXT -> "Textspur"; TrackType.SUBTITLE -> "Untertitelspur" }} · ${track.clips.size} ${if (track.clips.size == 1) "Clip" else "Clips"}",
                 style = MaterialTheme.typography.labelSmall,
                 color = VeColors.TextSecondary,
                 maxLines = 1,

@@ -167,10 +167,11 @@ private fun rememberFontFamily(font: FontInfo?): FontFamily {
     val context = LocalContext.current
     return remember(font?.id, font?.filePath, font?.assetPath) {
         runCatching {
+            val file = font?.filePath
+            val asset = font?.assetPath
             when {
-                font == null -> FontFamily.Default
-                font.filePath != null -> FontFamily(Font(File(font.filePath)))
-                font.assetPath != null -> FontFamily(Font(font.assetPath, context.assets))
+                file != null -> FontFamily(Font(File(file)))
+                asset != null -> FontFamily(Font(asset, context.assets))
                 else -> FontFamily.Default
             }
         }.getOrDefault(FontFamily.Default)
@@ -335,7 +336,7 @@ private fun TextContentField(clipId: String, text: String, focusRequest: Int, on
 
 /** Schriftwahl mit Live-Vorschau jeder Schrift, Import eigener TTF/OTF. */
 @Composable
-private fun FontPicker(fonts: List<FontInfo>, selectedId: String, onPick: (String) -> Unit, onImport: () -> Unit, onDelete: (String) -> Unit) {
+private fun FontPicker(fonts: List<FontInfo>, selectedId: String, onPick: (String) -> Unit, onImport: () -> Unit, onDelete: (String) -> Unit, tagPrefix: String = "text_font") {
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -350,7 +351,7 @@ private fun FontPicker(fonts: List<FontInfo>, selectedId: String, onPick: (Strin
                     .border(1.dp, if (selected) VeColors.Accent else Color.Transparent, RoundedCornerShape(8.dp))
                     .clickable { onPick(font.id) }
                     .semantics { contentDescription = "Schrift ${font.label}"; this.selected = selected }
-                    .testTag("text_font_${font.id}")
+                    .testTag("${tagPrefix}_${font.id}")
                     .padding(horizontal = 10.dp, vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -366,7 +367,7 @@ private fun FontPicker(fonts: List<FontInfo>, selectedId: String, onPick: (Strin
                 .clip(RoundedCornerShape(8.dp))
                 .background(VeColors.SurfaceHigh)
                 .clickable(onClick = onImport)
-                .testTag("text_font_import")
+                .testTag("${tagPrefix}_import")
                 .padding(horizontal = 10.dp, vertical = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -685,7 +686,7 @@ fun GlobalSubtitleStyleDialog(project: Project, fonts: List<FontInfo>, actions: 
                             .padding(horizontal = 6.dp),
                     )
                 }
-                FontPicker(fonts, style.fontId, onPick = { id -> actions.onGlobalStyle("font") { it.copy(style = it.style.copy(fontId = id)) } }, onImport = actions.onImportFont, onDelete = actions.onDeleteFont)
+                FontPicker(fonts, style.fontId, onPick = { id -> actions.onGlobalStyle("font") { it.copy(style = it.style.copy(fontId = id)) } }, onImport = actions.onImportFont, onDelete = actions.onDeleteFont, tagPrefix = "global_font")
                 FormatRow(style) { key, t -> actions.onGlobalStyle(key) { it.copy(style = t(it.style)) } }
                 LookSlider("Größe", style.sizePt, TextStyle.MIN_SIZE, 160f, TextStyle.SUBTITLE.sizePt, "${style.sizePt.roundToInt()} pt", "Untertitel Schriftgröße") { v ->
                     actions.onGlobalStyle("size") { it.copy(style = it.style.copy(sizePt = v)) }

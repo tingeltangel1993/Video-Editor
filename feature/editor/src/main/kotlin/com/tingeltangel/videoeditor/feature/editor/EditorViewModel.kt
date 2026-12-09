@@ -1972,8 +1972,8 @@ class EditorViewModel(
         val project = _uiState.value.project ?: return
         val clip = selectedText() ?: return
         val position = playheadFrame()
-        val frame = TextRendering.frameAt(clip, position.coerceIn(clip.startUs, clip.endUs - 1), project.timeline.subtitleStyle)
-        val base = frame?.transform ?: if (clip.text?.useGlobalStyle == true) project.timeline.subtitleStyle.transform else clip.look.transform
+        // Grundposition ohne Ein-/Ausblend-Versatz (sonst wanderte der Versatz in die Position)
+        val base = if (clip.text?.useGlobalStyle == true) project.timeline.subtitleStyle.transform else clip.lookAtTimeline(position.coerceIn(clip.startUs, clip.endUs - 1)).transform
         setTextTransform(TransformParam.POSITION_X, ((base.positionX + dx) * 100f).coerceIn(-100f, 100f))
         val after = _uiState.value.project?.timeline?.findClip(clip.id) ?: return
         val baseY = if (after.text?.useGlobalStyle == true) _uiState.value.project!!.timeline.subtitleStyle.positionY else after.lookAtTimeline(position.coerceIn(after.startUs, after.endUs - 1)).transform.positionY

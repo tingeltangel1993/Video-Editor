@@ -321,7 +321,7 @@ private fun OptionsSection(project: Project, settings: ExportSettings, caps: Exp
     Column(
         Modifier.fillMaxWidth().padding(top = 14.dp).clip(RoundedCornerShape(10.dp)).background(VeColors.SurfaceRaised).padding(12.dp),
     ) {
-        Text("${settings.container.label} · ${size.width} × ${size.height} · ${settings.frameRate.label} · ${settings.codec.label} ${mbit(settings.videoBitrate)}", style = MaterialTheme.typography.bodyMedium, color = VeColors.TextPrimary, modifier = Modifier.testTag("export_summary"))
+        Text("${size.width} × ${size.height} · ${settings.frameRate.label} · ${settings.codec.label} ${mbit(settings.videoBitrate)} · ${settings.container.label}", style = MaterialTheme.typography.bodyMedium, color = VeColors.TextPrimary, modifier = Modifier.testTag("export_summary"))
         Text(
             "${settings.container.audioCodec.label} ${settings.audioBitrateKbps} kbit/s ${if (opus) "48" else if (rate == 44_100) "44,1" else "${rate / 1000}"} kHz ${channels.label} · Länge ${formatDuration(duration / 1000)} · ca. ${formatBytes(settings.estimatedBytes(duration))}",
             style = MaterialTheme.typography.bodySmall,

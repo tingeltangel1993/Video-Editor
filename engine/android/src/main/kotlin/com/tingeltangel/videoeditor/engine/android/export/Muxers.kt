@@ -86,8 +86,8 @@ internal class MatroskaMuxer(file: File, private val frameDurationNs: Long, docT
         return writer.addTrack(track) - 1
     }
 
-    private fun video(format: MediaFormat, codecId: String, private: ByteArray?) = MatroskaWriter.VideoTrack(
-        codecId, private, format.getInteger(MediaFormat.KEY_WIDTH), format.getInteger(MediaFormat.KEY_HEIGHT), frameDurationNs,
+    private fun video(format: MediaFormat, codecId: String, codecPrivate: ByteArray?) = MatroskaWriter.VideoTrack(
+        codecId, codecPrivate, format.getInteger(MediaFormat.KEY_WIDTH), format.getInteger(MediaFormat.KEY_HEIGHT), frameDurationNs,
     )
 
     private fun le64(b: ByteArray): Long = if (b.size >= 8) ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN).long else 0L

@@ -1,6 +1,23 @@
 package com.tingeltangel.videoeditor.screenshots
 
 import com.tingeltangel.videoeditor.core.data.LutInfo
+import com.tingeltangel.videoeditor.core.model.AudioFileFormat
+import com.tingeltangel.videoeditor.core.model.ExportKind
+import com.tingeltangel.videoeditor.core.model.SubtitleEdits
+import com.tingeltangel.videoeditor.core.model.TextAnimation
+import com.tingeltangel.videoeditor.core.model.TextEdits
+import com.tingeltangel.videoeditor.core.model.TextStyle
+import com.tingeltangel.videoeditor.core.model.VideoContainer
+import com.tingeltangel.videoeditor.core.model.WavEncoding
+import com.tingeltangel.videoeditor.engine.api.text.SpeechModel
+import com.tingeltangel.videoeditor.engine.api.text.StaticFontCatalog
+import com.tingeltangel.videoeditor.engine.api.text.TranscriptionPhase
+import com.tingeltangel.videoeditor.engine.api.text.TranscriptionState
+import com.tingeltangel.videoeditor.feature.editor.AutoSubtitlesDialog
+import com.tingeltangel.videoeditor.feature.editor.GlobalSubtitleStyleDialog
+import com.tingeltangel.videoeditor.feature.editor.SubtitleEditDialog
+import com.tingeltangel.videoeditor.feature.editor.TextActions
+import com.tingeltangel.videoeditor.feature.editor.TextTab
 import com.tingeltangel.videoeditor.core.model.AudioEffect
 import com.tingeltangel.videoeditor.core.model.BuiltInLuts
 import com.tingeltangel.videoeditor.core.model.ClipLook
@@ -608,6 +625,69 @@ class ScreenshotTest {
 
     // endregion
 
+    // region Text, Untertitel, Exportformate (1.6.0)
+
+    @Test
+    fun editor_text_panel() = editorSnap(PORTRAIT, "editor_text_panel", SampleData.textState(TextTab.TEXT))
+
+    @Test
+    fun editor_text_style() = editorSnap(PORTRAIT, "editor_text_style", SampleData.textState(TextTab.STYLE))
+
+    @Test
+    fun editor_text_animation() = editorSnap(PORTRAIT, "editor_text_animation", SampleData.textState(TextTab.ANIMATION))
+
+    @Test
+    fun editor_text_landscape() = editorSnap(LANDSCAPE, "editor_text_landscape", SampleData.textState(TextTab.POSITION))
+
+    @Test
+    fun editor_subtitle_selected() = editorSnap(PORTRAIT, "editor_subtitle_selected", SampleData.textState(TextTab.STYLE, subtitle = true))
+
+    @Test
+    fun subtitle_edit_dialog() = snap(PORTRAIT, "subtitle_edit_dialog") {
+        val s = SampleData.textState(TextTab.TEXT, subtitle = true)
+        SubtitleEditDialog(s.project!!, s.selectedClipIds.first(), SampleData.playback.positionUs, TextActions())
+    }
+
+    @Test
+    fun subtitle_global_style() = snap(PORTRAIT, "subtitle_global_style") {
+        val s = SampleData.textState(TextTab.TEXT, subtitle = true)
+        GlobalSubtitleStyleDialog(s.project!!, s.fonts, TextActions())
+    }
+
+    @Test
+    fun auto_subtitles_dialog() = snap(PORTRAIT, "auto_subtitles_dialog") {
+        val s = SampleData.textState(TextTab.TEXT).copy(
+            speechAvailable = true,
+            speechModels = listOf(
+                SpeechModel("tiny", "Tiny", "Sehr schnell, für klare Sprache", 32_200_000, installed = false),
+                SpeechModel("base", "Base", "Empfohlen: guter Kompromiss", 59_700_000, installed = true),
+                SpeechModel("small", "Small", "Genauer, deutlich langsamer", 190_100_000, installed = false),
+            ),
+            transcription = TranscriptionState.Running(TranscriptionPhase.RECOGNIZING, 0.42f, "de", 17, 31_000),
+        )
+        AutoSubtitlesDialog(s.project!!, s, TextActions())
+    }
+
+    @Test
+    fun export_containers() = snap(PORTRAIT, "export_containers") {
+        val s = SampleData.exportState().let { it.copy(exportSettings = it.exportSettings.copy(container = VideoContainer.MKV, exportSrt = true)) }
+        ExportPanel(SampleData.textProject, s, ExportState.Idle, ExportActions(), Modifier.padding(12.dp))
+    }
+
+    @Test
+    fun export_audio_only() = snap(PORTRAIT, "export_audio_only") {
+        val s = SampleData.exportState().let { it.copy(exportSettings = it.exportSettings.copy(kind = ExportKind.AUDIO, audioFormat = AudioFileFormat.WAV, wavEncoding = WavEncoding.PCM_24)) }
+        ExportPanel(SampleData.multitrack, s, ExportState.Idle, ExportActions(), Modifier.padding(12.dp))
+    }
+
+    @Test
+    fun export_audio_only_landscape() = snap(LANDSCAPE, "export_audio_only_landscape") {
+        val s = SampleData.exportState().let { it.copy(exportSettings = it.exportSettings.copy(kind = ExportKind.AUDIO)) }
+        ExportPanel(SampleData.multitrack, s, ExportState.Idle, ExportActions(), Modifier.padding(12.dp))
+    }
+
+    // endregion
+
     @Test
     fun export_options_custom() = snap(PORTRAIT, "export_options_custom") {
         val state = SampleData.exportState().let { it.copy(exportSettings = it.exportSettings.copy(resolution = ExportResolution.CUSTOM, customWidth = 1440, customHeight = 1440, codec = VideoCodec.H265, frameRate = FrameRate.FPS_60)) }
@@ -965,10 +1045,42 @@ private object SampleData {
             listOf(
                 EncoderInfo(VideoCodec.H264, "OMX.qcom.video.encoder.avc", true, 4096, 2176),
                 EncoderInfo(VideoCodec.H265, "OMX.qcom.video.encoder.hevc", true, 4096, 2176),
+                EncoderInfo(VideoCodec.VP9, "c2.android.vp9.encoder", false, 2048, 2048),
             ),
             "c2.android.aac.encoder",
+            opusEncoder = true,
+            sdk = 34,
+            mp3Encoder = "LAME 3.100",
         ),
     )
+
+    /** Projekt mit Text (Textspur) und Untertiteln (Untertitelspur). */
+    val textProject: Project by lazy {
+        var t = multitrack.timeline
+        val at = playback.positionUs - 600_000
+        t = TextEdits.addText(t, "Sommer am See", at, TextStyle(fontId = "montserrat", sizePt = 96f, bold = true, outlineWidth = 3f, shadow = true), 4_000_000) { "text-1" }.first
+        t = TextEdits.setAnimation(t, setOf("text-1"), true, TextAnimation.FADE, 600_000)!!
+        var n = 0
+        t = SubtitleEdits.addSegments(
+            t,
+            listOf(
+                SubtitleEdits.Segment(at - 2_000_000, at + 400_000, "Heute fahren wir an den See"),
+                SubtitleEdits.Segment(at + 400_000, at + 2_600_000, "und schauen uns den Sonnenuntergang an"),
+                SubtitleEdits.Segment(at + 2_900_000, at + 5_000_000, "Das Wasser ist noch warm"),
+            ),
+        ) { "sub-${n++}" }!!.first
+        multitrack.copy(timeline = t)
+    }
+
+    fun textState(tab: TextTab, subtitle: Boolean = false): EditorUiState {
+        val base = editorState(category = ToolCategory.TEXT)
+        return base.copy(
+            project = textProject,
+            selectedClipIds = setOf(if (subtitle) "sub-1" else "text-1"),
+            textTab = tab,
+            fonts = StaticFontCatalog().fonts.value,
+        )
+    }
 
     /** Keyframes: Videoclip unter dem Abspielkopf wächst (Ease In/Out), Ton wird leiser. */
     fun keyframeState(volume: Boolean = false): EditorUiState {
