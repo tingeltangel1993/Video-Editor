@@ -28,7 +28,7 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: NDK und CMake installieren (native Bibliotheken: LAME, whisper.cpp)
+      - name: "NDK und CMake installieren (native Bibliotheken LAME und whisper.cpp)"
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.2.12479018" "cmake;3.22.1" > /dev/null
@@ -85,6 +85,17 @@ jobs:
           "$ADB" shell settings put secure immersive_mode_confirmations confirmed
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
 
+      - name: Sprachmodell und Sprachproben für die Gerätetests
+        run: |
+          # Whisper-Modell (mehrsprachig, base, 5 Bit) – im Test aus /data/local/tmp übernommen wie ein Import
+          curl -sSL --fail --retry 3 -o whisper-base.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q5_1.bin
+          ls -la whisper-base.bin
+          adb push whisper-base.bin /data/local/tmp/ve-whisper-base.bin > /dev/null
+          # Deutsche Sprachprobe (Sprachsynthese), englische Probe liegt in den Test-Assets (JFK, whisper.cpp)
+          sudo apt-get install -y -qq espeak-ng > /dev/null 2>&1 || true
+          espeak-ng -v de -s 135 -w de.wav "Guten Morgen. Heute schneiden wir gemeinsam ein kurzes Video. Die Untertitel werden automatisch auf dem Telefon erkannt." && adb push de.wav /data/local/tmp/ve-speech-de.wav > /dev/null || echo "espeak-ng nicht verfügbar"
+          adb shell chmod 644 /data/local/tmp/ve-* || true
+
       - name: Gerätetests ausführen
         run: |
           adb logcat -G 16M || true
@@ -93,7 +104,7 @@ jobs:
           ./gradlew --no-daemon connectedDebugAndroidTest -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true 2>&1 | tee device-tests.log || touch device-tests-failed
           mkdir -p device-screens
           adb pull /sdcard/Android/data/com.tingeltangel.videoeditor.debug/files/test-screenshots device-screens/ || true
-          adb logcat -d DeviceTest:I TestRunner:I Timeline:D ExoPlayerImpl:E VideoPreview:I Export:I System.err:W "*:E" > device-logcat.txt || true
+          adb logcat -d DeviceTest:I TestRunner:I Timeline:D ExoPlayerImpl:E VideoPreview:I Export:I Speech:I Whisper:W Fonts:I System.err:W "*:E" > device-logcat.txt || true
 
       - name: Release-APK prüfen (Signatur, Installation, Start)
         run: |
