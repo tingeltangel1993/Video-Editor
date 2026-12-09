@@ -87,6 +87,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -284,27 +285,33 @@ class EditorViewModel(
         }
     }
 
+    /**
+     * Zustand der Oberfläche nur auf dem Hauptthread ändern: Gespeichert wird im Hintergrund, die
+     * Anzeige (Speicherstand) folgt auf dem UI-Thread.
+     */
+    private suspend fun onMain(block: () -> Unit) = withContext(Dispatchers.Main.immediate) { block() }
+
     /** Schreibt [project] samt aktueller Ansicht; meldet Erfolg (bei Hand) bzw. Fehler. */
     private suspend fun writeProject(project: Project, manual: Boolean) {
         val view = currentView()
-        _uiState.update { it.copy(saveStatus = it.saveStatus.copy(saving = true)) }
+        onMain { _uiState.update { it.copy(saveStatus = it.saveStatus.copy(saving = true)) } }
         val result = runCatching { repository.saveProject(project.copy(view = view)) }
         result.onSuccess {
             savedRevision = maxOf(savedRevision, project.revision)
             savedView = view
-            _uiState.update { state ->
+            onMain { _uiState.update { state ->
                 state.copy(
                     saveStatus = SaveStatus(
                         lastSavedAt = System.currentTimeMillis(),
                         unsaved = (state.project?.revision ?: 0L) > savedRevision,
                     ),
                 )
-            }
-            if (manual) message("Projekt gespeichert")
+            } }
+            if (manual) onMain { message("Projekt gespeichert") }
         }.onFailure { error ->
             val reason = error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
-            _uiState.update { it.copy(saveStatus = it.saveStatus.copy(saving = false, error = reason, unsaved = true)) }
-            message("Speichern fehlgeschlagen: $reason. Deine Änderungen sind noch im Editor – erneut versuchen mit „Speichern“.")
+            onMain { _uiState.update { it.copy(saveStatus = it.saveStatus.copy(saving = false, error = reason, unsaved = true)) } }
+            onMain { message("Speichern fehlgeschlagen: $reason. Deine Änderungen sind noch im Editor – erneut versuchen mit „Speichern“.") }
             // Beim nächsten Intervall automatisch erneut versuchen (sofern nichts Neueres wartet)
             pendingSave.compareAndSet(null, project)
         }
@@ -498,7 +505,9 @@ class EditorViewModel(
         viewModelScope.launch {
             val known = _uiState.value.project?.mediaPool?.mapTo(HashSet()) { it.uri }.orEmpty()
             val report = withContext(Dispatchers.IO) {
-                imp.prepare(uris, known) { done, total -> _uiState.update { it.copy(importStatus = "Übernehme ${minOf(done + 1, total)} von $total …") } }
+                imp.prepare(uris, known) { done, total ->
+                    viewModelScope.launch { _uiState.update { it.copy(importStatus = "Übernehme ${minOf(done + 1, total)} von $total …") } }
+                }
             }
             val current = _uiState.value.project
             if (current != null && report.imported.isNotEmpty()) {
@@ -1763,6 +1772,8 @@ class EditorViewModel(
 
     /** Fortschritt, Restzeit und Ergebnis des Exports (läuft App-weit, auch nach dem Schließen des Editors). */
     val exportState: StateFlow<ExportState> = engine.exporter.state
+        // Die Export-Engine meldet aus ihrem Arbeitsthread; die Oberfläche bekommt den Stand auf dem Hauptthread
+        .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, engine.exporter.state.value)
 
     private var lastExportSettings: ExportSettings? = null
 
