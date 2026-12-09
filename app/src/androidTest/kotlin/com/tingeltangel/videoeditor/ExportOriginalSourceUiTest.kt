@@ -79,6 +79,8 @@ class ExportOriginalSourceUiTest {
             arrayOf(MediaStore.Video.Media._ID), "${MediaStore.Video.Media.DISPLAY_NAME} = ?", arrayOf(name), null,
         )?.use { c -> if (c.moveToFirst()) Uri.withAppendedPath(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), c.getLong(0).toString()) else null }
 
+    private fun MediaFormat.intOrNull(key: String) = if (containsKey(key)) getInteger(key) else null
+
     private class Measured(val width: Int, val height: Int, val fps: Double, val videoMime: String, val videoBitrate: Int?, val sampleRate: Int, val channels: Int, val audioBitrate: Int?)
 
     /** Misst die exportierte Datei: Spuren, Bildrate aus den Zeitstempeln, Tonformat. */
@@ -105,9 +107,12 @@ class ExportOriginalSourceUiTest {
         val fps = (sorted.size - 1) * 1_000_000.0 / (sorted.last() - sorted.first())
         val v = video!!
         val a = audio!!
-        fun MediaFormat.intOrNull(key: String) = if (containsKey(key)) getInteger(key) else null
+        // Hochkant kann quer kodiert und als gedreht markiert sein (Encoder ohne Hochkant-Größen): angezeigte Größe
+        val rotation = v.intOrNull(MediaFormat.KEY_ROTATION) ?: 0
+        val w = v.getInteger(MediaFormat.KEY_WIDTH)
+        val h = v.getInteger(MediaFormat.KEY_HEIGHT)
         return Measured(
-            v.getInteger(MediaFormat.KEY_WIDTH), v.getInteger(MediaFormat.KEY_HEIGHT), fps, v.getString(MediaFormat.KEY_MIME)!!, v.intOrNull(MediaFormat.KEY_BIT_RATE),
+            if (rotation % 180 != 0) h else w, if (rotation % 180 != 0) w else h, fps, v.getString(MediaFormat.KEY_MIME)!!, v.intOrNull(MediaFormat.KEY_BIT_RATE),
             a.getInteger(MediaFormat.KEY_SAMPLE_RATE), a.getInteger(MediaFormat.KEY_CHANNEL_COUNT), a.intOrNull(MediaFormat.KEY_BIT_RATE),
         )
     }
