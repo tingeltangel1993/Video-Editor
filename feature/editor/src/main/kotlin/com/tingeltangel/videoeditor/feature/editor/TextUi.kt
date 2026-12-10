@@ -252,11 +252,13 @@ fun TextPanel(project: Project, state: EditorUiState, playback: PlaybackState, a
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
             )
         }
+        // Jeder Reiter beginnt oben (eigener Bildlauf je Reiter)
+        val scroll = androidx.compose.runtime.key(state.textTab) { rememberScrollState() }
         Column(
             Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scroll)
                 .padding(horizontal = 10.dp, vertical = 4.dp),
         ) {
             when (state.textTab) {

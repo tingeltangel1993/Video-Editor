@@ -291,8 +291,13 @@ class AndroidSpeechRecognizer private constructor(context: Context) : SpeechReco
                     val chunkEndUs = range.first + (chunkStart + cut).toLong() * 1_000_000 / RATE
                     for (i in 0 until rc) {
                         val text = clean(decodeUtf8(WhisperNative.nativeText(handle, i))) ?: continue
-                        val start = (chunkUs + WhisperNative.nativeStartMs(handle, i) * 1000).coerceIn(chunkUs, chunkEndUs)
-                        val end = (chunkUs + WhisperNative.nativeEndMs(handle, i) * 1000).coerceIn(start, chunkEndUs)
+                        // Whisper-Zeiten sind in Stille oft zu weit gefasst (z. B. ab 0 bei Ton, der später
+                        // beginnt): auf den hörbaren Teil des Segments eingrenzen
+                        val s0 = (WhisperNative.nativeStartMs(handle, i) * RATE / 1000).toInt().coerceIn(0, cut)
+                        val s1 = (WhisperNative.nativeEndMs(handle, i) * RATE / 1000).toInt().coerceIn(s0, cut)
+                        val (a, b) = audible(chunk, s0, s1)
+                        val start = (chunkUs + a.toLong() * 1_000_000 / RATE).coerceIn(chunkUs, chunkEndUs)
+                        val end = (chunkUs + b.toLong() * 1_000_000 / RATE).coerceIn(start, chunkEndUs)
                         if (end > start) segments += TranscriptSegment(start, end, text)
                     }
                 }
@@ -305,6 +310,31 @@ class AndroidSpeechRecognizer private constructor(context: Context) : SpeechReco
         } finally {
             WhisperNative.nativeClose(handle)
         }
+    }
+
+    /**
+     * Hörbarer Teil von [from, to): erstes und letztes 20-ms-Fenster über der Schwelle (15 % des
+     * lautesten Fensters, mindestens −46 dBFS), mit 80 ms Rand. Ohne Ton bleibt der Bereich.
+     */
+    private fun audible(pcm: FloatArray, from: Int, to: Int): Pair<Int, Int> {
+        val window = RATE / 50
+        if (to - from < window * 2) return from to to
+        val levels = ArrayList<Double>()
+        var p = from
+        while (p + window <= to) {
+            var sum = 0.0
+            for (i in p until p + window) sum += pcm[i] * pcm[i]
+            levels += sqrt(sum / window)
+            p += window
+        }
+        val threshold = maxOf(0.005, (levels.maxOrNull() ?: 0.0) * 0.15)
+        val first = levels.indexOfFirst { it > threshold }
+        val last = levels.indexOfLast { it > threshold }
+        if (first < 0) return from to to
+        val pad = RATE * 8 / 100
+        val a = (from + first * window - pad).coerceIn(from, to)
+        val b = (from + (last + 1) * window + pad).coerceIn(a, to)
+        return a to b
     }
 
     /** Leiseste Stelle (50-ms-Fenster) in den letzten [SEARCH_SECONDS] s als Schnitt. */

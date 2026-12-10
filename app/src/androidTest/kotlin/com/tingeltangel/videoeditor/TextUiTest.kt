@@ -108,9 +108,10 @@ class TextUiTest {
         Thread.sleep(800)
     }
 
+    /** Antippen über die Bedienungshilfe-Aktion (unabhängig davon, ob der Knopf gerade im Bild ist). */
     private fun tag(tag: String) {
         runCatching { compose.onNodeWithTag(tag, useUnmergedTree = true).performScrollTo() }
-        compose.onNodeWithTag(tag, useUnmergedTree = true).performClick()
+        compose.onNodeWithTag(tag, useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
     }
 
