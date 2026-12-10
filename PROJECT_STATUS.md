@@ -1,23 +1,25 @@
 # Video Editor – Projektstatus
 
-**Version:** 1.6.0 (Texteditor, automatische Untertitel, neue Export- und Audioformate)
+**Version:** 1.7.0 (Masken: Formen, Freihand, weiche Kante, Animation)
 **Stand:** 10.12.2026
 **Plattform:** Android 8.0+ (minSdk 26, targetSdk 35) · Kotlin 2.1 · Jetpack Compose (Material 3) · Media3 1.6 · NDK 27 (whisper.cpp, LAME)
 
 ---
 
-## Aktuelle Version 1.6.0 auf einen Blick
+## Aktuelle Version 1.7.0 auf einen Blick
 
 | | |
 |---|---|
-| **APK** | Vorab-Release **`build-101`** im Repository `tingeltangel1993/Video-Editor`, Datei **`VideoEditor-101.apk`** (Version 1.6.0) – <https://github.com/tingeltangel1993/Video-Editor/releases/download/build-101/VideoEditor-101.apk> |
-| **Gebaut von** | CI-Lauf 101, Commit `0fb7ca5` |
-| **Prüfsumme** | SHA-256 `167edaf4d2e66b7c605bd97b3368ea0f09a76ce1a8058d1bdfbce475e3bede71` (13 598 143 Byte) |
-| **Paket** | `com.tingeltangel.videoeditor`, versionCode 18, versionName 1.6.0, minSdk 26, targetSdk 35, R8-verkleinert, **ca. 14 MB** (vorher 2,5 MB – fast alles davon ist die Spracherkennung whisper.cpp für zwei Prozessorarten) |
+| **APK** | Vorab-Release **`build-104`** im Repository `tingeltangel1993/Video-Editor`, Datei **`VideoEditor-104.apk`** (Version 1.7.0) – <https://github.com/tingeltangel1993/Video-Editor/releases/download/build-104/VideoEditor-104.apk> |
+| **Gebaut von** | CI-Lauf 104, Commit `e3f36d8` |
+| **Prüfsumme** | SHA-256 `ca015101a1b1779895703a0fb39b880a6933f20f2b8c7b70b975dac51b2a114d` (13 650 919 Byte) |
+| **Paket** | `com.tingeltangel.videoeditor`, versionCode 19, versionName 1.7.0, minSdk 26, targetSdk 35, R8-verkleinert, ca. 14 MB |
 | **Signatur** | APK Signature Scheme v2, öffentlicher Vorschau-Schlüssel `keystore/preview.jks` (nicht für den Play Store); installiert sich als Update über alle 1.x-Versionen, Projekte bleiben erhalten |
 | **Installationsprüfung** | In jedem CI-Lauf automatisch: `apksigner verify`, `adb install -r` → „Success“, Kaltstart der `MainActivity` ohne Absturz (`Release-Pruefung-<Nr>.txt`) |
-| **Tests** | 191 Unit-Tests (JVM), 103 Screenshot-Zustände (Paparazzi), **74 von 74 Gerätetests bestanden** auf dem Emulator (Android 10, x86_64) – **nicht** auf dem Samsung Galaxy S23 Ultra (siehe „Bekannte Einschränkungen“) |
+| **Tests** | 204 Unit-Tests (JVM), 108 Screenshot-Zustände (Paparazzi), **84 von 84 Gerätetests bestanden** auf dem Emulator (Android 10, x86_64) – **nicht** auf dem Samsung Galaxy S23 Ultra (siehe „Bekannte Einschränkungen“) |
 
+**Version 1.6.0** (Texteditor, automatische Untertitel, Exportformate) liegt als `VideoEditor-101.apk` im Vorab-Release
+`build-101` (SHA-256 `167edaf4d2e66b7c605bd97b3368ea0f09a76ce1a8058d1bdfbce475e3bede71`).
 **Version 1.5.0** (Originalquelle, Speichern, Galerie-Import) liegt als `VideoEditor-94.apk` im Vorab-Release
 `build-94` (SHA-256 `0d35bc8d2b10894b46b71e97b53c9943f61ce74b61b199da4c36d12dd8ddafcf`).
 **Version 1.4.0** (Vorschau-Editor für Farbe und Effekte) liegt als `VideoEditor-87.apk` im Vorab-Release
@@ -38,7 +40,7 @@ veröffentlicht bei Erfolg `VideoEditor-<Version>.apk` als „Latest release“.
 nur Software-Encoder). Auf echter Hardware ist die App noch nicht gemessen worden – siehe
 „Bekannte Einschränkungen“.
 
-## Funktionsübersicht (Stand 1.6.0, tatsächlich geprüft)
+## Funktionsübersicht (Stand 1.7.0, tatsächlich geprüft)
 
 ✅ = funktioniert und ist durch automatische Tests auf dem Emulator belegt · ⚠️ = funktioniert mit
 Einschränkung · ⛔ = nur als Platzhalter vorhanden (siehe unten)
@@ -63,6 +65,7 @@ Einschränkung · ⛔ = nur als Platzhalter vorhanden (siehe unten)
 | **Videovorschau** | ⚠️ | GPU-Vorschau mit allen Ebenen, Effekten und Übergängen; höchstens 8 Video-Dekoder gleichzeitig. Auf dem Emulator bei mehreren Blur-Effekten in Full HD langsam (Bilder werden übersprungen, Ton läuft weiter) | `VideoEffectsDeviceTest`, `LongProjectDeviceTest` |
 | **Audio-/Videosynchronisation** | ✅ | Vorschau: Bild folgt der Audio-Uhr (gemessen 0 bis −12 ms nach 5 min Wiedergabe); Export: Ton auf das Sample genau (−12 Samples bei 44,1 kHz, über 70 s ohne Drift) | `LongProjectDeviceTest`, `ExportDeviceTest` |
 | **Export** | ⚠️ | Container und Audio-Export siehe oben; MP4, H.264 (H.265 wenn vorhanden), AAC, 1080p/4K/individuell, 16:9/9:16/1:1, 24–60 fps, Bitrate, Fortschritt, Restzeit, Abbruch, Mediathek, Vordergrund-Dienst; Abtastrate (44,1/48 kHz) und Mono/Stereo wählbar. **„Originalquelle“** übernimmt Auflösung, Seitenverhältnis, Bildrate, Codec, Videobitrate, Abtastrate, Kanäle und Audiobitrate aus der Datei des Hauptvideos (nächstbeste Einstellung mit Begründung) – der Export verwendet sie nachweislich. Auf dem Emulator nur H.264 bis 1080p | `ExportDeviceTest`, `ExportUiTest`, `ExportOriginalSourceUiTest`, `OriginalSourceTest`, `LongProjectDeviceTest` |
+| **Masken** | ✅ | Menüpunkt **„Maske“** (eigene Kategorie und Werkzeug „Maske“ unter „Schnitt“), sobald ein Video- oder Bildclip ausgewählt ist. **Rechteck, Quadrat, Kreis, Ellipse** direkt in der Vorschau bearbeiten: verschieben, Größe (Eckgriffe, zwei Finger), Breite/Höhe getrennt (Seitengriffe → Kreis wird Ellipse), Drehung (Griff, zwei Finger), Verzerrung (Scherung), **jeden Kontrollpunkt einzeln** (Rechteck → unregelmäßiges Viereck), Punkte einfügen/löschen, Ecke/rund; duplizieren, löschen, Reihenfolge. **Freihand:** Pinsel, Radiergummi, Pinselgröße, letzten Strich zurück, alles löschen und neu zeichnen, nachträglich weiter malen oder als Ganzes verschieben/skalieren/drehen. **Kante:** weiche Kante (Übergangsbreite) und Kantenhärte stufenlos, Deckkraft, Umkehren. Bis zu 8 Masken je Clip (Hinzufügen/Abziehen/Schnittmenge). **Keyframes** für Position, Größe, Drehung, Form (Kontrollpunkte) und weiche Kante. Echte Alpha-Maske in der GPU-Pipeline – gleiche Berechnung in Vorschau und Export, gespeichert im Projekt | `MaskTest`, `MaskDeviceTest`, `MaskUiTest`, `FileProjectRepositoryTest`, Paparazzi |
 | **Texteditor** | ✅ | Beliebig viele Textclips auf eigenen Textspuren (T1, T2 …) über allen Videospuren: anlegen, Text bearbeiten, verschieben, trimmen, teilen, löschen, Undo. Frei positionieren durch Ziehen im Vorschaubild oder per Regler; Größe, Schrift- und Hintergrundfarbe, Ausrichtung, fett/kursiv/unterstrichen, Deckkraft, Umrandung, Schatten, Zeilen- und Zeichenabstand, maximale Breite. Ein-/Ausblenden (Fade, Slide, Zoom, Schreibmaschine) und Keyframes für Position, Größe, Drehung und Deckkraft. Gleiche Darstellung in Vorschau und Export | `TextTest`, `TextDeviceTest`, `TextUiTest`, `FormatsExportDeviceTest`, Paparazzi |
 | **Schriften** | ✅ | Arial (als metrisch gleiche Arimo), Roboto, Montserrat, Open Sans, Lato, Oswald, Bebas Neue, Poppins – mitgeliefert, Auswahl mit Live-Vorschau des eigenen Texts; eigene TTF/OTF-Dateien importierbar (Dateiprüfung) | `TextDeviceTest` |
 | **Untertitel** | ✅ | Eigene, farblich abgesetzte Untertitelspur (S1, ganz oben); jeder Untertitel ein eigener Clip; Antippen öffnet das Bearbeitungsfenster: Text, Start/Ende, verschieben, teilen (an der Wortgrenze), mit dem nächsten zusammenfügen, löschen, manuell hinzufügen; globaler Untertitelstil (Schrift, Größe, Farbe, Box, Umrandung, Schatten, Position, Ausrichtung, Zeilenabstand) oder eigener Stil je Untertitel; SRT-Import und -Export; einbrennen oder nicht | `TextTest`, `TextUiTest`, `FormatsExportDeviceTest` |
@@ -144,11 +147,32 @@ Minute, A1–A4 Töne in 4-s-Clips (A1 mit Lautstärke-Keyframes, A2 mit EQ und 
 | 1.3.0 | Startseite und Projektverwaltung: „Videos importieren“ (Dateiauswahl mit Mehrfachauswahl für Videos, Bilder, Audio), Teilen aus der Galerie (ein und mehrere Medien) mit Ziel neues oder vorhandenes Projekt, Kopie bei nur vorübergehender Freigabe, Pop-up „Neues Projekt erstellen“ ohne leere Namen, dauerhaft gespeicherte Projekt-Vorschaubilder (erster Videoclip oder gewähltes Bild), Umbenennen und Löschen über das Kachelmenü |
 | 1.4.0 | Vorschau-Editor für Farbe und Effekte: Farbe öffnen, Effekt anwenden oder seine Einstellungen öffnen zeigt automatisch eine große Vorschau des ausgewählten Clips mit den Reglern darunter (hoch) bzw. daneben (quer), Aufteilung nach Projektformat; jede Reglerbewegung sofort sichtbar, dabei Entwurfsqualität (halbe Auflösung) nur in der Bildschirmvorschau; Original, Bearbeitet, Vorher/Nachher-Vergleich; Zurücksetzen je Einstellung; Clipwechsel; Abbrechen und Übernehmen (ein Undo-Schritt) |
 | 1.5.0 | Export „Originalquelle“ (Parameter der Quelldatei des Hauptvideos übernehmen, nächstbeste Einstellung transparent, im Export wirksam), **zuverlässiges Speichern** (Knopf, Intervall und Hintergrund, sicheres Schreiben mit Sicherung, gespeicherte Ansicht, „Weiter bearbeiten“ nach Absturz, fehlende Medien neu zuordnen), **Import über die Galerie** (Galerie-App, Fotoauswahl, Dateien, Import im Editor, „Bearbeiten in …“, Ziel beim Teilen vorgewählt) |
-| **1.6.0** | **Texteditor** (Textspuren, Formatierung, acht Schriften plus eigene, Animationen, Keyframes, Ziehen im Bild), **Untertitel** (eigene Spur, Bearbeitungsfenster, globaler Stil, SRT, Einbrennen), **automatische Untertitel** (whisper.cpp auf dem Gerät, Download nur nach Zustimmung), **Exportformate** MP4/MOV/MKV/WebM mit H.264/H.265/AV1/VP9 und **reiner Audio-Export** MP3/WAV |
+| 1.6.0 | **Texteditor** (Textspuren, Formatierung, acht Schriften plus eigene, Animationen, Keyframes, Ziehen im Bild), **Untertitel** (eigene Spur, Bearbeitungsfenster, globaler Stil, SRT, Einbrennen), **automatische Untertitel** (whisper.cpp auf dem Gerät, Download nur nach Zustimmung), **Exportformate** MP4/MOV/MKV/WebM mit H.264/H.265/AV1/VP9 und **reiner Audio-Export** MP3/WAV |
+| **1.7.0** | **Masken**: Rechteck, Quadrat, Kreis, Ellipse und Freihand (Pinsel/Radierer) je Clip, direkt in der Vorschau bearbeitbar (Lage, Größe, Breite/Höhe, Drehung, Verzerrung, einzelne Kontrollpunkte), weiche Kante und Kantenhärte, Deckkraft, Umkehren, mehrere Masken (Hinzufügen/Abziehen/Schnittmenge), Keyframes für Position, Größe, Drehung, Form und weiche Kante; echte Alpha-Maske auf der GPU in Vorschau und Export |
 
 ## 2. Was funktioniert
 
-### 2.000000 Text, Untertitel, automatische Untertitel und Exportformate (neu in 1.6.0)
+### 2.0000000 Masken (neu in 1.7.0)
+
+**Bedienung:** Videoclip auswählen → Kategorie **„Maske“** (oder Werkzeug „Maske“ unter „Schnitt“).
+Oben stehen die Formen zum Anlegen, darunter die Masken des Clips (Duplizieren, Löschen) und die
+Reiter **Form**, **Kante** und – bei Freihand – **Pinsel**. In der Vorschau liegen Umriss und
+Griffe über dem Bild: Fläche ziehen verschiebt, ein Kontrollpunkt formt, die Seitengriffe ändern
+Breite oder Höhe, die Eckgriffe die Größe, der runde Griff dreht, zwei Finger skalieren und drehen.
+Seiten- und Eckgriffe sitzen etwas außerhalb des Maskenfelds, damit sie die Kontrollpunkte nicht
+verdecken. Antippen eines Punkts wählt ihn (Punkt einfügen/löschen, Ecke/rund), Antippen einer
+anderen Maske wählt diese. Freihand: mit „Pinsel“ malen, mit „Radierer“ wegnehmen, „Bewegen“
+verschiebt die gemalte Maske.
+
+| Thema | Umsetzung |
+|---|---|
+| **Modell** | `ClipMask` in `ClipLook.masks` (Teil des Clips, des Undo-Verlaufs und der Projektdatei; alte Projekte laden unverändert). Koordinaten relativ zum **Clipbild** (Einheit = Bildhöhe des Clips): die Maske macht Lage, Größe und Drehung des Clips mit. Form = Kontrollpunkte (Rechteck/Quadrat 4 Ecken, Kreis/Ellipse 8 runde Punkte, Bézier-Kurve mit automatischen Anfassern – exakter Kreis bis auf < 0,1 %) bzw. Pinselstriche (Radius, Radieren) in einem lokalen Feld, darauf Scherung, Breite/Höhe, Drehung, Mittelpunkt. `MaskEdits` ändert alles rein funktional; Änderungen an animierten Eigenschaften setzen den Keyframe am Abspielkopf (Auto-Keyframe). |
+| **Keyframes** | Im bestehenden Keyframe-System als eigene Eigenschaften je Maske (`mask:<id>:pos/size/rot/feather/shape`): erscheinen als Spuren im Keyframe-Editor (verschieben, löschen, Verläufe, kopieren/einfügen), Rauten an den Reglern. Form-Keyframes tragen die Lage aller Kontrollpunkte und werden Punkt für Punkt interpoliert; Punkt einfügen/löschen ändert alle Form-Keyframes mit. |
+| **Kante** | Weiche Kante = Übergangsbreite (0–100 % = 0–½ Bildhöhe), umgesetzt als Gauß-Weichzeichnung der Deckung (σ = Breite/4). Kantenhärte = Kontrast um die Formkante (0 % fließend über die volle Breite, 100 % scharf an der Kante); die Formkante bleibt an derselben Stelle. Ohne weiche Kante bleibt die Kantenglättung der Rasterung (keine Treppen). |
+| **GPU** | Je maskierter Ebene: Form mit Kantenglättung gerastert (Android-`Path`, 8 Bit, je Form und Größe zwischengespeichert – nur Form-Änderungen rastern neu), als Textur hochgeladen, auf der GPU weichgezeichnet, Härte/Umkehren/Deckkraft/Modus im Kombinations-Shader verrechnet; der Composite-Shader multipliziert das Alpha der Ebene. Untere Spuren scheinen durch – keine Markierung über dem Bild, sondern echte Transparenz. Funktioniert auch in Übergängen, im Vorschau-Editor und mit allen Effekten. |
+| **Vorschau = Export** | Vorschau, Standbild und Export laufen durch denselben `TimelineRenderer`; Originaldateien werden nie verändert. |
+
+### 2.000000 Text, Untertitel, automatische Untertitel und Exportformate (seit 1.6.0)
 
 **Bedienung:** Werkzeugkategorie **„Text“** (hoch und quer) mit den Reitern Text, Stil, Animation,
 Position und Untertitel; oben die Knöpfe „Text hinzufügen“, „Untertitel hinzufügen“ und
@@ -704,14 +728,32 @@ UI (Compose) ──Aktion──▶ ViewModel ──ClipEdits/TimelineOps──�
 
 | Ebene | Inhalt |
 |---|---|
+| **Neu in 1.7.0 (JVM)** | `MaskTest` (12 Tests: Rechteck → Viereck über einzelne Ecken, Scherung und Umkehrabbildung, Kreis rund (< 0,1 %) und Kreis → Ellipse, Standardformen, Punkte einfügen/löschen/rund, Pinsel/Radierer/Strich zurück/löschen/neu, Striche folgen der Maske, Kantenkurve und Grenzen, Animation aller Masken-Eigenschaften inkl. Form-Keyframes und Punkt einfügen, Duplizieren mit Keyframes und Löschen mit Aufräumen, Kopieren/Einfügen von Form-Keyframes, gesperrte Spur/Ton/Look-Einfügen), `FileProjectRepositoryTest.masksStrokesAndMaskKeyframesRoundTrip` |
 | **Neu in 1.6.0 (JVM)** | `TextTest` (12 Tests: Textclips anlegen/ändern, Stilgrenzen, Fade/Slide/Zoom/Schreibmaschine, Lage und Keyframes, Untertitel aus Segmenten mit Zeilenumbrüchen und Ersetzen im Bereich, Teilen an der Wortgrenze, Zusammenfügen, Verschieben, Zeiten setzen, globaler/eigener Stil, SRT schreiben und lesen inkl. Umlaute und mehrzeilig, Spurreihenfolge S1/T/V/A), `ExportTest`/`OriginalSourceTest` (Container–Codec-Tabelle, Audio-Export-Einstellungen, Größenschätzung, Dateiendungen), `MatroskaTest` (3 Tests: EBML-Struktur, NAL-Umwandlung und avcC/hvcC/av1C, WAV-Köpfe 16/24/32f), `FileProjectRepositoryTest.textsSubtitlesAndTheirStylesRoundTrip` |
 | **Unit-Tests (JVM)** | **Originalquelle** (`OriginalSourceTest`, 7 Tests: Hauptvideo nach Anteil, eindeutig/nicht eindeutig, exakte Übernahme, nächstbeste Werte mit Begründung (8K/120 fps/AV1/HDR/32 kHz/5.1/Opus), ganzzahlige Bildraten, Codecwechsel mit umgerechneter Bitrate, unbekannte Werte ohne Absturz, stufenweiser Rückfall bei Encoder-Grenzen), **Sicheres Speichern** (`FileProjectRepositoryTest`: Sicherungskopie, beschädigte und fehlende Projektdatei → Sicherung, vollständiger Projektstand mit Look, LUT, Übergang, Keyframes, Spuren und Ansicht), **Vorschau-Editor** (`LookStudioTest`, 5 Tests: Original ohne Farbe/Effekte mit gleicher Transformation, „Nur Clip“ auch bei verdecktem Clip und ausgeblendeter Spur, Abbrechen stellt Look und Keyframes wieder her, Vorschauposition und Clipreihenfolge, Aufteilung für 16:9/9:16 hoch und quer, kleines Handy, Tablet), **Export** (`ExportTest`, 6 Tests: Bildgrößen für 1080p/4K × 16:9/9:16/1:1 und individuell (gerade Kanten), Prüfung von Bildrate, Bitrate, Größe und Seitenverhältnis, Videobitrate nach Qualität und Codec, Dateigröße, Bildanzahl und Bildzeitpunkte für alle Bildraten (gleich den Bildanfängen der Vorschau, auch 29,97 fps), Restzeit, Dateinamen, Vorgaben aus dem Projekt), **Keyframes** (`KeyframesTest`, 11 Tests: alle vier Verläufe (Endpunkte, Mittelwerte, monoton), Interpolation mit Halten vor/nach den Keyframes und Verlauf je Abschnitt, „Video wächst von 40 % auf 100 %“ linear und mit Ease In/Out, „Musik beginnt laut und wird leiser“, alle Eigenschaften samt Begrenzung, Effektintensität skaliert den Blur-Radius, nicht animiert = fester Wert, nur passende Clips, gesperrte Spur; Setzen ersetzt innerhalb eines halben Bildes, Setzen mit aktuellem Wert verändert das Bild nicht; Verschieben einzeln/gemeinsam/begrenzt/auf einen anderen Keyframe; Löschen, Verlauf, Wert; Kopieren und Einfügen mit Abständen, in Bild und Ton und in einen anderen Clip mit gleichem Effekttyp; Keyframes bleiben beim Trimmen am Inhalt, Teilen ohne Sprung, Effekt entfernen entfernt seine Keyframes; Übernahme alter Lautstärke-Keyframes), **Mixer** (`AudioMixerTest.easedVolumeKeyframesAreSampleExactAndIndependentOfBlockSize`: Ease-In/Out-Lautstärke in 256er-, 2048er- und 333er-Blöcken **bitgleich**, Pegel folgt der Kurve auf 0,05 dB), **Übergänge** (`TransitionsTest`, 5 Tests: Schnittübergang mittig auf dem Schnitt und am folgenden Clip gespeichert, Quellzeiten mit Handles, Begrenzung und Einstellen der Dauer, Art wechseln behält die Dauer, Fades nur am passenden Rand, Randübergänge überschneiden sich nie, Übergang über die Spur darunter, Teilen behält Übergänge außen, auseinandergeschobene Clips → Randübergang, Entfernen, „auf alle Schnitte“), **Farb-Pipeline** (`ColorPipelineTest`, 9 Tests: neutral = unverändert und ohne Shader-Stufen, Belichtung verdoppelt lineares Licht, Temperatur/Tönung, Kontrast/Helligkeit/Schatten/Lichter, Sättigung −100 = grau, Farbton 120° = Rot → Grün, Farbräder (Lift hebt Schwarz, Weiß bleibt), Kurven inkl. Invertieren, LUT mit Intensität und fehlender LUT, Rundung wie eine RGBA8-Fläche), **Bild-Modell** (`VideoLookTest`, 6 Tests: Begrenzung, nur Videoclips, Effektliste/Reihenfolge, Transformation übersteht Teilen, monotone Kurven und Punktbearbeitung, .cube 3D/1D/Rundreise/Fehlerfälle, Werks-LUTs), **Effekte** (`EffectsTest`, 13 Tests, Messsignale mit Goertzel/RMS: gemessener EQ-Frequenzgang = gezeichnete Kurve (± 0,3 dB), Low Cut/High Shelf, flacher EQ bitgenau neutral; Compressor-Kennlinie und Make-up; Limiter überschreitet nie die Obergrenze und klirrt kaum (< −30 dB); Gate schließt/öffnet; Noise Reduction senkt Rauschen > 12 dB und erhält einen Ton (± 1,5 dB); Hall mit Pre-Delay und Abklingen; Delay-Zeit, Feedback und Ping-Pong; Distortion erzeugt Oberwellen; Stereobreite 0 % = mono, 200 % = vierfache Seitenenergie; De-Esser senkt 7 kHz > 6 dB, 200 Hz unverändert; Reihenfolge und Bypass in der Kette, Zustand bleibt bei Parameteränderung, Latenzsumme), **Mixer mit Effekten** (`MixerEffectsTest`, 6 Tests: Spur-EQ wirkt nur auf seine Spur, Master-Compressor und Pegelreduktions-Meldung, Master-Limiter hält −1 dBFS, Latenzausgleich (Clipstart trotz 584 Samples Effektlatenz), Reihenfolge Distortion/Gate, Hall klingt nach dem Clipende aus und wird beim Sprung gelöscht), **Effekt-Modell** (`AudioEffectsTest`, 5 Tests) und **Presets** (`PresetRepositoryTest`: eigene Presets überstehen den Neustart, gleicher Name ersetzt, Effektketten werden mit dem Projekt gespeichert), **Audio-DSP** (`AudioMixerTest`, `ResamplerTest`, 15 Tests: Summe der Spuren, Clip-/Spur-/Master-Verstärkung, stumm/solo/Master stumm, Panorama, samplegenauer Clipstart, Quell-In, Fades, Keyframes, Limiter und Übersteuerung, Glättung von Reglersprüngen, Ein-/Ausblendung ohne Knacken, Pegelanzeige; Resampling 44,1 → 48 kHz mit < 0,3 % Abweichung, Anti-Aliasing > 40 dB, stückweise = am Stück, Kanalabbildung), **Audio-Modell** (`AudioMixTest`, 8 Tests: dB, Panorama-Gesetz, Fade-Kurve, Keyframe-Interpolation und -Verankerung beim Trimmen, Teilen, Fade-Begrenzung, alle Audio-Bearbeitungen), **Schnittfunktionen** (`ClipEditsTest`, 24 Tests: Gruppenverschiebung, Spurwechsel mit Ausweichen, Kollision, Nudge, Trim an Bildgrenzen, Quell- und Nachbargrenzen, Quellende, Mindestlänge, Standbilder, Trim zum Abspielkopf, Teilen mit Quellkontinuität, Ripple-Löschen, Kopieren/Einfügen mit Verknüpfung und Ausweichen, Duplizieren, Verknüpfen, Sperren), Timeline-Operationen, **Multitrack** (Standardspuren, Spuren hinzufügen/löschen, eindeutige IDs, Überlagerung auf verschiedenen Spuren, Kollision auf derselben Spur, Typ- und Sperrprüfung, verknüpfter Ton weicht aus, stumm/solo), Timecode, Formaterkennung, Medienbeschreibungen, alte Projektdateien, Repository |
-| **Screenshots (Paparazzi)** | 103 Bildschirmzustände, darunter (neu in 1.6.0) Text-Bedienfeld mit Stil, Animation und quer, ausgewählter Untertitel, Untertitel-Fenster, globaler Untertitelstil, Dialog „Automatische Untertitel“, Export mit Dateiformaten und „Nur Audio“ (hoch und quer); ferner das Export-Fenster mit übernommener Originalquelle (exakt und mit Anpassungen), Hinweis und Liste fehlender Medien, Speicherfehler im Vollbild-Schnittmodus, „Weiter bearbeiten“ auf der Startseite und die Medienquellen-Auswahl; ferner der Vorschau-Editor (Korrektur, Vergleich, LUT mit 9:16-Projekt, Effekte, Rückfrage; Pixel 6 hoch und quer, kleines Handy, Tablet quer, 9:16 quer); ferner die Startseite mit Vorschaubildern und Platzhaltern (hoch und quer), die Pop-ups „Neues Projekt erstellen“, „Projekt umbenennen“ und „Medien übernehmen“, der Import-Fortschritt und der Projektbrowser mit Vorschaubildern; ferner darunter die SFX-Bibliothek (Liste mit Wellenformen und laufender Wiedergabe, Suche mit Kategorie, Löschen mit Projekthinweis, leer, quer), der SFX-Reiter im Editor (hoch und im Querformat-Schnittmodus) und die Startseite mit SFX-Kachel; ferner darunter der Querformat-Schnittmodus mit 9:16- und 16:9-Projekt auf kleinem Handy (Nexus 5), Pixel 6 und Tablet (Pixel C), mit Audio-Bedienfeld, Einzelspur quer (9:16, 16:9) und hoch (kleines Handy), die bisherige Querformat-Ansicht und der Editor auf dem Tablet hochkant; außerdem darunter Export (Einstellungen, individuell mit H.265, Fortschritt, fertig, Fehler), darunter Keyframe-Editor (Skalierung aktiv mit Kurve, Lautstärke aktiv, quer), darunter Übergangsbibliothek und -bearbeitung (hoch und quer) mit Marken in der Timeline, darunter Farbe (Korrektur, Farbräder, Kurven, LUT, quer) und Effekte (Liste, Transform), darunter Effektkette, EQ-Editor (hoch und quer), Compressor-Editor und Master-Kette, darunter Audio-Bereich Clip und Mixer (hoch und quer), darunter Einzelspur-Ansicht Video (hoch) und Audio (quer), darunter Mehrfachauswahl mit Trim-Griffen, darunter Multitrack-Editor hoch/quer mit Filmstreifen, Wellenformen und Überlagerung sowie Platzhalter-Zustand |
+| **Screenshots (Paparazzi)** | 108 Bildschirmzustände, darunter (neu in 1.7.0) Masken-Bedienfeld mit verzerrtem Rechteck und abgezogener Ellipse (Form, Kante), Freihand mit Pinsel, Maske im Querformat und ohne Maske; (1.6.0) Text-Bedienfeld mit Stil, Animation und quer, ausgewählter Untertitel, Untertitel-Fenster, globaler Untertitelstil, Dialog „Automatische Untertitel“, Export mit Dateiformaten und „Nur Audio“ (hoch und quer); ferner das Export-Fenster mit übernommener Originalquelle (exakt und mit Anpassungen), Hinweis und Liste fehlender Medien, Speicherfehler im Vollbild-Schnittmodus, „Weiter bearbeiten“ auf der Startseite und die Medienquellen-Auswahl; ferner der Vorschau-Editor (Korrektur, Vergleich, LUT mit 9:16-Projekt, Effekte, Rückfrage; Pixel 6 hoch und quer, kleines Handy, Tablet quer, 9:16 quer); ferner die Startseite mit Vorschaubildern und Platzhaltern (hoch und quer), die Pop-ups „Neues Projekt erstellen“, „Projekt umbenennen“ und „Medien übernehmen“, der Import-Fortschritt und der Projektbrowser mit Vorschaubildern; ferner darunter die SFX-Bibliothek (Liste mit Wellenformen und laufender Wiedergabe, Suche mit Kategorie, Löschen mit Projekthinweis, leer, quer), der SFX-Reiter im Editor (hoch und im Querformat-Schnittmodus) und die Startseite mit SFX-Kachel; ferner darunter der Querformat-Schnittmodus mit 9:16- und 16:9-Projekt auf kleinem Handy (Nexus 5), Pixel 6 und Tablet (Pixel C), mit Audio-Bedienfeld, Einzelspur quer (9:16, 16:9) und hoch (kleines Handy), die bisherige Querformat-Ansicht und der Editor auf dem Tablet hochkant; außerdem darunter Export (Einstellungen, individuell mit H.265, Fortschritt, fertig, Fehler), darunter Keyframe-Editor (Skalierung aktiv mit Kurve, Lautstärke aktiv, quer), darunter Übergangsbibliothek und -bearbeitung (hoch und quer) mit Marken in der Timeline, darunter Farbe (Korrektur, Farbräder, Kurven, LUT, quer) und Effekte (Liste, Transform), darunter Effektkette, EQ-Editor (hoch und quer), Compressor-Editor und Master-Kette, darunter Audio-Bereich Clip und Mixer (hoch und quer), darunter Einzelspur-Ansicht Video (hoch) und Audio (quer), darunter Mehrfachauswahl mit Trim-Griffen, darunter Multitrack-Editor hoch/quer mit Filmstreifen, Wellenformen und Überlagerung sowie Platzhalter-Zustand |
 | **Hinweis Screenshots** | Beim Qualitätscheck 1.1.0 fiel auf, dass die Paparazzi-Screenshots seit etwa Build 31 nicht mehr gerendert wurden: Ein Kompilierfehler im Testcode wurde durch `continue-on-error` in der CI verschluckt, die „51 Screenshot-Zustände“ in 1.0.0 waren also nicht aktuell geprüft. Behoben in Build 73; der Schritt bricht den CI-Lauf jetzt bei Fehlern ab. |
 | **Hinweis Stabilität (1.5.0)** | Beim Qualitätscheck fielen zwei Ursachen sporadischer Fehler auf und wurden behoben: (1) Der CI-Emulator lief ohne Angabe teils mit nur 16 MB Java-Heap („growth limit 16777216“) – der 1080p-Exporttest brach dann zufällig mit OutOfMemoryError ab; der Emulator bekommt jetzt `vm.heapSize=512` (wie echte Handys). (2) Speicherstand, Meldungen, Importfortschritt und Exportstand wurden aus Hintergrund-Threads in den Oberflächenzustand geschrieben – in der App unkritisch, unter dem Compose-Testframework aber Ursache von „CalledFromWrongThreadException“; sie gehen jetzt über den Hauptthread. Danach Build 94 mit 60 von 60 Gerätetests. **1.6.0:** In Lauf 100 kam der 16-MB-Heap trotz `vm.heapSize` wieder vor (2 Export-Tests mit OutOfMemoryError). Die CI liest jetzt nach dem Start `dalvik.vm.heapgrowthlimit`/`heapsize` aus und setzt sie bei zu kleinem Wert per root neu (Lauf 101: 74 von 74). |
 | **Gerätetests (Emulator, Android 10)** | Mit echten, per ffmpeg erzeugten Dateien in allen 7 Formaten (`app/src/androidTest/assets/media`). Siehe unten. |
 
 **Gerätetests im Detail**
+
+- **Neu in 1.7.0:**
+  - `MaskDeviceTest` (8 Tests, Rot maskiert über Weiß): jedes GPU-Bild Pixel für Pixel mit der
+    Modell-Geometrie verglichen (Kanten ±2 px ausgenommen) – Rechteck, verzerrtes Viereck mit
+    Scherung und Drehung, Kreis, Ellipse, Freihand mit Radieren und „Strich zurück“, Ring
+    (Abziehen), Schnittmenge, Umkehren, Clip verschoben: jeweils **0 falsche Pixel**; Deckkraft
+    50 % → 0,498; weiche Kante 10→90 % = 46,0 px bei erwarteten 46,1 px, Härte 50 % 19,2 px,
+    Härte 100 % 0,8 px, Kante bleibt bei 212 px; Animation von Position, Drehung, weicher Kante und
+    Form zu drei Zeiten; **Export** (MP4, animierte Maske, zusätzlich maskiertes Video) Bild für Bild
+    gleich der Vorschau; Projekt speichern/laden → **bitgleiches** Bild; Zeit je Bild mit animierter
+    Freihand- und Kreismaske (Emulator, Software-Grafik: 220–310 ms inkl. Auslesen).
+  - `MaskUiTest` (per Touch in der App): Clip wählen, „Maske“, Rechteck anlegen (Rotanteil der
+    Vorschau 0,95 → 0,35), Ecke unten rechts ziehen → Viereck (Rotanteil steigt), Kreis am
+    Seitengriff zur Ellipse ziehen, Freihand malen/zweiter Bereich/radieren/zurück/alles löschen/neu
+    malen, weiche Kante und Härte, Positions-Keyframe bei 1 s und Verschieben bei 4 s (Mitte bei
+    2,5 s genau dazwischen), duplizieren und löschen, im Querformat weiter ziehen, App schließen und
+    Projekt neu öffnen → alle Masken unverändert. Bildschirmfotos `92_…` bis `97_…`.
 
 - **Neu in 1.6.0:**
   - `TextDeviceTest`: alle acht Schriften laden mit eigener Form (unterschiedliche Breiten, fett und
@@ -1090,7 +1132,25 @@ Store-Veröffentlichung ist er durch einen geheimen Schlüssel zu ersetzen.
 
 ## 6. Bekannte Einschränkungen
 
-- **Version 1.6.0 nicht auf dem Samsung Galaxy S23 Ultra geprüft:** Alle Prüfungen liefen auf dem
+- **Masken (1.7.0) nicht auf dem Samsung Galaxy S23 Ultra geprüft:** Alles lief auf dem
+  Android-10-Emulator mit Software-Grafik. Dort kostet ein Bild mit animierter Freihand- und
+  Kreismaske samt weicher Kante 220–310 ms – gemessen je Standbild-Aufruf einschließlich Neuladen des Projekts und Auslesen des Bilds, also kein direktes Maß für die Wiedergabe; auf der Adreno-GPU des S23
+  ist es deutlich schneller zu erwarten, aber **nicht gemessen** – ruckelt die Wiedergabe mit vielen
+  animierten Masken, ist das die erste Stelle zum Optimieren (Rasterung auf der GPU statt CPU).
+- **Masken – Grenzen:** höchstens 8 Masken je Clip, 64 Kontrollpunkte je Form, 500 Pinselstriche je
+  Freihandmaske. Pinselstriche selbst sind nicht animierbar (die Freihandmaske als Ganzes schon:
+  Position, Größe, Drehung, weiche Kante). Die Pinselspitze ist hart; weich wird die Kante über
+  „Weiche Kante“ der ganzen Maske. Verzerrung (Scherung) wird nicht animiert – über Form-Keyframes
+  (Punkte ziehen) lässt sich jede Verzerrung animieren. Masken gibt es für Video- und Bildclips,
+  nicht für Texte. Keine Bewegungsverfolgung (Tracking) und keine Bézier-Anfasser zum Ziehen –
+  Kurven entstehen über runde Punkte.
+- **Griffe großer Masken** (z. B. eine Freihandmaske über das ganze Bild) werden über den Rand der
+  Vorschau hinaus gezeichnet; anfassen lassen sie sich nur innerhalb der Vorschau – dann über
+  „Form“ (Regler) oder zwei Finger verkleinern.
+- **Meldungen über der Vorschau:** Hinweise (z. B. „… gelöscht“) erscheinen oben über dem
+  Vorschaubild und fangen dort für einige Sekunden Berührungen ab; beim Neuzeichnen einer
+  Freihandmaske wird deshalb keine Meldung gezeigt.
+- **Version 1.6.0 (Text, Untertitel, Formate) nicht auf dem Samsung Galaxy S23 Ultra geprüft:** Alle Prüfungen liefen auf dem
   Android-10-Emulator (x86_64, Software-Grafik, nur Software-Encoder). Auf dem S23 zu prüfen:
   Geschwindigkeit der Spracherkennung, Bedienung des Texteditors mit echtem Finger und Tastatur,
   H.265-/AV1-/VP9-Export mit den Hardware-Encodern, WebM mit Opus.
@@ -1249,12 +1309,12 @@ Store-Veröffentlichung ist er durch einen geheimen Schlüssel zu ersetzen.
 ## 7. Nächste Schritte (Vorschlag)
 
 1. **Auf echten Geräten prüfen** (verschiedene Hersteller und Android-Versionen), dabei den einmal
-   beobachteten Zeichen-Absturz beobachten; Spracherkennung auf dem S23 messen (base vs. small).
+   beobachteten Zeichen-Absturz beobachten; Spracherkennung auf dem S23 messen (base vs. small); Wiedergabe mit mehreren animierten Masken auf dem S23 messen.
 2. **Export auf echten Geräten messen** (Hardware-Encoder, H.265, 4K, Tempo), Entwurfsqualität
    der Vorschau automatisch an die Geräteleistung anpassen, Export-Vorlagen (YouTube, Instagram …), Warteschlange,
    10-Bit/HDR, Einzelbild-Export, VP9/AV1/H.265 auf echten Encodern prüfen.
 3. **Bild:** Position durch Ziehen im Vorschaubild, Keyframes für Farbe und weitere
-   Effektparameter, Bézier-Verläufe, Masken, Histogramm/Waveform-Monitor, Farbton-/Sättigungskurven,
+   Effektparameter, Bézier-Verläufe, Masken-Tracking und Bézier-Anfasser, Histogramm/Waveform-Monitor, Farbton-/Sättigungskurven,
    16-Bit-Zwischenflächen.
 4. **Erweiterter Schnitt:** Ripple-/Roll-Trim, Slip und Slide, Einfügen/Überschreiben-Modus,
    Drag & Drop aus dem Medienpool an eine Position, Marker, Spuren umbenennen und umsortieren.
