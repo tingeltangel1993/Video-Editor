@@ -123,7 +123,9 @@ jobs:
           adb logcat -G 16M || true
           adb logcat -c || true
           set -o pipefail
-          ./gradlew --no-daemon connectedDebugAndroidTest -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true 2>&1 | tee device-tests.log || touch device-tests-failed
+          # Obergrenze, damit ein hängender Test nicht den ganzen Lauf (ohne Protokolle) abbrechen lässt
+          timeout 40m ./gradlew --no-daemon connectedDebugAndroidTest -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true 2>&1 | tee device-tests.log || touch device-tests-failed
+          adb shell am force-stop com.tingeltangel.videoeditor.debug || true
           mkdir -p device-screens
           adb pull /sdcard/Android/data/com.tingeltangel.videoeditor.debug/files/test-screenshots device-screens/ || true
           adb logcat -d DeviceTest:I TestRunner:I Timeline:D ExoPlayerImpl:E VideoPreview:I Export:I Speech:I Whisper:W Fonts:I System.err:W "*:E" > device-logcat.txt || true
