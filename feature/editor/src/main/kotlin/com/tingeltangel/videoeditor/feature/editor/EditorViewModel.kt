@@ -375,6 +375,9 @@ class EditorViewModel(
     val mixerMeters: StateFlow<MixerMeters> = engine.audio.mixerMeters
     val audioStatus: StateFlow<AudioStatus> = engine.audio.status
 
+    /** KI-Zwischenbilder: Rechenwerk, Verfügbarkeit, Fortschritt der Vorschau je Clip. */
+    val interpolationStatus: StateFlow<com.tingeltangel.videoeditor.engine.api.video.InterpolationStatus> = engine.interpolation.status
+
     private val pendingSave = java.util.concurrent.atomic.AtomicReference<Project?>(null)
     private val manualSave = java.util.concurrent.atomic.AtomicBoolean(false)
     private val saveSignal = Channel<Unit>(Channel.CONFLATED)
@@ -1978,7 +1981,12 @@ class EditorViewModel(
         val ids = effectiveSelection().filterTo(mutableSetOf()) { id -> project.timeline.findClip(id)?.let(SpeedEdits::supports) == true }
         if (ids.isEmpty()) return message("Wähle einen Video- oder Tonclip aus")
         val result = SpeedEdits.setSpeed(project.timeline, ids, speed, frameRate) ?: run {
-            if (project.timeline.tracks.any { t -> t.isLocked && t.clips.any { it.id in ids } }) lockedMessage()
+            val current = _uiState.value.speedClip?.speed
+            when {
+                project.timeline.tracks.any { t -> t.isLocked && t.clips.any { it.id in ids } } -> lockedMessage()
+                current != null && !SpeedEdits.same(current, speed.coerceIn(SpeedEdits.MIN_SPEED, SpeedEdits.MAX_SPEED)) ->
+                    message("Tempo nicht änderbar: verknüpfte Clips würden sich überlappen oder eine Spur ist gesperrt")
+            }
             return
         }
         applyTimeline(result, coalesce = "speed:$ids")
@@ -1989,6 +1997,19 @@ class EditorViewModel(
         val clip = _uiState.value.speedClip ?: return
         val ids = effectiveSelection().filterTo(mutableSetOf()) { id -> project.timeline.findClip(id)?.let(SpeedEdits::supports) == true }
         SpeedEdits.setSpeed(project.timeline, ids, clip.speed, frameRate, preservePitch = preserve)?.let { applyTimeline(it) }
+    }
+
+    /** KI-Frame-Interpolation der ausgewählten Videoclips ein- oder ausschalten (Tempo und Ton bleiben). */
+    fun setInterpolation(enabled: Boolean) {
+        val project = _uiState.value.project ?: return
+        val ids = effectiveSelection()
+        val result = SpeedEdits.setInterpolation(project.timeline, ids, enabled)
+        if (result == null) {
+            if (project.timeline.tracks.any { t -> t.isLocked && t.clips.any { it.id in ids } }) lockedMessage()
+            return
+        }
+        applyTimeline(result)
+        if (enabled && (_uiState.value.speedClip?.speed ?: 1f) >= 1f) message("KI-Zwischenbilder wirken bei Zeitlupe (unter 100 %)")
     }
 
     // endregion

@@ -49,12 +49,14 @@ class TimeStretchTest {
     @Test
     fun preservePitchKeepsTheFrequencyAndChangesTheLength() {
         val input = tone(440.0, 2.0)
-        for (speed in listOf(2.0, 0.5, 1.5, 0.75)) {
+        for (speed in listOf(2.0, 0.5, 1.5, 0.75, 4.0, 0.1, 1.0 / 3.0)) {
             val out = run(input, speed, preservePitch = true)
             val frames = out.size / 2
             assertEquals("Länge bei $speed×", Math.round(input.size / 2 / speed), frames.toLong())
             val mid = frames / 4
-            val end = frames * 3 / 4
+            // Messfenster höchstens 1 s: bei 10 % (20 s Ausgabe) wäre ein längeres Fenster so schmalbandig,
+            // dass schon 0,05 Hz Abweichung den Pegel bei genau 440 Hz drückt
+            val end = minOf(frames * 3 / 4, mid + rate)
             val at440 = level(out, 440.0, mid, end)
             val shifted = level(out, 440.0 * speed, mid, end)
             // Tonhöhe bleibt: 440 Hz dominiert, die verschobene Frequenz nicht

@@ -1,5 +1,7 @@
 package com.tingeltangel.videoeditor.engine.api
 
+import com.tingeltangel.videoeditor.engine.api.video.FrameInterpolationEngine
+import com.tingeltangel.videoeditor.engine.api.video.NoFrameInterpolation
 import com.tingeltangel.videoeditor.engine.api.video.NoVideoPreview
 import com.tingeltangel.videoeditor.engine.api.video.VideoPreview
 
@@ -20,6 +22,9 @@ interface EditorEngine {
 
     /** Bildausgabe mit Farbkorrektur und Effekten (ohne GPU: [NoVideoPreview]). */
     val video: VideoPreview get() = NoVideoPreview
+
+    /** KI-Zwischenbilder für Zeitlupe (Status, Vorschau-Berechnung im Hintergrund). */
+    val interpolation: FrameInterpolationEngine get() = NoFrameInterpolation
 
     fun release()
 }

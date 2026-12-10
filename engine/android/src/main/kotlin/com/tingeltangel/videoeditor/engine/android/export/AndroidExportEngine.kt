@@ -465,6 +465,8 @@ private class ExportJob(
             window = egl.createWindowSurface(inputSurface!!)
             egl.makeCurrent(window)
             renderer = TimelineRenderer(context, luts)
+            // KI-Zwischenbilder in Ausgabegröße (höchstens 1920 bzw. 1280 auf der CPU) neu rechnen
+            renderer.exportEdge = maxOf(w, h)
             rendererName = GLES30.glGetString(GLES30.GL_RENDERER) ?: ""
             if (rotated) {
                 portrait = Framebuffer(w, h)

@@ -1,5 +1,6 @@
 package com.tingeltangel.videoeditor.engine.android
 
+import com.tingeltangel.videoeditor.engine.android.vfi.InterpolationBackground
 import android.content.Context
 import android.media.AudioManager
 import com.tingeltangel.videoeditor.core.model.BuiltInLuts
@@ -48,10 +49,12 @@ class PreviewEditorEngine(
     override val playback = TimelinePlaybackEngine(mixer)
     override val audio: AudioEngine = mixer
     override val mediaProbe = AndroidMediaProbe(context)
-    override val video = GlVideoPreview(context.applicationContext, playback, luts)
+    override val interpolation = InterpolationBackground(context)
+    override val video = GlVideoPreview(context.applicationContext, playback, luts, interpolation)
 
     override fun release() {
         video.release()
+        interpolation.release()
         playback.release()
         mixer.release()
     }

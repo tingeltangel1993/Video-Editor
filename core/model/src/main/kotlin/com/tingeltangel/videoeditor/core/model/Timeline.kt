@@ -171,22 +171,36 @@ data class Clip(
     /** Nur Text- und Untertitelclips ([MediaType.TEXT]): Inhalt, Schrift, Animation. */
     val text: TextContent? = null,
     /**
-     * Tempo (Video und Ton): 1 = normal, 2 = doppelt so schnell (halbe Länge auf der Timeline).
-     * Die Quelle wird mit dieser Rate durchlaufen – siehe [sourceAt].
+     * Tempo (Video und Ton): 1 = 100 % (Standard), 2 = doppelt so schnell (halbe Länge auf der
+     * Timeline), 0,5 = halb so schnell. Die Quelle wird mit dieser Rate durchlaufen – siehe
+     * [sourceOffset]. Gespeichert wird das genaue Verhältnis Quellabschnitt / Timeline-Länge
+     * (siehe [SpeedEdits.setSpeed]), damit wiederholtes Umstellen nichts verschiebt.
      */
     val speed: Float = 1f,
     /** Ton: bei geändertem Tempo Tonhöhe erhalten (Time-Stretch) statt mitzuändern. */
     val preservePitch: Boolean = true,
+    /**
+     * Bild: bei Zeitlupe (Tempo unter 100 %) fehlende Bilder per KI-Interpolation (RIFE) berechnen
+     * statt Quellbilder mehrfach zu zeigen. Ändert weder Tempo noch Ton.
+     */
+    val interpolateFrames: Boolean = false,
 ) {
     val endUs: Long get() = startUs + durationUs
 
     /** Länge des benutzten Quellabschnitts (Timeline-Länge × Tempo). */
     val sourceDurationUs: Long get() = sourceOffset(durationUs)
 
-    /** Quellzeit, die einer Timeline-Strecke [timelineUs] entspricht. */
+    /*
+     * Zeitabbildung Timeline ↔ Quelle. Alle Stellen (Vorschau, Export, Ton, Schnitt, Keyframes,
+     * Filmstreifen, Wellenform) rechnen ausschließlich über diese beiden Funktionen. Heute ist das
+     * Tempo konstant; für Speed Ramping (Tempo-Keyframes) werden nur sie durch das Integral bzw.
+     * die Umkehrung der Tempokurve ersetzt.
+     */
+
+    /** Quellzeit, die einer Timeline-Strecke [timelineUs] ab Clipanfang entspricht. */
     fun sourceOffset(timelineUs: Long): Long = if (speed == 1f) timelineUs else Math.round(timelineUs * speed.toDouble())
 
-    /** Timeline-Strecke, die einer Quellstrecke [sourceUs] entspricht. */
+    /** Timeline-Strecke ab Clipanfang, die einer Quellstrecke [sourceUs] entspricht. */
     fun timelineOffset(sourceUs: Long): Long = if (speed == 1f) sourceUs else Math.round(sourceUs / speed.toDouble())
 
     /** true, wenn [positionUs] echt innerhalb des Clips liegt (nicht auf einer Kante). */

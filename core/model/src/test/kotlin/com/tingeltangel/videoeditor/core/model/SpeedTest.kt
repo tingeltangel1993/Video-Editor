@@ -59,7 +59,9 @@ class SpeedTest {
         val t = SpeedEdits.setSpeed(timeline(), setOf("a"), 1.37f, fps)!!
         val a = t.findClip("a")!!
         assertEquals(Timecode.snapToFrame(a.endUs, fps), a.endUs)
-        assertEquals(1.37f, a.speed, 1e-6f)
+        // Gespeichert wird das genaue Verhältnis (Quelle bleibt exakt 6 s)
+        assertEquals(1.37f, a.speed, 5e-3f)
+        assertEquals(6_000_000.0, a.sourceDurationUs.toDouble(), 2.0)
         val fast = SpeedEdits.setSpeed(timeline(), setOf("a"), 20f, fps)!!.findClip("a")!!
         assertEquals(SpeedEdits.MAX_SPEED, fast.speed, 0f)
         val slow = SpeedEdits.setSpeed(timeline(), setOf("a"), 0.01f, fps)!!.findClip("a")!!
@@ -97,13 +99,83 @@ class SpeedTest {
 
     @Test
     fun labelsAndLockedTracks() {
-        assertEquals("2×", SpeedEdits.label(2f))
-        assertEquals("0,5×", SpeedEdits.label(0.5f))
-        assertEquals("1,25×", SpeedEdits.label(1.25f))
+        assertEquals("200 %", SpeedEdits.label(2f))
+        assertEquals("50 %", SpeedEdits.label(0.5f))
+        assertEquals("33 %", SpeedEdits.label(1f / 3f))
+        assertEquals("10 %", SpeedEdits.label(0.1f))
+        assertEquals(listOf(10, 20, 25, 33, 50, 75, 100, 125, 150, 200, 300, 400), SpeedEdits.PRESETS.map { SpeedEdits.percent(it) })
         val locked = TimelineOps.updateTrack(timeline(), "V1") { it.copy(isLocked = true) }
         assertNull(SpeedEdits.setSpeed(locked, setOf("a"), 2f, fps))
         // Bilder und Texte haben kein Tempo
         val image = Clip("i", "img", "Bild", MediaType.IMAGE, 0, 3_000_000)
         assertTrue(!SpeedEdits.supports(image))
+    }
+
+    @Test
+    fun defaultIs100PercentAndDurationsFollowTheSpeed() {
+        val t = timeline()
+        assertTrue(t.tracks.flatMap { it.clips }.all { it.speed == 1f && !it.interpolateFrames })
+        val expected = mapOf(0.5f to 12_000_000L, 2f to 3_000_000L, 4f to 1_500_000L, 0.1f to 60_000_000L, 0.25f to 24_000_000L, 1.5f to 4_000_000L)
+        for ((speed, duration) in expected) {
+            val a = SpeedEdits.setSpeed(t, setOf("a", "ta"), speed, fps)!!.findClip("a")!!
+            assertEquals("Tempo $speed", duration, a.durationUs)
+            assertEquals("Quelle bleibt", 6_000_000L, a.sourceDurationUs)
+        }
+        // 33 %: 18 s, auf Bildgrenzen
+        val third = SpeedEdits.setSpeed(t, setOf("a"), 1f / 3f, fps)!!.findClip("a")!!
+        assertEquals(18_000_000L, third.durationUs)
+    }
+
+    @Test
+    fun repeatedChangesKeepTheSourceExact() {
+        // Krumme Länge (7 Bilder mehr als 6 s) und viele Wechsel: zurück auf 100 % = Ausgangslänge
+        val start = TimelineOps.updateTrack(timeline(), "V1") { tr -> tr.copy(clips = tr.clips.map { if (it.id == "a") it.copy(durationUs = 6_233_333) else it.copy(startUs = 6_233_333) }) }
+        var t = start
+        for (speed in listOf(1f / 3f, 1.37f, 0.1f, 3f, 0.75f, 0.2f, 4f, 1.25f)) {
+            t = SpeedEdits.setSpeed(t, setOf("a"), speed, fps) ?: t
+            val a = t.findClip("a")!!
+            assertEquals("Quelle bei $speed", 6_233_333.0, a.sourceDurationUs.toDouble(), 3.0)
+            assertEquals("Bildgrenze bei $speed", Timecode.snapToFrame(a.endUs, fps), a.endUs)
+        }
+        t = SpeedEdits.setSpeed(t, setOf("a"), 1f, fps)!!
+        assertEquals(1f, t.findClip("a")!!.speed, 0f)
+        assertEquals(Timecode.snapToFrame(6_233_333 + fps.frameDurationUs / 2, fps), t.findClip("a")!!.durationUs)
+        assertEquals(t.findClip("a")!!.endUs, t.findClip("b")!!.startUs)
+    }
+
+    @Test
+    fun linkedPartnersOfLaterClipsStayInSync() {
+        // V1: a (ohne Ton) 0–6 s, b 6–9 s mit Ton tb auf A1; darüber ein Titelbild auf V2 bei 7 s
+        var t = timeline()
+        val b = t.findClip("b")!!
+        t = TimelineOps.updateTrack(t, "V1") { tr -> tr.copy(clips = tr.clips.map { if (it.id == "a") it.copy(linkId = null) else if (it.id == "b") it.copy(linkId = "Lb") else it }) }
+        t = TimelineOps.updateTrack(t, "A1") { tr -> tr.copy(clips = listOf(t.findClip("ta")!!.copy(id = "tb", startUs = 6_000_000, durationUs = 3_000_000, sourceInUs = b.sourceInUs, linkId = "Lb"))) }
+        t = TimelineOps.updateTrack(t, "V2") { tr -> tr.copy(clips = listOf(Clip("img", "img", "Titel", MediaType.IMAGE, 7_000_000, 1_000_000))) }
+        val slow = SpeedEdits.setSpeed(t, setOf("a"), 0.5f, fps)!!
+        assertEquals(12_000_000L, slow.findClip("b")!!.startUs)
+        assertEquals("verknüpfter Ton rückt mit", 12_000_000L, slow.findClip("tb")!!.startUs)
+        assertEquals("andere Spur bleibt (Überlagerung erhalten)", 7_000_000L, slow.findClip("img")!!.startUs)
+        // Schneller: rückt nach vorn; blockiert ein fremder Clip auf A1 den Platz, ändert sich nichts
+        val fast = SpeedEdits.setSpeed(t, setOf("a"), 2f, fps)!!
+        assertEquals(3_000_000L, fast.findClip("b")!!.startUs)
+        assertEquals(3_000_000L, fast.findClip("tb")!!.startUs)
+        val blocked = TimelineOps.updateTrack(t, "A1") { tr -> tr.copy(clips = listOf(tr.clips.first().copy(id = "x", startUs = 4_000_000, durationUs = 2_000_000, linkId = null)) + tr.clips) }
+        assertNull(SpeedEdits.setSpeed(blocked, setOf("a"), 2f, fps))
+    }
+
+    @Test
+    fun interpolationIsPerVideoClipAndKeptWithTheSpeed() {
+        var t = SpeedEdits.setInterpolation(timeline(), setOf("a", "ta"), true)!!
+        assertTrue(t.findClip("a")!!.interpolateFrames)
+        assertTrue("Ton hat keine Zwischenbilder", !t.findClip("ta")!!.interpolateFrames)
+        assertTrue(!t.findClip("b")!!.interpolateFrames)
+        t = SpeedEdits.setSpeed(t, setOf("a", "ta"), 0.25f, fps)!!
+        assertTrue(t.findClip("a")!!.interpolateFrames)
+        assertEquals(24_000_000L, t.findClip("a")!!.durationUs)
+        // Zwischenbilder ändern weder Tempo noch Länge
+        val off = SpeedEdits.setInterpolation(t, setOf("a"), false)!!
+        assertEquals(t.findClip("a")!!.durationUs, off.findClip("a")!!.durationUs)
+        assertEquals(t.findClip("a")!!.speed, off.findClip("a")!!.speed, 0f)
+        assertNull(SpeedEdits.setInterpolation(off, setOf("a"), false))
     }
 }

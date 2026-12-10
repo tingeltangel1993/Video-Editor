@@ -123,6 +123,32 @@ class VideoCompositor(luts: LutLibrary?) {
     }
 
     /**
+     * Liest das aktuelle Bild von [source] auf [w]×[h] skaliert (linear gefiltert) als RGBA nach [out]
+     * – unten beginnend (GL-Ausrichtung), ohne Look. Für die Bildinterpolation.
+     */
+    fun readFrame(source: FrameSource, w: Int, h: Int, out: java.nio.ByteBuffer) {
+        GLES30.glDisable(GLES30.GL_BLEND)
+        val fb = pool.obtain(w, h)
+        fb.bind()
+        if (source.isExternal) {
+            inputOes.use()
+            inputOes.texture("uTex", GLES11Ext.GL_TEXTURE_EXTERNAL_OES, source.texture, 0)
+            inputOes.mat4("uTexMatrix", source.texMatrix)
+        } else {
+            inputBitmap.use()
+            inputBitmap.texture("uTex", GLES30.GL_TEXTURE_2D, source.texture, 0)
+        }
+        draw(fullQuad)
+        out.position(0)
+        GLES30.glPixelStorei(GLES30.GL_PACK_ALIGNMENT, 1)
+        GLES30.glReadPixels(0, 0, w, h, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, out)
+        Gl.check("Bild auslesen")
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        pool.recycle(fb)
+        out.position(0)
+    }
+
+    /**
      * Zeichnet eine Ebene in den gebundenen Ziel-Framebuffer [targetFbo] (Größe [outW]×[outH]).
      * [frameIndex] variiert das Filmkorn von Bild zu Bild.
      */

@@ -1365,7 +1365,7 @@ private fun DrawScope.drawClip(
         if (available > 16.dp.toPx() && rect.height > 14.dp.toPx()) {
             val text = textMeasurer.measure(
                 // Geändertes Tempo vorn sichtbar (schneller Überblick wie in Edits)
-                if (clip.speed != 1f) "${com.tingeltangel.videoeditor.core.model.SpeedEdits.label(clip.speed)} · ${clip.name}" else clip.name,
+                if (clip.speed != 1f) "${com.tingeltangel.videoeditor.core.model.SpeedEdits.label(clip.speed)}${if (clip.interpolateFrames && clip.speed < 1f) " KI" else ""} · ${clip.name}" else clip.name,
                 style = labelStyle,
                 overflow = TextOverflow.Ellipsis,
                 maxLines = 1,

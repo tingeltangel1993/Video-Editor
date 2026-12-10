@@ -11,6 +11,9 @@ import com.tingeltangel.videoeditor.core.model.MediaType
 import com.tingeltangel.videoeditor.core.model.Project
 import com.tingeltangel.videoeditor.core.model.TransitionLayout
 import com.tingeltangel.videoeditor.core.model.lookAt
+import com.tingeltangel.videoeditor.engine.android.vfi.FrameInterpolator
+import com.tingeltangel.videoeditor.engine.android.vfi.InterpolationBackground
+import com.tingeltangel.videoeditor.engine.api.video.InterpolationTiming
 import com.tingeltangel.videoeditor.engine.api.video.LutLibrary
 import kotlin.math.max
 
@@ -21,13 +24,25 @@ import kotlin.math.max
  * Hält die Bildquellen (Dekoder) der Clips.
  * Nur auf dem GL-Thread mit aktuellem Kontext benutzen.
  */
-class TimelineRenderer(private val context: Context, luts: LutLibrary?) {
+class TimelineRenderer(
+    private val context: Context,
+    luts: LutLibrary?,
+    /** Vorschau: Hintergrundberechnung und Zwischenspeicher der KI-Zwischenbilder; null im Export. */
+    private val interpolation: InterpolationBackground? = null,
+) {
     val compositor = VideoCompositor(luts)
     private val texts = TextLayers(context)
 
     /** Texte/Untertitel im letzten Bild. */
     val lastTextCount: Int get() = texts.lastCount
     private val sources = HashMap<String, SourceEntry>()
+
+    /**
+     * Export: größte Kante, mit der KI-Zwischenbilder gerechnet werden (null = Vorschau). Der Export
+     * rechnet jedes Bild zur genauen Quellzeit neu und verwendet keine Vorschaubilder.
+     */
+    var exportEdge: Int? = null
+    private val interpolator by lazy { FrameInterpolator.shared(context) }
     private var tick = 0L
 
     private class SourceEntry(val source: FrameSource, var lastUsed: Long)
@@ -67,6 +82,11 @@ class TimelineRenderer(private val context: Context, luts: LutLibrary?) {
             val asset = p.asset(clip.assetId) ?: return null
             val entry = sourceFor(clip, asset) ?: return null
             entry.lastUsed = now
+            (entry.source as? InterpolatedFrameSource)?.let {
+                it.clip = clip
+                it.frameRate = p.settings.frameRate
+                it.exportEdge = exportEdge?.let { edge -> minOf(edge, interpolator.maxEdge(export = true)) }
+            }
             // Handles hinter dem Dateiende: letztes Bild halten
             val us = if (asset.type == MediaType.VIDEO && asset.durationUs > 0) sourceUs.coerceIn(0L, max(0L, asset.durationUs - HOLD_BEFORE_END_US)) else sourceUs
             val ready = entry.source.prepare(us, budgetMs)
@@ -109,6 +129,7 @@ class TimelineRenderer(private val context: Context, luts: LutLibrary?) {
 
     private fun isAt(source: FrameSource, sourceUs: Long): Boolean = when (source) {
         is DecoderFrameSource -> source.isAt(sourceUs)
+        is InterpolatedFrameSource -> source.isSettled()
         else -> true
     }
 
@@ -119,13 +140,15 @@ class TimelineRenderer(private val context: Context, luts: LutLibrary?) {
         private set
 
     private fun sourceFor(clip: Clip, asset: MediaAsset): SourceEntry? {
-        val key = "${clip.id}/${asset.id}"
+        // KI-Zwischenbilder: eigene Quelle (Schlüssel getrennt, damit Ein-/Ausschalten sofort wirkt)
+        val interpolate = asset.type == MediaType.VIDEO && InterpolationTiming.isActive(clip) && interpolator.ensureLoaded()
+        val key = "${clip.id}/${asset.id}" + if (interpolate) "/vfi" else ""
         sources[key]?.let { return it }
         // Geräte haben nur wenige Video-Dekoder: beim schnellen Springen durch viele Clips die am
         // längsten unbenutzten schließen, bevor ein neuer geöffnet wird (nie die des aktuellen Bilds).
         if (asset.type == MediaType.VIDEO) {
-            while (sources.values.count { it.source is DecoderFrameSource } >= MAX_DECODERS) {
-                val oldest = sources.entries.filter { it.value.source is DecoderFrameSource && it.value.lastUsed < tick }.minByOrNull { it.value.lastUsed } ?: break
+            while (sources.values.count { it.source.usesDecoder } >= MAX_DECODERS) {
+                val oldest = sources.entries.filter { it.value.source.usesDecoder && it.value.lastUsed < tick }.minByOrNull { it.value.lastUsed } ?: break
                 oldest.value.source.release()
                 sources.remove(oldest.key)
             }
@@ -133,7 +156,9 @@ class TimelineRenderer(private val context: Context, luts: LutLibrary?) {
         val source = try {
             when (asset.type) {
                 MediaType.IMAGE -> BitmapFrameSource(context, asset)
-                MediaType.VIDEO -> try {
+                MediaType.VIDEO -> if (interpolate) {
+                    InterpolatedFrameSource(context, asset, compositor, interpolator, interpolation?.cache, interpolation)
+                } else try {
                     DecoderFrameSource(context, asset, FrameCallbacks.handler)
                 } catch (t: Throwable) {
                     Log.w(TAG, "Hardware-Dekoder für ${asset.name} nicht verfügbar, Einzelbild-Modus", t)
@@ -153,7 +178,7 @@ class TimelineRenderer(private val context: Context, luts: LutLibrary?) {
 
     private fun countSources() {
         openSources = sources.size
-        openDecoders = sources.values.count { it.source is DecoderFrameSource }
+        openDecoders = sources.values.count { it.source.usesDecoder }
     }
 
     /** Quellen freigeben, die länger nicht gebraucht wurden ([force]: alle nicht im letzten Bild). */
@@ -180,6 +205,8 @@ class TimelineRenderer(private val context: Context, luts: LutLibrary?) {
         texts.release()
         compositor.release()
     }
+
+    private val FrameSource.usesDecoder: Boolean get() = this is DecoderFrameSource || this is InterpolatedFrameSource
 
     companion object {
         private const val TAG = "VideoPreview"

@@ -177,7 +177,13 @@ class DecoderFrameSource(context: Context, asset: MediaAsset, private val callba
         // fortlaufenden Dekodieren (Wiedergabe, Export). Das aktuelle Bild ist es also genau dann,
         // wenn sourceUs in (pts − ½, pts + ½] liegt.
         if (hasFrame && sourceUs > currentPts - half && sourceUs <= currentPts + half) return true
-        if (!hasFrame || sourceUs <= currentPts - half || sourceUs > currentPts + SEEK_AHEAD_US) seek(sourceUs)
+        if (!hasFrame || sourceUs <= currentPts - half || sourceUs > currentPts + SEEK_AHEAD_US) {
+            seek(sourceUs)
+        } else if (sourceUs > currentPts + LAG_FRAMES * frameDurationUs && syncBefore(sourceUs) > currentPts + frameDurationUs) {
+            // Zurückgefallen (schnelles Tempo, z. B. 400 %): liegt vor dem Ziel ein Schlüsselbild, ist
+            // Springen dorthin billiger als alle Bilder dazwischen zu dekodieren
+            seek(sourceUs)
+        }
         val deadline = SystemClock.elapsedRealtime() + budgetMs
         while (SystemClock.elapsedRealtime() < deadline) {
             feedInput()
@@ -234,6 +240,24 @@ class DecoderFrameSource(context: Context, asset: MediaAsset, private val callba
         }
     }
 
+    /** Zweiter Leser nur für die Lage der Schlüsselbilder (stört die laufende Dekodierung nicht). */
+    private var index: MediaExtractor? = null
+    private val indexSource = asset.uri
+    private val appContext = context.applicationContext
+
+    /** Zeit des letzten Schlüsselbilds bei oder vor [sourceUs] (Long.MIN_VALUE, wenn unbekannt). */
+    private fun syncBefore(sourceUs: Long): Long {
+        val ex = index ?: runCatching {
+            MediaExtractor().apply {
+                setDataSource(appContext, Uri.parse(indexSource), null)
+                val track = (0 until trackCount).first { getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true }
+                selectTrack(track)
+            }
+        }.getOrNull()?.also { index = it } ?: return Long.MIN_VALUE
+        ex.seekTo(max(0L, sourceUs), MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+        return ex.sampleTime
+    }
+
     private fun seek(sourceUs: Long) {
         extractor.seekTo(max(0L, sourceUs), MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
         codec.flush()
@@ -259,6 +283,7 @@ class DecoderFrameSource(context: Context, asset: MediaAsset, private val callba
         runCatching { codec.stop() }
         runCatching { codec.release() }
         runCatching { extractor.release() }
+        runCatching { index?.release() }
         surface.release()
         surfaceTexture.release()
         Gl.deleteTexture(texture)
@@ -267,6 +292,9 @@ class DecoderFrameSource(context: Context, asset: MediaAsset, private val callba
     companion object {
         /** Weiter voraus als 1,5 s: springen statt durchdekodieren. */
         const val SEEK_AHEAD_US = 1_500_000L
+
+        /** Ab so vielen Bildern Rückstand prüfen, ob ein Schlüsselbild näher am Ziel liegt. */
+        const val LAG_FRAMES = 6
     }
 }
 

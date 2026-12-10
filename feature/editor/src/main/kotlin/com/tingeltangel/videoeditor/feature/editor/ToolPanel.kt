@@ -81,6 +81,17 @@ import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import androidx.compose.foundation.border
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.focus.onFocusChanged
+import com.tingeltangel.videoeditor.core.model.FrameRate
+import androidx.compose.foundation.layout.width
 
 /**
  * Einträge der Werkzeugleiste. Welche erscheinen, hängt von der Auswahl ab ([toolbarItems]):
@@ -446,8 +457,9 @@ private fun CutPanel(project: Project, state: EditorUiState, actions: EditorActi
 // region Tempo
 
 /**
- * Bedienfeld „Tempo“: Voreinstellungen 0,25× … 4×, stufenloser Regler (logarithmisch, 1× in der
- * Mitte) und „Tonhöhe erhalten“. Gilt für die Auswahl samt verknüpftem Bild bzw. Ton.
+ * Bedienfeld „Tempo“: Stufen 10 % … 400 % (100 % = Standard, hervorgehoben), stufenloser Regler
+ * (logarithmisch, 1 %-Raster) und Eingabefeld, Zurücksetzen, „KI-Frame-Interpolation“ (nur Video)
+ * und „Tonhöhe beibehalten“. Gilt für die Auswahl samt verknüpftem Bild bzw. Ton.
  */
 @Composable
 private fun SpeedPanel(project: Project, state: EditorUiState, actions: EditorActions, modifier: Modifier) {
@@ -458,54 +470,104 @@ private fun SpeedPanel(project: Project, state: EditorUiState, actions: EditorAc
             return@Column
         }
         val fps = project.settings.frameRate
+        val normal = clip.speed == 1f
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Tempo ${SpeedEdits.label(clip.speed)}", style = MaterialTheme.typography.titleSmall, color = VeColors.TextPrimary, modifier = Modifier.testTag("speed_value"))
+            Text(
+                "Tempo ${SpeedEdits.label(clip.speed)}" + if (normal) " · Standard" else "",
+                style = MaterialTheme.typography.titleSmall,
+                color = VeColors.TextPrimary,
+                modifier = Modifier.testTag("speed_value"),
+            )
             Spacer(Modifier.weight(1f))
             Text(
-                "Länge ${Timecode.format(clip.durationUs, fps)} · Quelle ${Timecode.format(clip.sourceDurationUs, fps)}",
+                "Länge ${Timecode.format(clip.durationUs, fps)}",
                 style = VeTextStyles.TimecodeSmall,
                 color = VeColors.TextSecondary,
                 modifier = Modifier.testTag("speed_length"),
             )
+            Spacer(Modifier.width(8.dp))
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (normal) Color.Transparent else VeColors.SurfaceHigh)
+                    .clickable(enabled = !normal) { actions.onSpeed(SpeedEdits.DEFAULT_SPEED) }
+                    .semantics { contentDescription = "Tempo auf 100 % zurücksetzen" }
+                    .testTag("speed_reset")
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+            ) {
+                Text("100 %", style = MaterialTheme.typography.labelMedium, color = if (normal) VeColors.TextTertiary else VeColors.Accent)
+            }
         }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for (preset in SpeedEdits.PRESETS) {
-                val selected = abs(clip.speed - preset) < 0.005f
+                val selected = SpeedEdits.same(clip.speed, preset)
+                val standard = preset == SpeedEdits.DEFAULT_SPEED
                 Box(
                     Modifier
                         .height(32.dp)
-                        .widthIn(min = 52.dp)
+                        .widthIn(min = 50.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .background(if (selected) VeColors.Accent.copy(alpha = 0.22f) else VeColors.SurfaceHigh)
+                        .then(if (standard) Modifier.border(1.dp, VeColors.Accent.copy(alpha = 0.7f), RoundedCornerShape(16.dp)) else Modifier)
                         .clickable { actions.onSpeed(preset) }
                         .semantics { this.selected = selected }
-                        .testTag("speed_preset_${(preset * 100).roundToInt()}")
-                        .padding(horizontal = 10.dp),
+                        .testTag("speed_preset_${SpeedEdits.percent(preset)}")
+                        .padding(horizontal = 9.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(SpeedEdits.label(preset), style = MaterialTheme.typography.labelMedium, color = if (selected) VeColors.Accent else VeColors.TextPrimary)
+                    Text(
+                        SpeedEdits.label(preset),
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = if (standard) FontWeight.Bold else FontWeight.Medium),
+                        color = if (selected) VeColors.Accent else VeColors.TextPrimary,
+                    )
                 }
             }
         }
-        // Logarithmisch: 0,25× … 1× … 4× gleichmäßig, Raster 0,05×
-        val position = (ln(clip.speed.toDouble()) / ln(2.0)).toFloat()
-        Slider(
-            value = position.coerceIn(-2f, 2f),
-            onValueChange = { v ->
-                val speed = (2.0.pow(v.toDouble()) * 20).roundToInt() / 20f
-                actions.onSpeed(speed.coerceIn(SpeedEdits.MIN_SPEED, SpeedEdits.MAX_SPEED))
-            },
-            valueRange = -2f..2f,
-            colors = SliderDefaults.colors(thumbColor = VeColors.TextPrimary, activeTrackColor = VeColors.Accent),
-            modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Tempo"; stateDescription = SpeedEdits.label(clip.speed) },
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            // Logarithmisch: 10 % … 100 % … 400 %, Raster 1 %
+            val min = log2(SpeedEdits.MIN_SPEED)
+            val max = log2(SpeedEdits.MAX_SPEED)
+            Slider(
+                value = log2(clip.speed).coerceIn(min, max),
+                onValueChange = { v -> actions.onSpeed((2.0.pow(v.toDouble()) * 100).roundToInt() / 100f) },
+                valueRange = min..max,
+                colors = SliderDefaults.colors(thumbColor = VeColors.TextPrimary, activeTrackColor = VeColors.Accent),
+                modifier = Modifier.weight(1f).semantics { contentDescription = "Tempo"; stateDescription = SpeedEdits.label(clip.speed) },
+            )
+            Spacer(Modifier.width(8.dp))
+            SpeedInput(clip.speed, onCommit = { percent -> actions.onSpeed(percent / 100f) })
+        }
+        if (SpeedEdits.supportsInterpolation(clip)) {
+            val status by actions.interpolationStatus.collectAsState()
+            val share = remember(clip.speed, fps) { interpolatedShareLabel(clip.speed, fps) }
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text("KI-Frame-Interpolation", style = MaterialTheme.typography.labelLarge, color = VeColors.TextPrimary)
+                    val progress = status.previewProgress[clip.id]
+                    Text(
+                        when {
+                            status.problem != null && !status.available && clip.interpolateFrames -> status.problem!!
+                            !clip.interpolateFrames -> "Aus: Quellbilder werden wiederholt (herkömmliche Zeitlupe)"
+                            clip.speed >= 1f -> "Wirkt bei Zeitlupe (unter 100 %)"
+                            progress != null && progress < 1f -> "RIFE berechnet Zwischenbilder für die Vorschau: ${(progress * 100).roundToInt()} %$share"
+                            else -> "RIFE-Zwischenbilder aktiv$share" + if (status.backend.isNotEmpty()) " · ${status.backend}" else ""
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = VeColors.TextTertiary,
+                        modifier = Modifier.testTag("speed_interpolation_status"),
+                    )
+                }
+                Switch(checked = clip.interpolateFrames, onCheckedChange = actions.onInterpolation, modifier = Modifier.testTag("speed_interpolation"))
+            }
+        }
         val hasAudio = clip.type == MediaType.AUDIO || state.selectedClipIds.any { project.timeline.findClip(it)?.type == MediaType.AUDIO }
         if (hasAudio) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
                 Column(Modifier.weight(1f)) {
-                    Text("Tonhöhe erhalten", style = MaterialTheme.typography.labelLarge, color = VeColors.TextPrimary)
+                    Text("Tonhöhe beibehalten", style = MaterialTheme.typography.labelLarge, color = VeColors.TextPrimary)
+                    val audio = state.selectedClipIds.mapNotNull { project.timeline.findClip(it) }.firstOrNull { it.type == MediaType.AUDIO } ?: clip
                     Text(
-                        if (clip.preservePitch) "Stimmen klingen bei jedem Tempo natürlich (Time-Stretch)" else "Ton wird höher bzw. tiefer, wie ein schneller laufendes Band",
+                        if (audio.preservePitch) "Stimmen klingen bei jedem Tempo natürlich (Time-Stretch)" else "Ton wird höher bzw. tiefer, wie ein schneller laufendes Band",
                         style = MaterialTheme.typography.labelSmall,
                         color = VeColors.TextTertiary,
                     )
@@ -515,11 +577,63 @@ private fun SpeedPanel(project: Project, state: EditorUiState, actions: EditorAc
             }
         }
         Text(
-            "Der Ausschnitt der Quelle bleibt gleich; spätere Clips der Spur rücken nach. Keyframes bleiben am Inhalt.",
+            "Quelle ${Timecode.format(clip.sourceDurationUs, fps)} bleibt gleich; spätere Clips der Spur (und ihr verknüpfter Ton) rücken nach. Keyframes bleiben am Inhalt.",
             style = MaterialTheme.typography.labelSmall,
             color = VeColors.TextTertiary,
             modifier = Modifier.padding(top = 4.dp).alpha(0.9f),
         )
+    }
+}
+
+private fun log2(v: Float): Float = (ln(v.toDouble()) / ln(2.0)).toFloat()
+
+/** „ · 3 von 4 Bildern neu“ – Anteil der Zwischenbilder bei gleicher Quell- und Projektbildrate. */
+private fun interpolatedShareLabel(speed: Float, fps: FrameRate): String {
+    if (speed >= 1f) return ""
+    val perSource = 1f / speed
+    return if (perSource >= 1.5f) " · bei gleicher Bildrate ${(perSource - 1).roundToInt()} von ${perSource.roundToInt()} Bildern neu" else ""
+}
+
+/** Eingabefeld für das Tempo in Prozent (10–400), übernimmt mit „Fertig“ oder beim Verlassen. */
+@Composable
+private fun SpeedInput(speed: Float, onCommit: (Int) -> Unit) {
+    val current = SpeedEdits.percent(speed)
+    var text by remember(current) { mutableStateOf(current.toString()) }
+    val focus = LocalFocusManager.current
+    fun commit() {
+        val value = text.trim().toIntOrNull()
+        if (value == null) {
+            text = current.toString()
+            return
+        }
+        val clamped = value.coerceIn(SpeedEdits.percent(SpeedEdits.MIN_SPEED), SpeedEdits.percent(SpeedEdits.MAX_SPEED))
+        text = clamped.toString()
+        if (clamped != current) onCommit(clamped)
+    }
+    Row(
+        Modifier
+            .width(84.dp)
+            .height(40.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(VeColors.SurfaceHigh)
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        androidx.compose.foundation.text.BasicTextField(
+            value = text,
+            onValueChange = { v -> text = v.filter { it.isDigit() }.take(3) },
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyMedium.copy(color = VeColors.TextPrimary, textAlign = TextAlign.End),
+            cursorBrush = androidx.compose.ui.graphics.SolidColor(VeColors.Accent),
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number, imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { commit(); focus.clearFocus() }),
+            modifier = Modifier
+                .weight(1f)
+                .onFocusChanged { if (!it.isFocused) commit() }
+                .semantics { contentDescription = "Tempo in Prozent" }
+                .testTag("speed_input"),
+        )
+        Text(" %", style = MaterialTheme.typography.bodyMedium, color = VeColors.TextSecondary)
     }
 }
 

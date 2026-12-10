@@ -1,9 +1,11 @@
 cmake_minimum_required(VERSION 3.22.1)
 project(videoeditor_native C CXX)
 
-# Zwei Bibliotheken:
+# Drei Bibliotheken:
 #  - vemp3:    MP3-Kodierung (LAME 3.100, LGPL)
 #  - vespeech: Spracherkennung (whisper.cpp v1.9.6 + ggml, MIT), nur CPU
+#  - vevfi:    Bildinterpolation für Zeitlupe (RIFE v4.6 aus rife-ncnn-vulkan, MIT; ncnn 20240820, BSD-3),
+#              Vulkan-GPU oder CPU
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 17)
@@ -61,5 +63,51 @@ if (ANDROID)
     find_library(LOG_LIB log)
     target_link_libraries(vespeech PRIVATE ${LOG_LIB})
     target_link_libraries(vemp3 ${LOG_LIB})
+endif()
+# endregion
+
+# region Bildinterpolation (RIFE über ncnn)
+# ncnn wird als fertig gebaute Android-Bibliothek (offizielles Release, Prüfsumme fest) einmalig
+# heruntergeladen und in engine/android/.ncnn zwischengespeichert.
+set(NCNN_VERSION 20240820)
+set(NCNN_PACKAGE ncnn-${NCNN_VERSION}-android-vulkan)
+set(NCNN_SHA256 c1a3d9128139237ae1a7d3019a10e8eba5af8fda514b69544f85102244d90613)
+get_filename_component(NCNN_CACHE ${CMAKE_CURRENT_SOURCE_DIR}/../../../.ncnn ABSOLUTE)
+file(MAKE_DIRECTORY ${NCNN_CACHE})
+file(LOCK ${NCNN_CACHE}/download.lock GUARD PROCESS TIMEOUT 900)
+if (NOT EXISTS ${NCNN_CACHE}/${NCNN_PACKAGE}/${ANDROID_ABI}/lib/cmake/ncnn/ncnnConfig.cmake)
+    message(STATUS "Lade ${NCNN_PACKAGE}.zip")
+    file(DOWNLOAD https://github.com/Tencent/ncnn/releases/download/${NCNN_VERSION}/${NCNN_PACKAGE}.zip
+        ${NCNN_CACHE}/${NCNN_PACKAGE}.zip EXPECTED_HASH SHA256=${NCNN_SHA256} TLS_VERIFY ON SHOW_PROGRESS)
+    file(ARCHIVE_EXTRACT INPUT ${NCNN_CACHE}/${NCNN_PACKAGE}.zip DESTINATION ${NCNN_CACHE})
+    file(REMOVE ${NCNN_CACHE}/${NCNN_PACKAGE}.zip)
+endif()
+file(LOCK ${NCNN_CACHE}/download.lock RELEASE)
+set(ncnn_DIR ${NCNN_CACHE}/${NCNN_PACKAGE}/${ANDROID_ABI}/lib/cmake/ncnn)
+find_package(ncnn REQUIRED)
+
+# Rechenkerne (GLSL) als Text einbetten; ncnn übersetzt sie zur Laufzeit nach SPIR-V
+set(RIFE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/rife)
+set(RIFE_HEX_DIR ${CMAKE_CURRENT_BINARY_DIR}/rife_shaders)
+file(MAKE_DIRECTORY ${RIFE_HEX_DIR})
+set(RIFE_HEX)
+foreach (shader rife_preproc rife_postproc rife_preproc_tta rife_postproc_tta rife_flow_tta_avg rife_v2_flow_tta_avg
+        rife_v4_flow_tta_avg rife_flow_tta_temporal_avg rife_v2_flow_tta_temporal_avg rife_v4_flow_tta_temporal_avg
+        rife_out_tta_temporal_avg rife_v4_timestep rife_v4_timestep_tta warp warp_pack4 warp_pack8)
+    set(out ${RIFE_HEX_DIR}/${shader}.comp.hex.h)
+    add_custom_command(OUTPUT ${out}
+        COMMAND ${CMAKE_COMMAND} -DSHADER_SRC=${RIFE_DIR}/${shader}.comp -DSHADER_COMP_HEADER=${out} -P ${RIFE_DIR}/generate_shader_comp_header.cmake
+        DEPENDS ${RIFE_DIR}/${shader}.comp ${RIFE_DIR}/generate_shader_comp_header.cmake
+        VERBATIM)
+    list(APPEND RIFE_HEX ${out})
+endforeach()
+
+add_library(vevfi SHARED vfi/vfi_jni.cpp vfi/vfi_core.cpp ${RIFE_DIR}/rife.cpp ${RIFE_DIR}/warp.cpp ${RIFE_HEX})
+target_include_directories(vevfi PRIVATE ${RIFE_HEX_DIR} ${RIFE_DIR} vfi)
+target_compile_options(vevfi PRIVATE ${OPT_FLAGS} -w -fvisibility=hidden -ffunction-sections -fdata-sections)
+target_link_options(vevfi PRIVATE -Wl,--gc-sections -Wl,--exclude-libs,ALL)
+target_link_libraries(vevfi PRIVATE ncnn)
+if (ANDROID)
+    target_link_libraries(vevfi PRIVATE jnigraphics ${LOG_LIB})
 endif()
 # endregion

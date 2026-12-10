@@ -19,6 +19,7 @@ import com.tingeltangel.videoeditor.core.model.MediaType
 import com.tingeltangel.videoeditor.core.model.Project
 import com.tingeltangel.videoeditor.engine.api.PlaybackEngine
 import com.tingeltangel.videoeditor.engine.api.RenderTarget
+import com.tingeltangel.videoeditor.engine.android.vfi.InterpolationBackground
 import com.tingeltangel.videoeditor.engine.api.video.LutLibrary
 import com.tingeltangel.videoeditor.engine.api.video.VideoPreview
 import com.tingeltangel.videoeditor.engine.api.video.VideoPreviewStats
@@ -50,6 +51,8 @@ class GlVideoPreview(
     private val context: Context,
     playback: PlaybackEngine,
     private val luts: LutLibrary?,
+    /** KI-Zwischenbilder: Hintergrundberechnung und Zwischenspeicher (null = ohne). */
+    private val interpolation: InterpolationBackground? = null,
 ) : VideoPreview {
     private val thread = HandlerThread("VideoPreview", Process.THREAD_PRIORITY_DISPLAY).apply { start() }
     private val handler = Handler(thread.looper)
@@ -99,7 +102,7 @@ class GlVideoPreview(
     private fun initGl() {
         try {
             egl = EglCore()
-            timeline = TimelineRenderer(context, luts)
+            timeline = TimelineRenderer(context, luts, interpolation)
             renderer = "${GLES30.glGetString(GLES30.GL_RENDERER)} · ${GLES30.glGetString(GLES30.GL_VERSION)}"
             Log.i(TAG, "GPU-Vorschau bereit: $renderer")
             _stats.value = _stats.value.copy(gpu = true, renderer = renderer)
@@ -164,6 +167,7 @@ class GlVideoPreview(
     override fun load(project: Project) {
         val previous = this.project
         this.project = project
+        interpolation?.load(project)
         if (previous != null && previous.mediaPool != project.mediaPool) handler.post { timeline?.releaseUnusedSources(force = true) }
         requestRender()
     }

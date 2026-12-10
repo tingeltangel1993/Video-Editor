@@ -171,6 +171,11 @@ class EditorActions(
     val onToolbar: (ToolbarItem) -> Unit = {},
     val onSpeed: (Float) -> Unit = {},
     val onPreservePitch: (Boolean) -> Unit = {},
+    /** KI-Zwischenbilder für die Auswahl ein/aus. */
+    val onInterpolation: (Boolean) -> Unit = {},
+    /** Zustand der Bildinterpolation (Rechenwerk, Vorschau-Fortschritt). */
+    val interpolationStatus: kotlinx.coroutines.flow.StateFlow<com.tingeltangel.videoeditor.engine.api.video.InterpolationStatus> =
+        kotlinx.coroutines.flow.MutableStateFlow(com.tingeltangel.videoeditor.engine.api.video.InterpolationStatus()),
     val onToggleSafeAreas: () -> Unit = {},
     val onToggleTrackMuted: (String) -> Unit = {},
     val onToggleTrackLocked: (String) -> Unit = {},
@@ -384,6 +389,8 @@ fun EditorScreen(
             },
             onSpeed = viewModel::setSpeed,
             onPreservePitch = viewModel::setPreservePitch,
+            onInterpolation = viewModel::setInterpolation,
+            interpolationStatus = viewModel.interpolationStatus,
             onToggleSafeAreas = viewModel::toggleSafeAreas,
             onToggleTrackMuted = viewModel::toggleTrackMuted,
             onToggleTrackLocked = viewModel::toggleTrackLocked,
