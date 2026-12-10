@@ -102,6 +102,8 @@ class ToolbarUiTest {
     }
 
     private fun ComposeTestRule.exists(matcher: SemanticsMatcher) = onAllNodes(matcher, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+    /** Klickbare Einträge tragen ihre Beschriftung erst im zusammengeführten Baum. */
+    private fun ComposeTestRule.existsMerged(matcher: SemanticsMatcher) = onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
     private fun ComposeTestRule.waitFor(matcher: SemanticsMatcher, timeoutMs: Long = 10_000) = waitUntil(timeoutMs) { exists(matcher) }
 
     private fun open() {
@@ -130,8 +132,8 @@ class ToolbarUiTest {
         compose.waitUntil(5_000) { compose.exists(hasTestTag("toolbar_kind_$kind")) && kinds.none { it != kind && compose.exists(hasTestTag("toolbar_kind_$it")) } }
         for (other in kinds - kind) assertFalse("Leiste $other darf nicht sichtbar sein", compose.exists(hasTestTag("toolbar_kind_$other")))
         assertEquals("genau eine Werkzeugleiste", 1, compose.onAllNodes(hasTestTag("editor_toolbar").or(hasTestTag("category_rail")), useUnmergedTree = true).fetchSemanticsNodes().size)
-        for (label in labels) assertTrue("„$label“ in der Leiste $kind", compose.exists(hasText(label) and hasClickAction()))
-        for (label in absent) assertFalse("„$label“ gehört nicht in die Leiste $kind", compose.exists(hasText(label) and hasClickAction()))
+        for (label in labels) assertTrue("„$label“ in der Leiste $kind", compose.existsMerged(hasText(label) and hasClickAction()))
+        for (label in absent) assertFalse("„$label“ gehört nicht in die Leiste $kind", compose.existsMerged(hasText(label) and hasClickAction()))
     }
 
     @Test
@@ -224,12 +226,12 @@ class ToolbarUiTest {
             Thread.sleep(2_000)
             compose.waitForIdle()
             compose.waitFor(hasTestTag("toolbar_kind_video"))
-            for (label in clipTools) assertTrue("quer: $label", compose.exists(hasText(label) and hasClickAction()))
+            for (label in clipTools) assertTrue("quer: $label", compose.existsMerged(hasText(label) and hasClickAction()))
             TestMedia.screenshot("103_leiste_quer_video")
             compose.tapTimeline("A2", 2.0)
             compose.waitFor(hasTestTag("toolbar_kind_audio"))
             assertFalse(compose.exists(hasTestTag("toolbar_kind_video")))
-            for (label in audioTools) assertTrue("quer: $label", compose.exists(hasText(label) and hasClickAction()))
+            for (label in audioTools) assertTrue("quer: $label", compose.existsMerged(hasText(label) and hasClickAction()))
             compose.onNode(hasContentDescription("Auswahl aufheben") and hasClickAction()).performClick()
             compose.waitFor(hasTestTag("toolbar_kind_none"))
             assertFalse(compose.exists(hasTestTag("toolbar_kind_audio")))

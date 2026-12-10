@@ -282,7 +282,9 @@ fun ToolPanelHorizontal(project: Project, state: EditorUiState, playback: Playba
     ) {
         val panel = state.panelCategory
         if (panel != ToolCategory.EDIT) {
-            PanelContent(panel, project, state, playback, actions, Modifier.fillMaxWidth().height(258.dp), scrollableAudio = false)
+            // Schnitt ist nur eine Reihe Werkzeuge: flach halten, damit die Timeline Platz behält
+            val height = if (panel == ToolCategory.CUT) CUT_ROW_HEIGHT else PANEL_HEIGHT
+            PanelContent(panel, project, state, playback, actions, Modifier.fillMaxWidth().height(height), scrollableAudio = false)
             HorizontalDivider(color = VeColors.Outline)
         }
         EditorToolbar(project, state, actions)
@@ -324,6 +326,8 @@ private fun ToolbarGrid(project: Project, state: EditorUiState, actions: EditorA
 }
 
 private const val GRID_COLUMNS = 4
+private val PANEL_HEIGHT = 258.dp
+private val CUT_ROW_HEIGHT = 76.dp
 
 /** Kategorien mit eigenem Bedienfeld (alle außer „nur Leiste“). */
 internal val ToolCategory.hasPanel: Boolean get() = this != ToolCategory.EDIT
@@ -356,7 +360,7 @@ private fun PanelContent(panel: ToolCategory, project: Project, state: EditorUiS
         ToolCategory.KEYFRAMES -> KeyframePanel(project, state, playback, actions, modifier)
         ToolCategory.TEXT -> TextPanel(project, state, playback, actions, modifier)
         ToolCategory.MASK -> MaskPanel(project, state, playback, actions, modifier)
-        ToolCategory.CUT -> CutPanel(project, state, actions, modifier)
+        ToolCategory.CUT -> CutPanel(project, state, actions, modifier, singleRow = !scrollableAudio)
         ToolCategory.SPEED -> SpeedPanel(project, state, actions, modifier)
         ToolCategory.EDIT -> Unit
     }
@@ -389,7 +393,25 @@ private fun toolIcon(tool: EditorTool, state: EditorUiState) =
 
 /** Bedienfeld „Schnitt“: alle Schnittwerkzeuge für die Auswahl als Raster (ohne Schieben). */
 @Composable
-private fun CutPanel(project: Project, state: EditorUiState, actions: EditorActions, modifier: Modifier) {
+private fun CutPanel(project: Project, state: EditorUiState, actions: EditorActions, modifier: Modifier, singleRow: Boolean) {
+    if (singleRow) {
+        // Hochformat: eine schiebbare Reihe direkt über der Leiste
+        Row(
+            modifier.testTag("cut_panel").horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            for (tool in CUT_TOOLS) {
+                ToolButton(
+                    icon = toolIcon(tool, state),
+                    label = toolLabel(tool, state),
+                    onClick = { actions.onToolClick(tool) },
+                    enabled = isToolEnabled(tool, project, state),
+                    comingSoon = !tool.available,
+                )
+            }
+        }
+        return
+    }
     androidx.compose.foundation.layout.BoxWithConstraints(modifier.testTag("cut_panel")) {
         val columns = (maxWidth / 72.dp).toInt().coerceIn(3, 6)
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(6.dp)) {
