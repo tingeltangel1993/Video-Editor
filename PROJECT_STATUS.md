@@ -1,40 +1,25 @@
 # Video Editor – Projektstatus
 
-**Version:** 1.5.0 (Export „Originalquelle“, zuverlässiges Speichern, Import über die Galerie)
-**Stand:** 09.12.2026
-**Plattform:** Android 8.0+ (minSdk 26, targetSdk 35) · Kotlin 2.1 · Jetpack Compose (Material 3) · Media3 1.6
+**Version:** 1.6.0 (Texteditor, automatische Untertitel, neue Export- und Audioformate)
+**Stand:** 10.12.2026
+**Plattform:** Android 8.0+ (minSdk 26, targetSdk 35) · Kotlin 2.1 · Jetpack Compose (Material 3) · Media3 1.6 · NDK 27 (whisper.cpp, LAME)
 
 ---
 
-## Version 1.6.0 – in Arbeit (noch nicht gebaut, noch nicht geprüft)
-
-Stand 10.12.2026: Der Quellcode für Text, Untertitel, automatische Untertitel und die neuen
-Exportformate ist geschrieben (Commits nach `257c326`). **Es gibt dafür noch keine APK und keine
-Gerätetests:** Seit dem ersten Commit lehnt GitHub Pushes aus der Arbeitssitzung mit HTTP 403 ab
-(„Claude doesn't have GitHub access …“), und gebaut wird nur in der CI. Lokal geprüft sind nur
-Teile ohne Android:
-
-- Modell (Text, Untertitel, SRT, Exporteinstellungen): 125 Unit-Tests bestanden
-- Matroska-Muxer: H.264 und H.265 mit AAC lassen sich mit ffprobe/ffmpeg fehlerfrei lesen, dekodieren und durchsuchen
-- WAV-Writer (16/24 Bit, 32 Bit Float): ffprobe erkennt alle drei Formate korrekt
-- MP3 (LAME 3.100): kodiert, Pegel korrekt
-- whisper.cpp v1.9.6: lässt sich für den Rechner bauen; die JNI-Brücken bestehen die Syntaxprüfung
-
-Alles andere gilt erst nach einem grünen CI-Lauf als geprüft; bis dahin bleibt 1.5.0 die gültige
-Version.
-
-## Aktuelle Version 1.5.0 auf einen Blick
+## Aktuelle Version 1.6.0 auf einen Blick
 
 | | |
 |---|---|
-| **APK** | Vorab-Release **`build-94`** im Repository `tingeltangel1993/Video-Editor`, Datei **`VideoEditor-94.apk`** (Version 1.5.0) – <https://github.com/tingeltangel1993/Video-Editor/releases/download/build-94/VideoEditor-94.apk> |
-| **Gebaut von** | CI-Lauf 94, Commit `a9956e1` |
-| **Prüfsumme** | SHA-256 `0d35bc8d2b10894b46b71e97b53c9943f61ce74b61b199da4c36d12dd8ddafcf` (2 565 739 Byte) |
-| **Paket** | `com.tingeltangel.videoeditor`, versionCode 17, versionName 1.5.0, minSdk 26, targetSdk 35, R8-verkleinert (ca. 2,5 MB) |
-| **Signatur** | APK Signature Scheme v2, öffentlicher Vorschau-Schlüssel `keystore/preview.jks` (nicht für den Play Store); installiert sich als Update über alle 1.x-Versionen |
+| **APK** | Vorab-Release **`build-101`** im Repository `tingeltangel1993/Video-Editor`, Datei **`VideoEditor-101.apk`** (Version 1.6.0) – <https://github.com/tingeltangel1993/Video-Editor/releases/download/build-101/VideoEditor-101.apk> |
+| **Gebaut von** | CI-Lauf 101, Commit `0fb7ca5` |
+| **Prüfsumme** | SHA-256 `167edaf4d2e66b7c605bd97b3368ea0f09a76ce1a8058d1bdfbce475e3bede71` (13 598 143 Byte) |
+| **Paket** | `com.tingeltangel.videoeditor`, versionCode 18, versionName 1.6.0, minSdk 26, targetSdk 35, R8-verkleinert, **ca. 14 MB** (vorher 2,5 MB – fast alles davon ist die Spracherkennung whisper.cpp für zwei Prozessorarten) |
+| **Signatur** | APK Signature Scheme v2, öffentlicher Vorschau-Schlüssel `keystore/preview.jks` (nicht für den Play Store); installiert sich als Update über alle 1.x-Versionen, Projekte bleiben erhalten |
 | **Installationsprüfung** | In jedem CI-Lauf automatisch: `apksigner verify`, `adb install -r` → „Success“, Kaltstart der `MainActivity` ohne Absturz (`Release-Pruefung-<Nr>.txt`) |
-| **Tests** | 175 Unit-Tests (JVM), 92 Screenshot-Zustände (Paparazzi), **60 Gerätetests bestanden** auf dem Emulator (Android 10) – **nicht** auf dem Samsung Galaxy S23 Ultra (siehe „Bekannte Einschränkungen“) |
+| **Tests** | 191 Unit-Tests (JVM), 103 Screenshot-Zustände (Paparazzi), **74 von 74 Gerätetests bestanden** auf dem Emulator (Android 10, x86_64) – **nicht** auf dem Samsung Galaxy S23 Ultra (siehe „Bekannte Einschränkungen“) |
 
+**Version 1.5.0** (Originalquelle, Speichern, Galerie-Import) liegt als `VideoEditor-94.apk` im Vorab-Release
+`build-94` (SHA-256 `0d35bc8d2b10894b46b71e97b53c9943f61ce74b61b199da4c36d12dd8ddafcf`).
 **Version 1.4.0** (Vorschau-Editor für Farbe und Effekte) liegt als `VideoEditor-87.apk` im Vorab-Release
 `build-87` (SHA-256 `afce208cb680e2f9d8565ddd333d9a21c94804ec8d87effc5832d520492e61fd`).
 **Version 1.3.0** (Startseite, Medienimport, Projekt-Vorschaubilder) liegt als `VideoEditor-84.apk` im
@@ -53,7 +38,7 @@ veröffentlicht bei Erfolg `VideoEditor-<Version>.apk` als „Latest release“.
 nur Software-Encoder). Auf echter Hardware ist die App noch nicht gemessen worden – siehe
 „Bekannte Einschränkungen“.
 
-## Funktionsübersicht (Stand 1.5.0, tatsächlich geprüft)
+## Funktionsübersicht (Stand 1.6.0, tatsächlich geprüft)
 
 ✅ = funktioniert und ist durch automatische Tests auf dem Emulator belegt · ⚠️ = funktioniert mit
 Einschränkung · ⛔ = nur als Platzhalter vorhanden (siehe unten)
@@ -77,7 +62,13 @@ Einschränkung · ⛔ = nur als Platzhalter vorhanden (siehe unten)
 | **Keyframes** | ✅ | Position, Skalierung, Rotation, Transparenz, Effektintensität, Lautstärke; Linear/Ease In/Out/In-Out; setzen, verschieben, löschen, kopieren | `KeyframesTest`, `KeyframesDeviceTest`, `KeyframesUiTest` |
 | **Videovorschau** | ⚠️ | GPU-Vorschau mit allen Ebenen, Effekten und Übergängen; höchstens 8 Video-Dekoder gleichzeitig. Auf dem Emulator bei mehreren Blur-Effekten in Full HD langsam (Bilder werden übersprungen, Ton läuft weiter) | `VideoEffectsDeviceTest`, `LongProjectDeviceTest` |
 | **Audio-/Videosynchronisation** | ✅ | Vorschau: Bild folgt der Audio-Uhr (gemessen 0 bis −12 ms nach 5 min Wiedergabe); Export: Ton auf das Sample genau (−12 Samples bei 44,1 kHz, über 70 s ohne Drift) | `LongProjectDeviceTest`, `ExportDeviceTest` |
-| **Export** | ⚠️ | MP4, H.264 (H.265 wenn vorhanden), AAC, 1080p/4K/individuell, 16:9/9:16/1:1, 24–60 fps, Bitrate, Fortschritt, Restzeit, Abbruch, Mediathek, Vordergrund-Dienst; Abtastrate (44,1/48 kHz) und Mono/Stereo wählbar. **„Originalquelle“** übernimmt Auflösung, Seitenverhältnis, Bildrate, Codec, Videobitrate, Abtastrate, Kanäle und Audiobitrate aus der Datei des Hauptvideos (nächstbeste Einstellung mit Begründung) – der Export verwendet sie nachweislich. Auf dem Emulator nur H.264 bis 1080p | `ExportDeviceTest`, `ExportUiTest`, `ExportOriginalSourceUiTest`, `OriginalSourceTest`, `LongProjectDeviceTest` |
+| **Export** | ⚠️ | Container und Audio-Export siehe oben; MP4, H.264 (H.265 wenn vorhanden), AAC, 1080p/4K/individuell, 16:9/9:16/1:1, 24–60 fps, Bitrate, Fortschritt, Restzeit, Abbruch, Mediathek, Vordergrund-Dienst; Abtastrate (44,1/48 kHz) und Mono/Stereo wählbar. **„Originalquelle“** übernimmt Auflösung, Seitenverhältnis, Bildrate, Codec, Videobitrate, Abtastrate, Kanäle und Audiobitrate aus der Datei des Hauptvideos (nächstbeste Einstellung mit Begründung) – der Export verwendet sie nachweislich. Auf dem Emulator nur H.264 bis 1080p | `ExportDeviceTest`, `ExportUiTest`, `ExportOriginalSourceUiTest`, `OriginalSourceTest`, `LongProjectDeviceTest` |
+| **Texteditor** | ✅ | Beliebig viele Textclips auf eigenen Textspuren (T1, T2 …) über allen Videospuren: anlegen, Text bearbeiten, verschieben, trimmen, teilen, löschen, Undo. Frei positionieren durch Ziehen im Vorschaubild oder per Regler; Größe, Schrift- und Hintergrundfarbe, Ausrichtung, fett/kursiv/unterstrichen, Deckkraft, Umrandung, Schatten, Zeilen- und Zeichenabstand, maximale Breite. Ein-/Ausblenden (Fade, Slide, Zoom, Schreibmaschine) und Keyframes für Position, Größe, Drehung und Deckkraft. Gleiche Darstellung in Vorschau und Export | `TextTest`, `TextDeviceTest`, `TextUiTest`, `FormatsExportDeviceTest`, Paparazzi |
+| **Schriften** | ✅ | Arial (als metrisch gleiche Arimo), Roboto, Montserrat, Open Sans, Lato, Oswald, Bebas Neue, Poppins – mitgeliefert, Auswahl mit Live-Vorschau des eigenen Texts; eigene TTF/OTF-Dateien importierbar (Dateiprüfung) | `TextDeviceTest` |
+| **Untertitel** | ✅ | Eigene, farblich abgesetzte Untertitelspur (S1, ganz oben); jeder Untertitel ein eigener Clip; Antippen öffnet das Bearbeitungsfenster: Text, Start/Ende, verschieben, teilen (an der Wortgrenze), mit dem nächsten zusammenfügen, löschen, manuell hinzufügen; globaler Untertitelstil (Schrift, Größe, Farbe, Box, Umrandung, Schatten, Position, Ausrichtung, Zeilenabstand) oder eigener Stil je Untertitel; SRT-Import und -Export; einbrennen oder nicht | `TextTest`, `TextUiTest`, `FormatsExportDeviceTest` |
+| **Automatische Untertitel** | ⚠️ | „Automatische Untertitel“ erkennt Sprache **auf dem Gerät** mit whisper.cpp (Modelle tiny/base/small); Quelle: ganze Timeline, Auswahl oder eine Audiospur; Sprache automatisch (de/en geprüft) oder fest; Segmente mit Zeitstempeln landen auf der Untertitelspur. Läuft im Hintergrund mit Fortschritt und Abbrechen. Das Modell wird nur nach ausdrücklicher Zustimmung einmalig heruntergeladen (oder als Datei importiert); **Ton verlässt das Gerät nie**. Geschwindigkeit und Genauigkeit auf dem S23 ungeprüft | `SpeechDeviceTest`, `TextUiTest` |
+| **Exportformate** | ⚠️ | Echte Container: **MP4** (H.264/H.265/AV1), **MOV** (H.264/H.265), **MKV** (H.264/H.265/AV1/VP9, eigener Matroska-Muxer), **WebM** (VP9 + Opus); angeboten wird nur, was der Encoder des Geräts kann. Auflösung, Bildrate, Bitrate, Seitenverhältnis und Audioeinstellungen bleiben. Auf dem Emulator nur H.264 vorhanden – WebM/VP9, H.265 und AV1 auf dem Gerät **ungeprüft** | `FormatsExportDeviceTest`, `MatroskaTest`, `ExportTest` |
+| **Reiner Audio-Export** | ✅ | **MP3** (LAME, 128/192/256/320 kbit/s, Stereo/Mono, 44,1/48 kHz) und **WAV** (16 Bit, 24 Bit, 32 Bit Float; 44,1/48 kHz; Stereo/Mono) über denselben Mixer wie die Wiedergabe: alle aktiven Spuren mit Lautstärke, EQ, Effekten, Keyframes und Master; stumme Spuren fehlen; geht auch ohne Videospur | `FormatsExportDeviceTest` (WAV = Wiedergabe-Mix bitgleich) |
 | **Speichern und Wiederherstellen** | ✅ | „Speichern“-Knopf mit Statuspunkt und Bestätigung; automatisch nach jeder Änderung, alle 20 s und beim Wechsel in den Hintergrund; sicheres Schreiben (Prüflesen, `fsync`, atomares Ersetzen, Sicherungskopie), beschädigte Datei → Sicherung; Abspielposition, Zoom, Auswahl und Modi werden mitgespeichert; „Weiter bearbeiten“ nach Absturz/Neustart; fehlende Mediendateien werden gemeldet und lassen sich neu zuordnen; verständliche Fehlermeldung mit erneutem Versuch | `FileProjectRepositoryTest`, `ProjectSaveUiTest` |
 | **Projektverwaltung** | ✅ | Pop-up „Neues Projekt erstellen“ (leere Namen gesperrt, Abbrechen erstellt nichts); Projektkacheln mit dauerhaft gespeichertem Vorschaubild (erster Videoclip oder im Editor gewähltes Bild, sonst Platzhalter), Name, Format, letzter Bearbeitung und Dauer; öffnen, umbenennen, löschen, suchen, sortieren, Einstellungen; automatisches Speichern jeder Änderung (atomar, im Hintergrund gebündelt); alte Projektdateien bleiben lesbar | `ProjectStartTest`, `FileProjectRepositoryTest`, `HomeImportUiTest`, `LongProjectDeviceTest` |
 | **Medienimport von der Startseite und aus der Galerie** | ✅ | „Videos importieren“ (Startseite) und „Importieren“ (Editor) bieten **Galerie** (`ACTION_GET_CONTENT` über die App-Auswahl: Samsung Galerie, Google Fotos …), **Fotoauswahl** (Android Photo Picker) und **Dateien** (`ACTION_OPEN_DOCUMENT`, auch Audio) – jeweils mit Mehrfachauswahl; im Editor direkt ins geöffnete Projekt und an die Timeline. „Teilen“ (`ACTION_SEND`, `ACTION_SEND_MULTIPLE`, auch `multipart/mixed`), „Bearbeiten in …“ (`ACTION_EDIT`) und „Öffnen mit“ übernehmen die Medien ohne zweite Auswahl; das gerade bearbeitete Projekt ist als Ziel vorgewählt | `ProjectStartTest`, `HomeImportUiTest`, `GalleryImportUiTest` |
@@ -86,7 +77,6 @@ Einschränkung · ⛔ = nur als Platzhalter vorhanden (siehe unten)
 
 | Funktion | Ort in der App | Verhalten |
 |---|---|---|
-| **Titel, Untertitel, Textstil** | Werkzeugkategorie „Text“ | Schaltflächen sichtbar mit „bald“, Antippen meldet „noch nicht verfügbar“. Es gibt keinen Text-Renderer. |
 | **Ersetzen** (Clip durch anderes Medium) | Kategorie „Schnitt“ | „bald“ |
 | **Tempo** (Zeitlupe/Zeitraffer) | Kategorie „Schnitt“ | „bald“ – Clips laufen immer mit 100 % |
 | **Proxy-Medien** | Projekteinstellungen | Schalter deaktiviert, Untertitel „Noch nicht verfügbar“ |
@@ -153,11 +143,30 @@ Minute, A1–A4 Töne in 4-s-Clips (A1 mit Lautstärke-Keyframes, A2 mit EQ und 
 | 1.2.0 | SFX-Bibliothek: projektübergreifende Soundeffekte – Import mehrerer WAV/MP3/AAC/M4A-Dateien als Kopie in den App-Speicher, dauerhaft gespeichert; umbenennen, Kategorien, Suche, Anhören/Pause, Wellenformen; im Editor antippen („Zur Timeline hinzufügen“) oder auf eine Audiospur ziehen; Löschen bewahrt die Dateien, die Projekte noch verwenden; Aufräumen beim App-Start |
 | 1.3.0 | Startseite und Projektverwaltung: „Videos importieren“ (Dateiauswahl mit Mehrfachauswahl für Videos, Bilder, Audio), Teilen aus der Galerie (ein und mehrere Medien) mit Ziel neues oder vorhandenes Projekt, Kopie bei nur vorübergehender Freigabe, Pop-up „Neues Projekt erstellen“ ohne leere Namen, dauerhaft gespeicherte Projekt-Vorschaubilder (erster Videoclip oder gewähltes Bild), Umbenennen und Löschen über das Kachelmenü |
 | 1.4.0 | Vorschau-Editor für Farbe und Effekte: Farbe öffnen, Effekt anwenden oder seine Einstellungen öffnen zeigt automatisch eine große Vorschau des ausgewählten Clips mit den Reglern darunter (hoch) bzw. daneben (quer), Aufteilung nach Projektformat; jede Reglerbewegung sofort sichtbar, dabei Entwurfsqualität (halbe Auflösung) nur in der Bildschirmvorschau; Original, Bearbeitet, Vorher/Nachher-Vergleich; Zurücksetzen je Einstellung; Clipwechsel; Abbrechen und Übernehmen (ein Undo-Schritt) |
-| **1.5.0** | **Export „Originalquelle“** (Parameter der Quelldatei des Hauptvideos übernehmen, nächstbeste Einstellung transparent, im Export wirksam), **zuverlässiges Speichern** (Knopf, Intervall und Hintergrund, sicheres Schreiben mit Sicherung, gespeicherte Ansicht, „Weiter bearbeiten“ nach Absturz, fehlende Medien neu zuordnen), **Import über die Galerie** (Galerie-App, Fotoauswahl, Dateien, Import im Editor, „Bearbeiten in …“, Ziel beim Teilen vorgewählt) |
+| 1.5.0 | Export „Originalquelle“ (Parameter der Quelldatei des Hauptvideos übernehmen, nächstbeste Einstellung transparent, im Export wirksam), **zuverlässiges Speichern** (Knopf, Intervall und Hintergrund, sicheres Schreiben mit Sicherung, gespeicherte Ansicht, „Weiter bearbeiten“ nach Absturz, fehlende Medien neu zuordnen), **Import über die Galerie** (Galerie-App, Fotoauswahl, Dateien, Import im Editor, „Bearbeiten in …“, Ziel beim Teilen vorgewählt) |
+| **1.6.0** | **Texteditor** (Textspuren, Formatierung, acht Schriften plus eigene, Animationen, Keyframes, Ziehen im Bild), **Untertitel** (eigene Spur, Bearbeitungsfenster, globaler Stil, SRT, Einbrennen), **automatische Untertitel** (whisper.cpp auf dem Gerät, Download nur nach Zustimmung), **Exportformate** MP4/MOV/MKV/WebM mit H.264/H.265/AV1/VP9 und **reiner Audio-Export** MP3/WAV |
 
 ## 2. Was funktioniert
 
-### 2.00000 Originalquelle, Speichern und Galerie-Import (neu in 1.5.0)
+### 2.000000 Text, Untertitel, automatische Untertitel und Exportformate (neu in 1.6.0)
+
+**Bedienung:** Werkzeugkategorie **„Text“** (hoch und quer) mit den Reitern Text, Stil, Animation,
+Position und Untertitel; oben die Knöpfe „Text hinzufügen“, „Untertitel hinzufügen“ und
+**„Automatische Untertitel“**. Textspuren sind violett, die Untertitelspur gelb mit eigenem Symbol.
+
+| Thema | Umsetzung |
+|---|---|
+| **Modell** | `MediaType.TEXT`, Spurtypen `TEXT` und `SUBTITLE`; `Clip.text` (Text, Stil, globaler Stil ja/nein, Ein-/Ausblendung); `Timeline.subtitleStyle` – alles in der Projektdatei und im Undo-Verlauf. Alte Projekte laden unverändert. |
+| **Darstellung** | `TextRendering` berechnet je Bild Lage, Größe, Drehung, Deckkraft und Animation (eine Rechnung für Vorschau und Export); `TextBitmapRenderer` zeichnet mit `StaticLayout` (Box, Umrandung, Schatten, Abstände) in eine Textur, die der GPU-Compositor über alle Videoebenen legt – erst Textspuren, dann Untertitel. Größe in Punkt bezogen auf 1080 px kurze Kante, daher gleiches Bild in jeder Exportauflösung. |
+| **Schriften** | Acht Familien als OFL-Dateien in `engine/android/src/main/assets/fonts` (je Familie regular/bold/italic/bolditalic, Lizenz beiliegend). Fehlende Schnitte (Oswald kursiv, Bebas Neue fett/kursiv) bildet Android nach. Eigene Schriften werden nach Prüfung der Dateikennung nach `files/fonts` kopiert und stehen in allen Projekten bereit. |
+| **Untertitel bearbeiten** | Antippen eines Untertitelclips öffnet das Fenster: Text (mehrzeilig), Start/Ende auf das Bild genau, ±-Verschieben, „Teilen“ (am Abspielkopf bzw. an der nächsten Wortgrenze), „Mit nächstem zusammenfügen“, „Löschen“, „Eigener Stil“. „Globaler Stil“ wirkt auf alle Untertitel ohne eigenen Stil. |
+| **Automatische Untertitel** | Ablauf: Quelle (Mix aller hörbaren Spuren oder eine Spur), Bereich (alles oder Auswahl), Sprache (automatisch, Deutsch, Englisch, weitere), Modell → Ton wird über den Mixer gemischt, auf 16 kHz mono gebracht und in Stücke von höchstens 120 s an leisen Stellen geteilt → whisper.cpp (v1.9.6, eingebaut über JNI) mit Wort-Zeitstempeln, höchstens 42 Zeichen je Untertitel, Zeiten auf den hörbaren Teil begrenzt → Untertitelspur (vorhandene im Bereich wahlweise ersetzt, ein Undo-Schritt). Läuft in einem Hintergrund-Thread, Fortschrittsbalken mit Phase und Abbrechen; die App bleibt bedienbar. |
+| **Datenschutz** | Keine Cloud. Vor dem Download eines Modells (tiny ca. 30 MB, base ca. 56 MB, small ca. 181 MB von `huggingface.co/ggerganov/whisper.cpp`) erscheint eine Rückfrage; ohne Zustimmung wird nichts geladen. Alternativ „Modelldatei importieren“. Die Berechtigung INTERNET dient nur diesem Download. |
+| **Exportfenster** | Umschalter **Video / Nur Audio**. Video: „Dateiformat“ (MP4, MOV, MKV, WebM), „Videocodec“ – nur Kombinationen, die Container und Encoder können; nicht mögliche werden mit Grund ausgegraut. „Untertitel“: nicht einbrennen / einbrennen, zusätzlich SRT-Datei. Nur Audio: MP3 oder WAV mit Bitrate bzw. Bittiefe, Abtastrate, Kanäle, geschätzter Größe. |
+| **Container** | MP4 und WebM über `MediaMuxer`; MOV = gleiche ISO-Boxen mit QuickTime-Kennung (`ftyp qt  `); MKV über den eigenen `MatroskaWriter` (H.264/H.265/AV1/VP9, AAC/Opus, Cues). WebM verlangt Opus-Ton bei 48 kHz. AV1 in MP4 erst ab Android 14. |
+| **Ablage** | Videos in `Movies/VideoEditor`, Audio in `Music/VideoEditor`, SRT in `Download/VideoEditor`. |
+
+### 2.00000 Originalquelle, Speichern und Galerie-Import (seit 1.5.0)
 
 **Export-Einstellung „Originalquelle“** (ganz oben im Export-Fenster)
 
@@ -688,19 +697,44 @@ UI (Compose) ──Aktion──▶ ViewModel ──ClipEdits/TimelineOps──�
 | Grafik | OpenGL ES 3.0 (EGL14), GLSL ES 3.00, OES-Texturen aus MediaCodec, RGBA8-Zwischenflächen, 3D-Textur für LUTs |
 | Audio | 48 kHz, 32-Bit-Float intern, 5-ms-Blöcke, `AudioTrack` Low-Latency, Cache 16-Bit-PCM (192 KB/s); Filter in `double` |
 | Persistenz | kotlinx.serialization (JSON), atomar, abwärtskompatibel |
-| Release-Build | R8 + Ressourcen-Shrinking (APK ca. 2,4 MB) |
+| Native | NDK 27.2, CMake 3.22; whisper.cpp v1.9.6 (MIT) und LAME 3.100 (LGPL) als Quelltext in `engine/android/src/main/cpp/third_party`; ABIs arm64-v8a (ARMv8.2 + Dotprod/FP16) und x86_64 |
+| Release-Build | R8 + Ressourcen-Shrinking (APK ca. 14 MB, davon der größte Teil native Spracherkennung) |
 
 ## 4. Tests
 
 | Ebene | Inhalt |
 |---|---|
+| **Neu in 1.6.0 (JVM)** | `TextTest` (12 Tests: Textclips anlegen/ändern, Stilgrenzen, Fade/Slide/Zoom/Schreibmaschine, Lage und Keyframes, Untertitel aus Segmenten mit Zeilenumbrüchen und Ersetzen im Bereich, Teilen an der Wortgrenze, Zusammenfügen, Verschieben, Zeiten setzen, globaler/eigener Stil, SRT schreiben und lesen inkl. Umlaute und mehrzeilig, Spurreihenfolge S1/T/V/A), `ExportTest`/`OriginalSourceTest` (Container–Codec-Tabelle, Audio-Export-Einstellungen, Größenschätzung, Dateiendungen), `MatroskaTest` (3 Tests: EBML-Struktur, NAL-Umwandlung und avcC/hvcC/av1C, WAV-Köpfe 16/24/32f), `FileProjectRepositoryTest.textsSubtitlesAndTheirStylesRoundTrip` |
 | **Unit-Tests (JVM)** | **Originalquelle** (`OriginalSourceTest`, 7 Tests: Hauptvideo nach Anteil, eindeutig/nicht eindeutig, exakte Übernahme, nächstbeste Werte mit Begründung (8K/120 fps/AV1/HDR/32 kHz/5.1/Opus), ganzzahlige Bildraten, Codecwechsel mit umgerechneter Bitrate, unbekannte Werte ohne Absturz, stufenweiser Rückfall bei Encoder-Grenzen), **Sicheres Speichern** (`FileProjectRepositoryTest`: Sicherungskopie, beschädigte und fehlende Projektdatei → Sicherung, vollständiger Projektstand mit Look, LUT, Übergang, Keyframes, Spuren und Ansicht), **Vorschau-Editor** (`LookStudioTest`, 5 Tests: Original ohne Farbe/Effekte mit gleicher Transformation, „Nur Clip“ auch bei verdecktem Clip und ausgeblendeter Spur, Abbrechen stellt Look und Keyframes wieder her, Vorschauposition und Clipreihenfolge, Aufteilung für 16:9/9:16 hoch und quer, kleines Handy, Tablet), **Export** (`ExportTest`, 6 Tests: Bildgrößen für 1080p/4K × 16:9/9:16/1:1 und individuell (gerade Kanten), Prüfung von Bildrate, Bitrate, Größe und Seitenverhältnis, Videobitrate nach Qualität und Codec, Dateigröße, Bildanzahl und Bildzeitpunkte für alle Bildraten (gleich den Bildanfängen der Vorschau, auch 29,97 fps), Restzeit, Dateinamen, Vorgaben aus dem Projekt), **Keyframes** (`KeyframesTest`, 11 Tests: alle vier Verläufe (Endpunkte, Mittelwerte, monoton), Interpolation mit Halten vor/nach den Keyframes und Verlauf je Abschnitt, „Video wächst von 40 % auf 100 %“ linear und mit Ease In/Out, „Musik beginnt laut und wird leiser“, alle Eigenschaften samt Begrenzung, Effektintensität skaliert den Blur-Radius, nicht animiert = fester Wert, nur passende Clips, gesperrte Spur; Setzen ersetzt innerhalb eines halben Bildes, Setzen mit aktuellem Wert verändert das Bild nicht; Verschieben einzeln/gemeinsam/begrenzt/auf einen anderen Keyframe; Löschen, Verlauf, Wert; Kopieren und Einfügen mit Abständen, in Bild und Ton und in einen anderen Clip mit gleichem Effekttyp; Keyframes bleiben beim Trimmen am Inhalt, Teilen ohne Sprung, Effekt entfernen entfernt seine Keyframes; Übernahme alter Lautstärke-Keyframes), **Mixer** (`AudioMixerTest.easedVolumeKeyframesAreSampleExactAndIndependentOfBlockSize`: Ease-In/Out-Lautstärke in 256er-, 2048er- und 333er-Blöcken **bitgleich**, Pegel folgt der Kurve auf 0,05 dB), **Übergänge** (`TransitionsTest`, 5 Tests: Schnittübergang mittig auf dem Schnitt und am folgenden Clip gespeichert, Quellzeiten mit Handles, Begrenzung und Einstellen der Dauer, Art wechseln behält die Dauer, Fades nur am passenden Rand, Randübergänge überschneiden sich nie, Übergang über die Spur darunter, Teilen behält Übergänge außen, auseinandergeschobene Clips → Randübergang, Entfernen, „auf alle Schnitte“), **Farb-Pipeline** (`ColorPipelineTest`, 9 Tests: neutral = unverändert und ohne Shader-Stufen, Belichtung verdoppelt lineares Licht, Temperatur/Tönung, Kontrast/Helligkeit/Schatten/Lichter, Sättigung −100 = grau, Farbton 120° = Rot → Grün, Farbräder (Lift hebt Schwarz, Weiß bleibt), Kurven inkl. Invertieren, LUT mit Intensität und fehlender LUT, Rundung wie eine RGBA8-Fläche), **Bild-Modell** (`VideoLookTest`, 6 Tests: Begrenzung, nur Videoclips, Effektliste/Reihenfolge, Transformation übersteht Teilen, monotone Kurven und Punktbearbeitung, .cube 3D/1D/Rundreise/Fehlerfälle, Werks-LUTs), **Effekte** (`EffectsTest`, 13 Tests, Messsignale mit Goertzel/RMS: gemessener EQ-Frequenzgang = gezeichnete Kurve (± 0,3 dB), Low Cut/High Shelf, flacher EQ bitgenau neutral; Compressor-Kennlinie und Make-up; Limiter überschreitet nie die Obergrenze und klirrt kaum (< −30 dB); Gate schließt/öffnet; Noise Reduction senkt Rauschen > 12 dB und erhält einen Ton (± 1,5 dB); Hall mit Pre-Delay und Abklingen; Delay-Zeit, Feedback und Ping-Pong; Distortion erzeugt Oberwellen; Stereobreite 0 % = mono, 200 % = vierfache Seitenenergie; De-Esser senkt 7 kHz > 6 dB, 200 Hz unverändert; Reihenfolge und Bypass in der Kette, Zustand bleibt bei Parameteränderung, Latenzsumme), **Mixer mit Effekten** (`MixerEffectsTest`, 6 Tests: Spur-EQ wirkt nur auf seine Spur, Master-Compressor und Pegelreduktions-Meldung, Master-Limiter hält −1 dBFS, Latenzausgleich (Clipstart trotz 584 Samples Effektlatenz), Reihenfolge Distortion/Gate, Hall klingt nach dem Clipende aus und wird beim Sprung gelöscht), **Effekt-Modell** (`AudioEffectsTest`, 5 Tests) und **Presets** (`PresetRepositoryTest`: eigene Presets überstehen den Neustart, gleicher Name ersetzt, Effektketten werden mit dem Projekt gespeichert), **Audio-DSP** (`AudioMixerTest`, `ResamplerTest`, 15 Tests: Summe der Spuren, Clip-/Spur-/Master-Verstärkung, stumm/solo/Master stumm, Panorama, samplegenauer Clipstart, Quell-In, Fades, Keyframes, Limiter und Übersteuerung, Glättung von Reglersprüngen, Ein-/Ausblendung ohne Knacken, Pegelanzeige; Resampling 44,1 → 48 kHz mit < 0,3 % Abweichung, Anti-Aliasing > 40 dB, stückweise = am Stück, Kanalabbildung), **Audio-Modell** (`AudioMixTest`, 8 Tests: dB, Panorama-Gesetz, Fade-Kurve, Keyframe-Interpolation und -Verankerung beim Trimmen, Teilen, Fade-Begrenzung, alle Audio-Bearbeitungen), **Schnittfunktionen** (`ClipEditsTest`, 24 Tests: Gruppenverschiebung, Spurwechsel mit Ausweichen, Kollision, Nudge, Trim an Bildgrenzen, Quell- und Nachbargrenzen, Quellende, Mindestlänge, Standbilder, Trim zum Abspielkopf, Teilen mit Quellkontinuität, Ripple-Löschen, Kopieren/Einfügen mit Verknüpfung und Ausweichen, Duplizieren, Verknüpfen, Sperren), Timeline-Operationen, **Multitrack** (Standardspuren, Spuren hinzufügen/löschen, eindeutige IDs, Überlagerung auf verschiedenen Spuren, Kollision auf derselben Spur, Typ- und Sperrprüfung, verknüpfter Ton weicht aus, stumm/solo), Timecode, Formaterkennung, Medienbeschreibungen, alte Projektdateien, Repository |
-| **Screenshots (Paparazzi)** | 92 Bildschirmzustände, darunter das Export-Fenster mit übernommener Originalquelle (exakt und mit Anpassungen), Hinweis und Liste fehlender Medien, Speicherfehler im Vollbild-Schnittmodus, „Weiter bearbeiten“ auf der Startseite und die Medienquellen-Auswahl; ferner der Vorschau-Editor (Korrektur, Vergleich, LUT mit 9:16-Projekt, Effekte, Rückfrage; Pixel 6 hoch und quer, kleines Handy, Tablet quer, 9:16 quer); ferner die Startseite mit Vorschaubildern und Platzhaltern (hoch und quer), die Pop-ups „Neues Projekt erstellen“, „Projekt umbenennen“ und „Medien übernehmen“, der Import-Fortschritt und der Projektbrowser mit Vorschaubildern; ferner darunter die SFX-Bibliothek (Liste mit Wellenformen und laufender Wiedergabe, Suche mit Kategorie, Löschen mit Projekthinweis, leer, quer), der SFX-Reiter im Editor (hoch und im Querformat-Schnittmodus) und die Startseite mit SFX-Kachel; ferner darunter der Querformat-Schnittmodus mit 9:16- und 16:9-Projekt auf kleinem Handy (Nexus 5), Pixel 6 und Tablet (Pixel C), mit Audio-Bedienfeld, Einzelspur quer (9:16, 16:9) und hoch (kleines Handy), die bisherige Querformat-Ansicht und der Editor auf dem Tablet hochkant; außerdem darunter Export (Einstellungen, individuell mit H.265, Fortschritt, fertig, Fehler), darunter Keyframe-Editor (Skalierung aktiv mit Kurve, Lautstärke aktiv, quer), darunter Übergangsbibliothek und -bearbeitung (hoch und quer) mit Marken in der Timeline, darunter Farbe (Korrektur, Farbräder, Kurven, LUT, quer) und Effekte (Liste, Transform), darunter Effektkette, EQ-Editor (hoch und quer), Compressor-Editor und Master-Kette, darunter Audio-Bereich Clip und Mixer (hoch und quer), darunter Einzelspur-Ansicht Video (hoch) und Audio (quer), darunter Mehrfachauswahl mit Trim-Griffen, darunter Multitrack-Editor hoch/quer mit Filmstreifen, Wellenformen und Überlagerung sowie Platzhalter-Zustand |
+| **Screenshots (Paparazzi)** | 103 Bildschirmzustände, darunter (neu in 1.6.0) Text-Bedienfeld mit Stil, Animation und quer, ausgewählter Untertitel, Untertitel-Fenster, globaler Untertitelstil, Dialog „Automatische Untertitel“, Export mit Dateiformaten und „Nur Audio“ (hoch und quer); ferner das Export-Fenster mit übernommener Originalquelle (exakt und mit Anpassungen), Hinweis und Liste fehlender Medien, Speicherfehler im Vollbild-Schnittmodus, „Weiter bearbeiten“ auf der Startseite und die Medienquellen-Auswahl; ferner der Vorschau-Editor (Korrektur, Vergleich, LUT mit 9:16-Projekt, Effekte, Rückfrage; Pixel 6 hoch und quer, kleines Handy, Tablet quer, 9:16 quer); ferner die Startseite mit Vorschaubildern und Platzhaltern (hoch und quer), die Pop-ups „Neues Projekt erstellen“, „Projekt umbenennen“ und „Medien übernehmen“, der Import-Fortschritt und der Projektbrowser mit Vorschaubildern; ferner darunter die SFX-Bibliothek (Liste mit Wellenformen und laufender Wiedergabe, Suche mit Kategorie, Löschen mit Projekthinweis, leer, quer), der SFX-Reiter im Editor (hoch und im Querformat-Schnittmodus) und die Startseite mit SFX-Kachel; ferner darunter der Querformat-Schnittmodus mit 9:16- und 16:9-Projekt auf kleinem Handy (Nexus 5), Pixel 6 und Tablet (Pixel C), mit Audio-Bedienfeld, Einzelspur quer (9:16, 16:9) und hoch (kleines Handy), die bisherige Querformat-Ansicht und der Editor auf dem Tablet hochkant; außerdem darunter Export (Einstellungen, individuell mit H.265, Fortschritt, fertig, Fehler), darunter Keyframe-Editor (Skalierung aktiv mit Kurve, Lautstärke aktiv, quer), darunter Übergangsbibliothek und -bearbeitung (hoch und quer) mit Marken in der Timeline, darunter Farbe (Korrektur, Farbräder, Kurven, LUT, quer) und Effekte (Liste, Transform), darunter Effektkette, EQ-Editor (hoch und quer), Compressor-Editor und Master-Kette, darunter Audio-Bereich Clip und Mixer (hoch und quer), darunter Einzelspur-Ansicht Video (hoch) und Audio (quer), darunter Mehrfachauswahl mit Trim-Griffen, darunter Multitrack-Editor hoch/quer mit Filmstreifen, Wellenformen und Überlagerung sowie Platzhalter-Zustand |
 | **Hinweis Screenshots** | Beim Qualitätscheck 1.1.0 fiel auf, dass die Paparazzi-Screenshots seit etwa Build 31 nicht mehr gerendert wurden: Ein Kompilierfehler im Testcode wurde durch `continue-on-error` in der CI verschluckt, die „51 Screenshot-Zustände“ in 1.0.0 waren also nicht aktuell geprüft. Behoben in Build 73; der Schritt bricht den CI-Lauf jetzt bei Fehlern ab. |
-| **Hinweis Stabilität (1.5.0)** | Beim Qualitätscheck fielen zwei Ursachen sporadischer Fehler auf und wurden behoben: (1) Der CI-Emulator lief ohne Angabe teils mit nur 16 MB Java-Heap („growth limit 16777216“) – der 1080p-Exporttest brach dann zufällig mit OutOfMemoryError ab; der Emulator bekommt jetzt `vm.heapSize=512` (wie echte Handys). (2) Speicherstand, Meldungen, Importfortschritt und Exportstand wurden aus Hintergrund-Threads in den Oberflächenzustand geschrieben – in der App unkritisch, unter dem Compose-Testframework aber Ursache von „CalledFromWrongThreadException“; sie gehen jetzt über den Hauptthread. Danach Build 94 mit 60 von 60 Gerätetests. |
+| **Hinweis Stabilität (1.5.0)** | Beim Qualitätscheck fielen zwei Ursachen sporadischer Fehler auf und wurden behoben: (1) Der CI-Emulator lief ohne Angabe teils mit nur 16 MB Java-Heap („growth limit 16777216“) – der 1080p-Exporttest brach dann zufällig mit OutOfMemoryError ab; der Emulator bekommt jetzt `vm.heapSize=512` (wie echte Handys). (2) Speicherstand, Meldungen, Importfortschritt und Exportstand wurden aus Hintergrund-Threads in den Oberflächenzustand geschrieben – in der App unkritisch, unter dem Compose-Testframework aber Ursache von „CalledFromWrongThreadException“; sie gehen jetzt über den Hauptthread. Danach Build 94 mit 60 von 60 Gerätetests. **1.6.0:** In Lauf 100 kam der 16-MB-Heap trotz `vm.heapSize` wieder vor (2 Export-Tests mit OutOfMemoryError). Die CI liest jetzt nach dem Start `dalvik.vm.heapgrowthlimit`/`heapsize` aus und setzt sie bei zu kleinem Wert per root neu (Lauf 101: 74 von 74). |
 | **Gerätetests (Emulator, Android 10)** | Mit echten, per ffmpeg erzeugten Dateien in allen 7 Formaten (`app/src/androidTest/assets/media`). Siehe unten. |
 
 **Gerätetests im Detail**
+
+- **Neu in 1.6.0:**
+  - `TextDeviceTest`: alle acht Schriften laden mit eigener Form (unterschiedliche Breiten, fett und
+    kursiv als eigene Datei oder nachgebildet), eigene TTF importieren und verwenden, Bild als
+    „Schrift“ abgewiesen; Box, Umrandung, Schatten, Ausrichtung, Zeilen- und Zeichenabstand im
+    gezeichneten Bild nachgemessen.
+  - `FormatsExportDeviceTest`: jede angebotene Container/Codec-Kombination echt exportiert und mit
+    `MediaExtractor` wieder gelesen (Emulator: MP4, MOV mit `qt  `-Kennung, MKV – jeweils H.264 +
+    AAC), WebM + H.264 abgewiesen; WAV 16/24/32f und MP3 128/192/320 kbit/s bei 44,1/48 kHz mono
+    und stereo ohne Videospur (Pegel ±0,5 dB, MP3-Bitrate ±2 %); **WAV 32 Bit Float = Wiedergabe-Mix
+    bitgleich** (größte Abweichung 0,0) mit Lautstärke-Keyframes, Effekten und einer stummen Spur
+    (−171 dB, also nicht enthalten); eingebrannter Text (1 389 Pixel) und Untertitel (1 295 gelbe
+    Pixel) im Exportbild, ohne Einbrennen 0 gelbe Pixel; SRT-Datei mit richtigem Inhalt.
+  - `SpeechDeviceTest` (Modell „base“ wird in der CI vorab aufs Gerät kopiert): englische Sprachprobe
+    → Sprache „en“, Text vollständig richtig, erster Untertitel bei 3,26 s (Sprachbeginn), Zeiten
+    aufsteigend; deutsche Sprachsynthese → automatisch „de“; Abbrechen während der Erkennung,
+    kaputte Modelldatei und Projekt ohne Ton ergeben verständliche Meldungen.
+  - `TextUiTest` (echte Oberfläche per Touch): Text anlegen, eintippen, Farbe, fett, Größe, Ausrichtung,
+    Schrift, Box, Schatten, Animation, Positions-Keyframe, Ziehen im Vorschaubild, dann quer
+    weiterbearbeiten; Untertitel anlegen → Fenster, Start/Ende ±1 Bild, verschieben, teilen,
+    zusammenfügen, globaler Stil, SRT-Export; „Automatische Untertitel“: Download-Rückfrage erscheint
+    (abgelehnt → nichts geladen), Lauf mit Fortschritt, Ergebnis auf der Untertitelspur; Exportfenster
+    trennt Video und Audio, Optionen passen sich an. Bildschirmfotos `80_…` bis `91_…`.
 
 - `HomeImportUiTest` (neu in 1.3.0):
   - `newProjectDialogRenameDeleteAndPosters`: Vorschaubild für ein Projekt mit Video (Datei
@@ -1056,7 +1090,43 @@ Store-Veröffentlichung ist er durch einen geheimen Schlüssel zu ersetzen.
 
 ## 6. Bekannte Einschränkungen
 
-- **Samsung Galaxy S23 Ultra nicht geprüft:** Alle Prüfungen der Version 1.5.0 liefen auf dem
+- **Version 1.6.0 nicht auf dem Samsung Galaxy S23 Ultra geprüft:** Alle Prüfungen liefen auf dem
+  Android-10-Emulator (x86_64, Software-Grafik, nur Software-Encoder). Auf dem S23 zu prüfen:
+  Geschwindigkeit der Spracherkennung, Bedienung des Texteditors mit echtem Finger und Tastatur,
+  H.265-/AV1-/VP9-Export mit den Hardware-Encodern, WebM mit Opus.
+- **Exportformate:** Der Emulator hat nur einen H.264-Encoder und keinen Opus-Encoder. Geprüft
+  sind deshalb nur MP4, MOV und MKV mit H.264 (geschrieben, wieder gelesen, richtige Spuren);
+  MKV mit H.265 nur am Rechner mit ffmpeg. **WebM/VP9, H.265 in MP4/MOV und AV1 sind auf keinem
+  Gerät getestet.** Die App bietet sie nur an, wenn das Gerät einen passenden Encoder meldet.
+  MOV ist technisch eine MP4-Struktur mit QuickTime-Kennung (keine `.mov`-Atome wie `wide`) – Player
+  und Schnittprogramme lesen das, ein streng prüfender QuickTime-Validator könnte es bemängeln.
+  Die Drehungs-Markierung (für Encoder, die Hochkant nur quer kodieren können) gibt es nur in
+  MP4/MOV; kann ein Encoder ein Hochkant-Format nicht direkt, lehnt der Export in MKV/WebM mit
+  Hinweis ab.
+- **Automatische Untertitel:**
+  - Genauigkeit hängt vom Modell ab. Mit „base“ wurde englische Sprache fehlerfrei erkannt; eine
+    deutsche *Sprachsynthese*-Probe ergab Fehler („scheiden“ statt „schneiden“, „untertitelmärden“
+    statt „Untertitel werden“). Mit echter Sprache und „small“ ist es besser, aber langsamer.
+  - Geschwindigkeit auf dem Emulator (2 Kerne): ca. 15–30 s für 9–14 s Ton mit „base“. Auf dem S23
+    (8 Kerne, ARM-Dotprod) ist es deutlich schneller zu erwarten, aber **nicht gemessen**.
+  - Der Fortschrittsbalken springt in 30-s-Fenstern; bei kurzen Clips steht er bis zum Ende auf 5 %
+    (die verstrichene Zeit läuft mit).
+  - Nur 64-Bit-Geräte (arm64-v8a, x86_64); auf arm64 wird ARMv8.2 mit Dotprod/FP16 vorausgesetzt
+    (S23: ja). Fehlt das, ist der Knopf mit Begründung gesperrt.
+  - Sprechererkennung, Übersetzung und Wort-für-Wort-Hervorhebung gibt es nicht.
+- **Text:** Texte liegen immer über allen Videospuren (keine Text-Ebene zwischen zwei Videos).
+  Schrift-Keyframes gibt es für Lage, Größe, Drehung und Deckkraft, nicht für Farbe oder Schriftgröße
+  selbst. Untertitel mit globalem Stil haben keine eigenen Keyframes. „Arial“ ist die metrisch
+  gleiche, freie Schrift Arimo (Arial selbst darf nicht mitgeliefert werden). Rechts-nach-links-Schrift
+  und Emoji-Farbschriften sind nicht geprüft.
+- **Audio-Export:** MP3 nur mit konstanter Bitrate (CBR), ohne ID3-Tags. LAME steht unter LGPL
+  (Quelltext im Repository, dynamisch gelinkt als `libvemp3.so`).
+- **APK-Größe:** ca. 14 MB statt 2,5 MB (installiert ca. 35 MB, weil die nativen Bibliotheken
+  beim Installieren entpackt werden), da whisper.cpp und LAME für arm64 und x86_64 mitgeliefert
+  werden. Reine 32-Bit-Geräte können die App weiter installieren, bekommen aber keine
+  Spracherkennung und kein MP3 (die Optionen sind dort mit Begründung gesperrt bzw. ausgeblendet);
+  das S23 Ultra ist ein 64-Bit-Gerät.
+- **Samsung Galaxy S23 Ultra nicht geprüft (1.5.0):** Alle Prüfungen der Version 1.5.0 liefen auf dem
   Android-10-Emulator. Die Bedienung der Samsung Galerie (Mehrfachauswahl, „Teilen“, „Bearbeiten
   in …“), der Android-Fotoauswahl und des Berechtigungsdialogs wurde nicht von Hand durchgespielt;
   die Tests beantworten die gestarteten System-Intents mit festen Dateien. Was auf dem S23 zu prüfen
@@ -1179,21 +1249,21 @@ Store-Veröffentlichung ist er durch einen geheimen Schlüssel zu ersetzen.
 ## 7. Nächste Schritte (Vorschlag)
 
 1. **Auf echten Geräten prüfen** (verschiedene Hersteller und Android-Versionen), dabei den einmal
-   beobachteten Zeichen-Absturz beobachten; Text/Titel als nächste große Funktion.
+   beobachteten Zeichen-Absturz beobachten; Spracherkennung auf dem S23 messen (base vs. small).
 2. **Export auf echten Geräten messen** (Hardware-Encoder, H.265, 4K, Tempo), Entwurfsqualität
    der Vorschau automatisch an die Geräteleistung anpassen, Export-Vorlagen (YouTube, Instagram …), Warteschlange,
-   10-Bit/HDR, Einzelbild- und reiner Audio-Export.
+   10-Bit/HDR, Einzelbild-Export, VP9/AV1/H.265 auf echten Encodern prüfen.
 3. **Bild:** Position durch Ziehen im Vorschaubild, Keyframes für Farbe und weitere
    Effektparameter, Bézier-Verläufe, Masken, Histogramm/Waveform-Monitor, Farbton-/Sättigungskurven,
    16-Bit-Zwischenflächen.
 4. **Erweiterter Schnitt:** Ripple-/Roll-Trim, Slip und Slide, Einfügen/Überschreiben-Modus,
    Drag & Drop aus dem Medienpool an eine Position, Marker, Spuren umbenennen und umsortieren.
-5. **Audio:** Audio-Export über denselben Mixer samt Effekten (`renderOffline` existiert bereits),
-   Effekt-Automation, Spektrum-Analyzer im EQ, Sidechain/Ducking (Musik unter Sprache),
+5. **Audio:** Effekt-Automation, Spektrum-Analyzer im EQ, Sidechain/Ducking (Musik unter Sprache),
    Rauschprofil lernen, Lautheitsmessung (LUFS), Aufnahme (Voiceover).
 6. **Medienpool:** Ordner/Bins, Sortierung, Suche, Proxy-Erzeugung für 4K, URI-Berechtigungen
    beim Entfernen freigeben.
-7. Texte in `strings.xml`, Barrierefreiheit prüfen.
+7. **Text:** Textebenen zwischen Videospuren, Text-Vorlagen, Wort-für-Wort-Hervorhebung bei Untertiteln, Übersetzung.
+8. Texte in `strings.xml`, Barrierefreiheit prüfen.
 
 ## 8. Verzeichnisübersicht
 
