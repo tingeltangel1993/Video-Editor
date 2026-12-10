@@ -196,7 +196,7 @@ class ToolbarUiTest {
             log("Text allgemein: ${first.startUs}–${first.endUs}")
             assertTrue("am Abspielkopf", abs(first.startUs - 2_000_000) <= 40_000)
             compose.waitFor(hasTestTag("text_panel"))
-            assertToolbar("text", listOf("Text", "Schnitt", "Keyframes"), absent = listOf("Farbe", "Importieren"))
+            assertToolbar("text", listOf("Text", "Schnitt", "Keyframes"), absent = listOf("Farbe", "Medien", "Tempo"))
             TestMedia.screenshot("101_leiste_text")
 
             // 6b. Text über die Clipleiste: dem Bildclip „Blau“ zugeordnet (ab Abspielkopf bis Clipende)

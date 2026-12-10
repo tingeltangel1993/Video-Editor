@@ -1,5 +1,6 @@
 package com.tingeltangel.videoeditor.feature.sfx
 
+import android.util.Log
 import com.tingeltangel.videoeditor.core.model.SfxPlacement
 import com.tingeltangel.videoeditor.core.model.SoundEffect
 import com.tingeltangel.videoeditor.engine.api.PlayerStatus
@@ -9,6 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 
 /** Was gerade angehört wird. */
@@ -41,10 +43,12 @@ class SfxPreview(
             progress = if (s.status == PlayerStatus.ENDED) 1f else s.progress,
             error = s.error,
         )
-    }.stateIn(scope, SharingStarted.Eagerly, SfxPreviewState())
+    }.onEach { if (it.effectId != null) Log.i(TAG, "Zustand: spielt=${it.isPlaying} Fortschritt=${"%.2f".format(it.progress)} Fehler=${it.error}") }
+        .stateIn(scope, SharingStarted.Eagerly, SfxPreviewState())
 
     fun toggle(effect: SoundEffect) {
         val s = player.state.value
+        Log.i(TAG, "Antippen ${effect.name}: Player ${s.status}, spielt=${s.isPlaying}, aktuell=${current.value == effect.id}")
         if (current.value == effect.id && s.status != PlayerStatus.IDLE && s.status != PlayerStatus.ERROR) {
             when {
                 s.isPlaying -> player.pause()
@@ -63,4 +67,8 @@ class SfxPreview(
     fun pause() = player.pause()
 
     fun release() = player.release()
+
+    private companion object {
+        const val TAG = "SfxPreview"
+    }
 }

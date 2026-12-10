@@ -112,8 +112,10 @@ class EditingUiTest {
                 } else {
                     header.positionInRoot.y + header.size.height / 2f
                 }
-                Log.i("DeviceTest", "Spur $trackId: y=${y - tracks.top} (sichtbar $visible, Position ${header.positionInRoot}, Größe ${header.size}, Fläche $tracks)")
-                return y - tracks.top
+                // Fläche jedes Mal neu messen: ein offenes Bedienfeld über der Werkzeugleiste verschiebt die Timeline
+                val area = compose.bounds("timeline_tracks")
+                Log.i("DeviceTest", "Spur $trackId: y=${y - area.top} (sichtbar $visible, Position ${header.positionInRoot}, Größe ${header.size}, Fläche $area)")
+                return y - area.top
             }
             val node = compose.onNodeWithTag("timeline_tracks")
 
@@ -193,7 +195,7 @@ class EditingUiTest {
             //    Vorher nach unten scrollen, damit A3 im Hochformat sichtbar ist.
             node.performTouchInput { swipeUp(startY = height * 0.9f, endY = height * 0.1f, durationMillis = 300) }
             Thread.sleep(800)
-            assertTrue("A3 sichtbar", lane("A3") + 10 * density < tracks.height)
+            assertTrue("A3 sichtbar", lane("A3") + 10 * density < compose.bounds("timeline_tracks").height)
             compose.onNodeWithContentDescription("Mehrfachauswahl").performClick()
             node.performTouchInput { click(Offset(x(0.5), lane("V1"))) }
             node.performTouchInput { click(Offset(x(2.0), lane("A3"))) }
