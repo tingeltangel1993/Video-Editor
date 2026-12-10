@@ -6,6 +6,23 @@
 
 ---
 
+## Version 1.6.0 – in Arbeit (noch nicht gebaut, noch nicht geprüft)
+
+Stand 10.12.2026: Der Quellcode für Text, Untertitel, automatische Untertitel und die neuen
+Exportformate ist geschrieben (Commits nach `257c326`). **Es gibt dafür noch keine APK und keine
+Gerätetests:** Seit dem ersten Commit lehnt GitHub Pushes aus der Arbeitssitzung mit HTTP 403 ab
+(„Claude doesn't have GitHub access …“), und gebaut wird nur in der CI. Lokal geprüft sind nur
+Teile ohne Android:
+
+- Modell (Text, Untertitel, SRT, Exporteinstellungen): 125 Unit-Tests bestanden
+- Matroska-Muxer: H.264 und H.265 mit AAC lassen sich mit ffprobe/ffmpeg fehlerfrei lesen, dekodieren und durchsuchen
+- WAV-Writer (16/24 Bit, 32 Bit Float): ffprobe erkennt alle drei Formate korrekt
+- MP3 (LAME 3.100): kodiert, Pegel korrekt
+- whisper.cpp v1.9.6: lässt sich für den Rechner bauen; die JNI-Brücken bestehen die Syntaxprüfung
+
+Alles andere gilt erst nach einem grünen CI-Lauf als geprüft; bis dahin bleibt 1.5.0 die gültige
+Version.
+
 ## Aktuelle Version 1.5.0 auf einen Blick
 
 | | |
