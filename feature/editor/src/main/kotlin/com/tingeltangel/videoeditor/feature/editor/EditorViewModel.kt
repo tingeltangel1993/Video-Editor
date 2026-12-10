@@ -1679,7 +1679,7 @@ class EditorViewModel(
         val (clip, target) = lane(key) ?: return
         val position = playheadFrame()
         val transformParams = KeyframeUi.transformParams(target.property)
-        val result = if (target.property.isMask) {
+        val result = (if (target.property.isMask) {
             // Masken: fest oder als Keyframe (wenn animiert) – wie beim Ziehen in der Vorschau
             if (position < clip.startUs || position > clip.endUs) return message("Der Abspielkopf liegt nicht in „${clip.name}“")
             MaskEdits.edit(project.timeline, clip.id, target.maskId ?: return, clip.sourceAt(position), keyframeTolerance) { it.withValue(target.property, value, valueY) }
@@ -1693,7 +1693,7 @@ class EditorViewModel(
             val source = clip.sourceAt(position)
             val y = valueY ?: if (target.property.isTwoDimensional) clip.valueAt(target, source, y = true) else 0f
             KeyframeEdits.setKey(project.timeline, clip.id, target, source, value, y, toleranceUs = keyframeTolerance)
-        } ?: return
+        }) ?: return
         applyTimeline(result, coalesce = "kfset:$key:$position")
         _uiState.update { it.copy(activeLane = key) }
     }

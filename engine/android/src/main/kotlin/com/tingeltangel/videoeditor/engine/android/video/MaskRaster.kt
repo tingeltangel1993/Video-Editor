@@ -55,6 +55,8 @@ internal class MaskRaster {
         draw(key.mask, bmp)
         rasterCount++
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + SCRATCH_UNIT)
+        // 1 Byte je Pixel: Zeilen sind nur bei passender Ausrichtung ohne Versatz lesbar
+        GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, if (bmp.rowBytes == width) 1 else 4)
         val reused = spare[sizeKey(width, height)]?.removeFirstOrNull()
         val texture = if (reused != null) {
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, reused)

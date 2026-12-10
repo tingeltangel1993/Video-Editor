@@ -114,11 +114,10 @@ class FileProjectRepositoryTest {
         var t = com.tingeltangel.videoeditor.core.model.TimelineOps.appendAsset(base.timeline, video) { "c1" }
         val clipId = t.track("V1")!!.clips.first().id
         val edits = com.tingeltangel.videoeditor.core.model.MaskEdits
-        val shapes = com.tingeltangel.videoeditor.core.model.MaskShape
-        t = edits.add(t, clipId, edits.create(shapes.RECTANGLE, "m1", 0.5625f, emptyList()))!!
+        t = edits.add(t, clipId, edits.create(com.tingeltangel.videoeditor.core.model.MaskShape.RECTANGLE, "m1", 0.5625f, emptyList()))!!
         t = edits.edit(t, clipId, "m1", 0) { m -> m.copy(skewX = 0.2f, feather = 0.1f, points = m.points.mapIndexed { i, p -> if (i == 3) p.copy(x = -0.8f) else p }) }!!
         t = edits.update(t, clipId, "m1") { it.copy(hardness = 0.6f, inverted = true, opacity = 0.8f) }!!
-        t = edits.add(t, clipId, edits.create(shapes.FREEHAND, "m2", 0.5625f, emptyList()).copy(mode = com.tingeltangel.videoeditor.core.model.MaskMode.SUBTRACT))!!
+        t = edits.add(t, clipId, edits.create(com.tingeltangel.videoeditor.core.model.MaskShape.FREEHAND, "m2", 0.5625f, emptyList()).copy(mode = com.tingeltangel.videoeditor.core.model.MaskMode.SUBTRACT))!!
         t = edits.addStroke(t, clipId, "m2", 0, listOf(0f, 0f, 0.1f, 0.05f), 0.04f, erase = false)!!
         t = edits.addStroke(t, clipId, "m2", 0, listOf(0.05f, 0.02f), 0.01f, erase = true)!!
         val shape = com.tingeltangel.videoeditor.core.model.AnimTarget.mask(com.tingeltangel.videoeditor.core.model.AnimProperty.MASK_SHAPE, "m1")
@@ -132,7 +131,7 @@ class FileProjectRepositoryTest {
         assertEquals(2, clip.look.masks.size)
         assertEquals(-0.8f, clip.look.masks[0].points[3].x, 0f)
         assertEquals(2, clip.look.masks[1].strokes.size)
-        assertEquals(8, clip.keys(shape).single().points!!.size)
+        assertEquals(8, clip.keyframes.getValue(shape.key).single().points!!.size)
     }
 
     @Test
