@@ -132,6 +132,9 @@ class TextUiTest {
             tag("text_add")
             waitStored("Text angelegt") { textClip(it) != null }
             compose.onNodeWithTag("text_field").performTextReplacement("Hallo Welt\nzweite Zeile")
+            // Tastatur schließen: sie verdeckt sonst die Bedienelemente darunter
+            androidx.test.espresso.Espresso.closeSoftKeyboard()
+            Thread.sleep(500)
             waitStored("Text eingegeben") { textClip(it)?.text?.text == "Hallo Welt\nzweite Zeile" }
             tag("text_font_montserrat")
             tag("text_bold")
@@ -142,10 +145,11 @@ class TextUiTest {
                 val s = textClip(it)?.text?.style
                 s != null && s.fontId == "montserrat" && s.bold && s.italic && s.align == TextAlign.LEFT && s.sizePt in 105f..115f
             }
-            TestMedia.screenshot("60_text_hochformat")
+            TestMedia.screenshot("80_text_hochformat")
             // Stil: Farbe, Box, Umrandung, Schatten, Abstände
             tag("text_tab_style")
             tag("text_color_2")
+            waitStored("Schriftfarbe gelb") { textClip(it)?.text?.style?.color == 0xFFFFD400.toInt() }
             tag("text_box")
             setProgress("Umrandung", 4f)
             tag("text_shadow")
@@ -172,7 +176,7 @@ class TextUiTest {
                 // Position Y wurde gesetzt, bevor der Keyframe kam: fester Wert 0,3; Keyframe hält ihn
                 tr.scale in 1.45f..1.55f && tr.opacity in 0.75f..0.85f && c.keyframes["position"].orEmpty().isNotEmpty()
             }
-            TestMedia.screenshot("61_text_position")
+            TestMedia.screenshot("81_text_position")
             // Ziehen in der Vorschau verschiebt den Text
             val before = stored().let { textClip(it)!! }
             compose.onNodeWithTag("text_drag_overlay").performTouchInput {
@@ -194,7 +198,7 @@ class TextUiTest {
             compose.waitFor(hasTestTag("text_panel"))
             tag("text_tab_text")
             compose.waitFor(hasTestTag("text_field"))
-            TestMedia.screenshot("62_text_querformat")
+            TestMedia.screenshot("82_text_querformat")
             scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
             Thread.sleep(1_200)
             log("Text gestaltet: ${textClip(stored())?.text}")
@@ -211,6 +215,8 @@ class TextUiTest {
             tag("subtitle_add")
             compose.waitFor(hasTestTag("subtitle_dialog"))
             compose.onNodeWithTag("subtitle_text").performTextReplacement("eins zwei drei vier")
+            androidx.test.espresso.Espresso.closeSoftKeyboard()
+            Thread.sleep(500)
             waitStored("Untertitel angelegt") { SubtitleEdits.subtitles(it).singleOrNull()?.text?.text == "eins zwei drei vier" }
             val first = SubtitleEdits.subtitles(stored()).single()
             tag("subtitle_end_plus")
@@ -222,7 +228,7 @@ class TextUiTest {
             }
             tag("subtitle_shift_plus")
             waitStored("verschoben") { SubtitleEdits.subtitles(it).single().startUs >= first.startUs + 100_000 }
-            TestMedia.screenshot("63_untertitel_fenster")
+            TestMedia.screenshot("83_untertitel_fenster")
             tag("subtitle_split")
             waitStored("geteilt") { SubtitleEdits.subtitles(it).size == 2 }
             val parts = SubtitleEdits.subtitles(stored()).map { it.text!!.text }
@@ -237,7 +243,7 @@ class TextUiTest {
             tag("global_font_oswald")
             setProgress("Untertitel Position Y", -20f)
             waitStored("gemeinsamer Stil") { it.subtitleStyle.style.fontId == "oswald" && it.subtitleStyle.positionY in -0.22f..-0.18f }
-            TestMedia.screenshot("64_untertitel_stil")
+            TestMedia.screenshot("84_untertitel_stil")
             tag("global_style_done")
             // SRT exportieren: Meldung mit Ort
             tag("srt_export")
@@ -271,23 +277,23 @@ class TextUiTest {
             if (compose.exists(hasTestTag("auto_model_download_tiny"))) {
                 tag("auto_model_download_tiny")
                 compose.waitFor(hasText("Sprachmodell herunterladen?"))
-                TestMedia.screenshot("65_modell_zustimmung")
+                TestMedia.screenshot("85_modell_zustimmung")
                 compose.onNodeWithText("Abbrechen").performClick()
                 compose.waitForIdle()
             }
             tag("auto_lang_en")
-            TestMedia.screenshot("66_auto_untertitel")
+            TestMedia.screenshot("86_auto_untertitel")
             val started = System.currentTimeMillis()
             tag("auto_start")
             compose.waitFor(hasTestTag("transcription_progress"), 20_000)
-            TestMedia.screenshot("67_auto_untertitel_fortschritt")
+            TestMedia.screenshot("87_auto_untertitel_fortschritt")
             waitLong("Untertitel erkannt", 600_000) { SubtitleEdits.subtitles(stored()).size >= 3 }
             val subs = SubtitleEdits.subtitles(stored())
             log("Automatisch (${System.currentTimeMillis() - started} ms): ${subs.map { "${it.startUs / 1000}-${it.endUs / 1000} ${it.text?.text}" }}")
             assertTrue(subs.joinToString(" ") { it.text!!.text }.lowercase().contains("country"))
             assertTrue(subs.all { it.text!!.useGlobalStyle })
             compose.waitForIdle()
-            TestMedia.screenshot("68_auto_untertitel_timeline")
+            TestMedia.screenshot("88_auto_untertitel_timeline")
         }
     }
 
@@ -303,6 +309,8 @@ class TextUiTest {
     @Test
     fun exportDialogSeparatesVideoAndAudio() {
         seed("E2E Export Formate")
+        // Ergebnis eines früheren Exports (anderer Test) quittieren: der Dialog zeigt sonst das Ergebnis statt der Optionen
+        container.exporter.acknowledge()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             open("E2E Export Formate")
             compose.onNode(hasText("Export") and hasClickAction()).performClick()
@@ -317,7 +325,7 @@ class TextUiTest {
             compose.onNodeWithContentDescription("Container MOV").performScrollTo().performClick()
             compose.waitForIdle()
             assertTrue(compose.text("export_summary").endsWith("MOV"))
-            TestMedia.screenshot("69_export_container")
+            TestMedia.screenshot("89_export_container")
             // Nur Audio: andere Optionen
             tag("export_kind_audio")
             compose.waitFor(hasText("Audioformat".uppercase()))
@@ -331,12 +339,12 @@ class TextUiTest {
             compose.onNodeWithContentDescription("MP3 320 kbit/s").performScrollTo().performClick()
             compose.waitForIdle()
             assertTrue(compose.text("export_summary").startsWith("MP3 · 320 kbit/s"))
-            TestMedia.screenshot("70_export_nur_audio")
+            TestMedia.screenshot("90_export_nur_audio")
             scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
             Thread.sleep(1_800)
             compose.waitForIdle()
             compose.waitFor(hasTestTag("export_dialog"))
-            TestMedia.screenshot("71_export_nur_audio_quer")
+            TestMedia.screenshot("91_export_nur_audio_quer")
             scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
             Thread.sleep(1_200)
         }

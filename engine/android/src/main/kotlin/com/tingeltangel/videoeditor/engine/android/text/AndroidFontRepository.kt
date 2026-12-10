@@ -57,20 +57,26 @@ class AndroidFontRepository private constructor(context: Context) : FontCatalog 
             return face(Fonts.DEFAULT, bold, italic)
         }
         val id = Fonts.builtin(fontId)?.id ?: Fonts.DEFAULT
+        val files = assetFiles(id)
+        fun asset(variant: String): Typeface? =
+            if ("$variant.ttf" in files) load("asset:$id/$variant") { Typeface.createFromAsset(context.assets, "fonts/$id/$variant.ttf") } else null
         val variant = when {
             bold && italic -> "bolditalic"
             bold -> "bold"
             italic -> "italic"
             else -> "regular"
         }
-        load("asset:$id/$variant") { Typeface.createFromAsset(context.assets, "fonts/$id/$variant.ttf") }?.let {
-            return Face(it, realBold = bold, realItalic = italic)
-        }
+        asset(variant)?.let { return Face(it, realBold = bold, realItalic = italic) }
         // Schnittart fehlt (z. B. Bebas Neue nur normal, Oswald ohne Kursiv): nächstbeste nehmen
-        if (bold && italic) load("asset:$id/bold") { Typeface.createFromAsset(context.assets, "fonts/$id/bold.ttf") }?.let { return Face(it, true, false) }
-        if (italic || bold) load("asset:$id/italic") { Typeface.createFromAsset(context.assets, "fonts/$id/italic.ttf") }?.takeIf { italic }?.let { return Face(it, false, true) }
-        val regular = load("asset:$id/regular") { Typeface.createFromAsset(context.assets, "fonts/$id/regular.ttf") } ?: Typeface.DEFAULT
-        return Face(regular, realBold = false, realItalic = false)
+        if (bold) asset("bold")?.let { return Face(it, realBold = true, realItalic = false) }
+        if (italic) asset("italic")?.let { return Face(it, realBold = false, realItalic = true) }
+        return Face(asset("regular") ?: Typeface.DEFAULT, realBold = false, realItalic = false)
+    }
+
+    private val assetLists = HashMap<String, Set<String>>()
+
+    private fun assetFiles(id: String): Set<String> = synchronized(assetLists) {
+        assetLists.getOrPut(id) { runCatching { context.assets.list("fonts/$id")?.toSet() }.getOrNull().orEmpty() }
     }
 
     private fun load(key: String, create: () -> Typeface?): Typeface? = synchronized(cache) {

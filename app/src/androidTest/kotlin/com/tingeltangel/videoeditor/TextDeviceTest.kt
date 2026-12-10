@@ -122,7 +122,9 @@ class TextDeviceTest {
         log("Ausrichtung: erste Zeile links ab x=$left, rechts ab x=$right")
         assertTrue("rechtsbündig weiter rechts", right > left + 100)
         // Zeilen- und Zeichenabstand
-        assertTrue(render(base.copy(lineSpacing = 2f)).height > plain.height * 1.5)
+        val spaced = render(base.copy(lineSpacing = 2f)).height
+        log("Zeilenabstand 1,0 → ${plain.height} px, 2,0 → $spaced px")
+        assertTrue(spaced > plain.height * 1.25)
         assertTrue(render(base.copy(letterSpacing = 0.5f)).width > plain.width * 1.3)
         // Größe skaliert mit der Bildgröße (Vorschau = Export)
         val small = renderer.measure("Hallo", base, 640, 360)

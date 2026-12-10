@@ -34,8 +34,6 @@ import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
-import java.nio.ByteBuffer
-import java.nio.charset.CodingErrorAction
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.sqrt
 
@@ -159,7 +157,7 @@ class AndroidSpeechRecognizer private constructor(context: Context) : SpeechReco
         val parsed = Uri.parse(uri)
         val name = runCatching {
             context.contentResolver.query(parsed, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
-        }.getOrNull() ?: "modell.bin"
+        }.getOrNull() ?: parsed.lastPathSegment?.substringAfterLast('/') ?: "modell.bin"
         val safe = name.substringBeforeLast('.').map { if (it.isLetterOrDigit() || it == '-' || it == '_' || it == '.') it else '_' }.joinToString("").ifEmpty { "modell" }.take(60) + ".bin"
         val part = File(dir, "$safe.part")
         try {
@@ -390,10 +388,7 @@ class AndroidSpeechRecognizer private constructor(context: Context) : SpeechReco
         }.getOrDefault(false)
 
         /** Whisper liefert Bytes; ungültige UTF-8-Folgen (Token mitten im Zeichen) ersetzen. */
-        fun decodeUtf8(bytes: ByteArray): String {
-            val decoder = Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPLACE).onUnmappableCharacter(CodingErrorAction.REPLACE).replaceWith("")
-            return runCatching { decoder.decode(ByteBuffer.wrap(bytes)).toString() }.getOrDefault(String(bytes, Charsets.UTF_8))
-        }
+        fun decodeUtf8(bytes: ByteArray): String = String(bytes, Charsets.UTF_8).replace("\uFFFD", "")
 
         private val ANNOTATION = Regex("""^[\[(*♪].*[\])*♪]$""")
 
