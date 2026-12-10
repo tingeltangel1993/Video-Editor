@@ -270,8 +270,8 @@ class MaskDeviceTest {
             val pos = AnimTarget.mask(AnimProperty.MASK_POSITION, "m")
             t = KeyframeEdits.setKey(t, "r", pos, 0, -0.5f, 0f)!!
             t = KeyframeEdits.setKey(t, "r", pos, 2_000_000, 0.5f, 0.1f)!!
+            t = KeyframeEdits.setKey(t, "r", AnimTarget.mask(AnimProperty.MASK_ROTATION, "m"), 0, 0f)!!
             t = KeyframeEdits.setKey(t, "r", AnimTarget.mask(AnimProperty.MASK_ROTATION, "m"), 2_000_000, 45f)!!
-            t = KeyframeEdits.addAt(t, "r", AnimTarget.mask(AnimProperty.MASK_ROTATION, "m"), 0)!!
             t = KeyframeEdits.setKey(t, "r", AnimTarget.mask(AnimProperty.MASK_FEATHER, "m"), 0, 0f)!!
             t = KeyframeEdits.setKey(t, "r", AnimTarget.mask(AnimProperty.MASK_FEATHER, "m"), 2_000_000, 0.1f)!!
             // Form: Ecke 2 wandert bei 2 s nach außen
@@ -340,7 +340,7 @@ class MaskDeviceTest {
             val sx = (w / 2f + 0.6f * h).toInt()
             val sy = (h / 2f - 0.3f * h).toInt()
             val inside = px[sy * w + sx]
-            val outside = px[(sy - (0.2f * h).toInt()) * w + sx]
+            val outside = px[(sy - 66).coerceAtLeast(0) * w + sx]
             log("Export ${us / 1000} ms: ${"%.2f".format(agree * 100)} % wie Vorschau; Video-Maske innen ${Integer.toHexString(inside)}, außen ${Integer.toHexString(outside)}")
             assertTrue("Export = Vorschau", agree > 0.97f)
             assertTrue("außerhalb der Videomaske keine Videopixel", Color.green(outside) > 200 || Color.red(outside) > 200 && Color.green(outside) < 60)

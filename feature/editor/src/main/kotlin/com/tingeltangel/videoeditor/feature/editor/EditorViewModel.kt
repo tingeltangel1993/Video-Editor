@@ -2022,10 +2022,8 @@ class EditorViewModel(
     fun clearMaskStrokes(maskId: String) {
         val project = _uiState.value.project ?: return
         val clip = maskClipOrMessage() ?: return
-        MaskEdits.clearStrokes(project.timeline, clip.id, maskId)?.let {
-            applyTimeline(it)
-            message("Maskierung gelöscht – zeichne sie neu")
-        }
+        // Ohne Meldung: sie läge oben über der Vorschau, in der gleich neu gezeichnet wird
+        MaskEdits.clearStrokes(project.timeline, clip.id, maskId)?.let { applyTimeline(it) }
     }
 
     // endregion

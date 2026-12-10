@@ -246,7 +246,7 @@ private fun IconAction(icon: ImageVector, description: String, tag: String, onCl
 
 /** Keyframe-Raute: gesetzt (hier ein Keyframe), animiert (anderswo Keyframes) oder aus. */
 @Composable
-private fun KeyDiamond(clip: Clip, maskId: String, property: AnimProperty, positionUs: Long, mask: MaskActions) {
+private fun KeyDiamond(clip: Clip, maskId: String, property: AnimProperty, positionUs: Long, mask: MaskActions, tagSuffix: String = "") {
     val target = AnimTarget.mask(property, maskId)
     val keyed = KeyframeEdits.keyAt(clip, target, positionUs, 20_000L) != null
     val animated = clip.isAnimated(target)
@@ -256,7 +256,7 @@ private fun KeyDiamond(clip: Clip, maskId: String, property: AnimProperty, posit
             .clip(CircleShape)
             .clickable { mask.onToggleKeyframe(maskId, property) }
             .semantics { contentDescription = "Keyframe Maske ${property.label}"; stateDescription = if (keyed) "gesetzt" else if (animated) "animiert" else "aus" }
-            .testTag("mask_kf_${property.key}"),
+            .testTag("mask_kf_${property.key}$tagSuffix"),
         contentAlignment = Alignment.Center,
     ) {
         Icon(Icons.Rounded.Diamond, contentDescription = null, tint = if (keyed) VeColors.Accent else if (animated) VeColors.TextSecondary else VeColors.TextTertiary.copy(alpha = 0.5f), modifier = Modifier.size(16.dp))
@@ -293,15 +293,16 @@ private fun ShapeControls(clip: Clip, m: ClipMask, state: EditorUiState, positio
         style = MaterialTheme.typography.labelSmall,
         color = VeColors.TextTertiary,
     )
-    val pos: @Composable () -> Unit = { KeyDiamond(clip, id, AnimProperty.MASK_POSITION, positionUs, mask) }
-    val size: @Composable () -> Unit = { KeyDiamond(clip, id, AnimProperty.MASK_SIZE, positionUs, mask) }
-    KeyedSlider("Position X", m.centerX * 100f, -150f, 150f, 0f, signedPct(m.centerX * 100f), "Maske Position X", pos) { v -> mask.onEdit(id, "x") { it.copy(centerX = v / 100f) } }
-    KeyedSlider("Position Y", m.centerY * 100f, -100f, 100f, 0f, signedPct(m.centerY * 100f), "Maske Position Y", pos) { v -> mask.onEdit(id, "y") { it.copy(centerY = v / 100f) } }
-    KeyedSlider("Größe", m.width * 100f, 2f, 400f, m.width * 100f, pct(m.width * 100f), "Maske Größe", size) { v ->
+    // Eine Eigenschaft, mehrere Regler: jede Raute schaltet denselben Keyframe (eigene Kennung je Zeile)
+    fun pos(suffix: String): @Composable () -> Unit = { KeyDiamond(clip, id, AnimProperty.MASK_POSITION, positionUs, mask, suffix) }
+    fun size(suffix: String): @Composable () -> Unit = { KeyDiamond(clip, id, AnimProperty.MASK_SIZE, positionUs, mask, suffix) }
+    KeyedSlider("Position X", m.centerX * 100f, -150f, 150f, 0f, signedPct(m.centerX * 100f), "Maske Position X", pos("")) { v -> mask.onEdit(id, "x") { it.copy(centerX = v / 100f) } }
+    KeyedSlider("Position Y", m.centerY * 100f, -100f, 100f, 0f, signedPct(m.centerY * 100f), "Maske Position Y", pos("_y")) { v -> mask.onEdit(id, "y") { it.copy(centerY = v / 100f) } }
+    KeyedSlider("Größe", m.width * 100f, 2f, 400f, m.width * 100f, pct(m.width * 100f), "Maske Größe", size("")) { v ->
         mask.onEdit(id, "scale") { it.copy(width = v / 100f, height = it.height * (v / 100f) / it.width) }
     }
-    KeyedSlider("Breite", m.width * 100f, 1f, 400f, m.width * 100f, pct(m.width * 100f), "Maske Breite", size) { v -> mask.onEdit(id, "w") { it.copy(width = v / 100f) } }
-    KeyedSlider("Höhe", m.height * 100f, 1f, 400f, m.height * 100f, pct(m.height * 100f), "Maske Höhe", size) { v -> mask.onEdit(id, "h") { it.copy(height = v / 100f) } }
+    KeyedSlider("Breite", m.width * 100f, 1f, 400f, m.width * 100f, pct(m.width * 100f), "Maske Breite", size("_w")) { v -> mask.onEdit(id, "w") { it.copy(width = v / 100f) } }
+    KeyedSlider("Höhe", m.height * 100f, 1f, 400f, m.height * 100f, pct(m.height * 100f), "Maske Höhe", size("_h")) { v -> mask.onEdit(id, "h") { it.copy(height = v / 100f) } }
     KeyedSlider("Drehung", m.rotation, -180f, 180f, 0f, "${m.rotation.roundToInt()}°", "Maske Drehung", { KeyDiamond(clip, id, AnimProperty.MASK_ROTATION, positionUs, mask) }) { v ->
         mask.onEdit(id, "rot") { it.copy(rotation = v) }
     }

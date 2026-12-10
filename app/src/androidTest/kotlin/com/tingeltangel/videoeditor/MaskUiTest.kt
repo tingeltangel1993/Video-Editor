@@ -277,7 +277,8 @@ class MaskUiTest {
 
             // Querformat: Bedienfeld und Vorschau-Bearbeitung bleiben erreichbar
             scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
-            Thread.sleep(1_800)
+            // Die Meldung „… gelöscht“ liegt oben über der Vorschau, bis sie verschwindet
+            Thread.sleep(4_500)
             compose.waitForIdle()
             compose.waitFor(hasTestTag("mask_panel"))
             compose.waitFor(hasTestTag("mask_overlay"))
