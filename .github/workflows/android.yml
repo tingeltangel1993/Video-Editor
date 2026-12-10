@@ -77,6 +77,28 @@ jobs:
             sleep 5
           done
           "$ADB" shell getprop sys.boot_completed
+          # Java-Heap prüfen: Der Emulator übernimmt vm.heapSize nicht immer (dann 16 MB → zufällige
+          # OutOfMemoryError). In dem Fall per root setzen und die Android-Laufzeit neu starten.
+          GL=$("$ADB" shell getprop dalvik.vm.heapgrowthlimit | tr -d '\r')
+          HS=$("$ADB" shell getprop dalvik.vm.heapsize | tr -d '\r')
+          echo "Java-Heap: heapgrowthlimit=$GL heapsize=$HS"
+          EFF="${GL:-$HS}"
+          case "$EFF" in
+            ""|*k|[0-9]m|[0-5][0-9]m)
+              "$ADB" root; sleep 5; "$ADB" wait-for-device
+              "$ADB" shell setprop dalvik.vm.heapgrowthlimit 256m
+              "$ADB" shell setprop dalvik.vm.heapsize 512m
+              "$ADB" shell stop; sleep 3; "$ADB" shell start
+              sleep 15
+              for i in $(seq 1 60); do
+                "$ADB" shell pm path android > /dev/null 2>&1 && \
+                  [ "$("$ADB" shell dumpsys activity activities 2>/dev/null | grep -c mResumedActivity)" != "0" ] && break
+                sleep 5
+              done
+              sleep 10
+              echo "Java-Heap neu: heapgrowthlimit=$("$ADB" shell getprop dalvik.vm.heapgrowthlimit | tr -d '\r') heapsize=$("$ADB" shell getprop dalvik.vm.heapsize | tr -d '\r')"
+              ;;
+          esac
           "$ADB" shell settings put global window_animation_scale 0
           "$ADB" shell settings put global transition_animation_scale 0
           "$ADB" shell settings put global animator_duration_scale 0
