@@ -11,9 +11,9 @@ object LookStudioOps {
 
     /**
      * Look ohne Farbkorrektur und Effekte. Die Transformation (Lage, Größe, Drehung, Deckkraft)
-     * bleibt, damit das Bild im Vorher/Nachher-Vergleich nicht springt.
+     * und die Masken bleiben, damit das Bild im Vorher/Nachher-Vergleich nicht springt.
      */
-    fun originalLook(look: ClipLook): ClipLook = ClipLook(transform = look.transform)
+    fun originalLook(look: ClipLook): ClipLook = ClipLook(transform = look.transform, masks = look.masks)
 
     /** Timeline, in der die Clips [ids] ohne Farbkorrektur und Effekte erscheinen. */
     fun original(timeline: Timeline, ids: Set<String>): Timeline = mapClips(timeline, ids) { it.copy(look = originalLook(it.look)) }

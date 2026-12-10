@@ -221,7 +221,7 @@ fun TimelinePane(
     // Ebenso für Farbe/Effekte die Spur des ausgewählten Videoclips (sonst V1).
     val laneType = when (state.activeCategory) {
         ToolCategory.AUDIO -> TrackType.AUDIO
-        ToolCategory.COLOR, ToolCategory.EFFECTS -> TrackType.VIDEO
+        ToolCategory.COLOR, ToolCategory.EFFECTS, ToolCategory.MASK -> TrackType.VIDEO
         // Keyframes: Spur des ausgewählten Clips (Bild oder Ton) sichtbar halten
         ToolCategory.KEYFRAMES -> state.selectedClipIds.firstNotNullOfOrNull { timeline.trackOf(it) }?.type ?: TrackType.VIDEO
         else -> null

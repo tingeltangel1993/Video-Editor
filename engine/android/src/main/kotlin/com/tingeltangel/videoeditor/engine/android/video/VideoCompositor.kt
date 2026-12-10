@@ -3,6 +3,9 @@ package com.tingeltangel.videoeditor.engine.android.video
 import android.opengl.GLES11Ext
 import android.opengl.GLES30
 import com.tingeltangel.videoeditor.core.model.ClipLook
+import com.tingeltangel.videoeditor.core.model.ClipMask
+import com.tingeltangel.videoeditor.core.model.MaskGeometry
+import com.tingeltangel.videoeditor.core.model.MaskMode
 import com.tingeltangel.videoeditor.core.model.ClipTransform
 import com.tingeltangel.videoeditor.core.model.ColorParam
 import com.tingeltangel.videoeditor.core.model.ResolvedTransition
@@ -27,7 +30,7 @@ import kotlin.math.sin
  *
  * Quelle (Video-OES/Bitmap) → Fläche in Ausgabegröße → Farbkorrektur (ein Shader aus den aktiven
  * Stufen der Farb-Pipeline) → Schärfe → Effekte in Listenreihenfolge (je 1–3 Pässe) →
- * Komposition mit Position/Drehung/Größe, Vignette und Deckkraft.
+ * Masken (Alpha, [buildMask]) → Komposition mit Position/Drehung/Größe, Vignette und Deckkraft.
  *
  * Nur auf dem GL-Thread benutzen.
  */
@@ -58,6 +61,14 @@ class VideoCompositor(luts: LutLibrary?) {
     private val composite = GlProgram(GlShaders.VERTEX, GlShaders.COMPOSITE)
     private val transition = GlProgram(GlShaders.VERTEX, GlShaders.TRANSITION)
     private val textOverlay = GlProgram(GlShaders.VERTEX, GlShaders.TEXT_OVERLAY)
+    private val maskInput = GlProgram(GlShaders.VERTEX, GlShaders.MASK_INPUT)
+    private val maskCombine = GlProgram(GlShaders.VERTEX, GlShaders.MASK_COMBINE)
+    private val maskRaster = MaskRaster()
+
+    /** Maskierte Ebenen im letzten Bild und Rasterungen insgesamt (Tests, Statistik). */
+    var maskedLayers = 0
+        private set
+    val maskRasterCount: Int get() = maskRaster.rasterCount
 
     /** Anzahl der GPU-Pässe des letzten Bilds (Statistik/Tests). */
     var passes = 0
@@ -65,6 +76,7 @@ class VideoCompositor(luts: LutLibrary?) {
 
     fun beginFrame() {
         passes = 0
+        maskedLayers = 0
     }
 
     /** LUT-Daten neu laden (nach Import/Löschen). */
@@ -78,7 +90,7 @@ class VideoCompositor(luts: LutLibrary?) {
      * damit animierte Clips (neuer Look in jedem Bild) den Cache nicht ständig neu füllen.
      */
     fun setupFor(look: ClipLook): GradeSetup {
-        val key = if (look.effects.isEmpty() && look.transform.isNeutral) look else look.copy(effects = emptyList(), transform = ClipTransform())
+        val key = if (look.effects.isEmpty() && look.transform.isNeutral && look.masks.isEmpty()) look else look.copy(effects = emptyList(), transform = ClipTransform(), masks = emptyList())
         return setups.getOrPut(key) { GradeSetup(key, luts) }
     }
 
@@ -158,7 +170,11 @@ class VideoCompositor(luts: LutLibrary?) {
             current = applyEffect(effect, current, scale, frameIndex)
         }
 
-        // 5. Komposition
+        // 5. Masken: Deckung je Bildpunkt der Ebene (vor dem Binden des Ziels – eigene Pässe)
+        val mask = if (look.hasMasks) buildMask(look.masks, lw, lh) else null
+        if (mask != null) maskedLayers++
+
+        // 6. Komposition
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, targetFbo)
         GLES30.glViewport(0, 0, outW, outH)
         GLES30.glEnable(GLES30.GL_BLEND)
@@ -170,9 +186,55 @@ class VideoCompositor(luts: LutLibrary?) {
         composite.vec2("uTexel", 1f / current.width, 1f / current.height)
         composite.float("uOpacity", t.opacity)
         composite.float("uVignette", look.adjust[ColorParam.VIGNETTE] / 100f)
+        composite.texture("uMask", GLES30.GL_TEXTURE_2D, mask?.texture ?: blankTexture(), 1)
+        composite.int("uUseMask", if (mask != null) 1 else 0)
         draw(layerQuad)
         GLES30.glDisable(GLES30.GL_BLEND)
         pool.recycle(current)
+        mask?.let { pool.recycle(it) }
+    }
+
+    /**
+     * Alle aktiven Masken einer Ebene zu einer Deckungsfläche (Wert in allen Kanälen, GL-Ausrichtung)
+     * verrechnen: Form rastern (zwischengespeichert), weiche Kante als Gauß-Weichzeichnung auf der
+     * GPU, Härte/Umkehren/Deckkraft/Modus im Kombinations-Pass. null = keine aktive Maske.
+     */
+    private fun buildMask(masks: List<ClipMask>, lw: Int, lh: Int): Framebuffer? {
+        val active = masks.filter { it.enabled }
+        if (active.isEmpty()) return null
+        val f = min(1f, MaskRaster.MAX_SIZE / max(lw, lh).toFloat())
+        val mw = max(1, (lw * f).roundToInt())
+        val mh = max(1, (lh * f).roundToInt())
+        // Beginnt die Kette mit Abziehen oder Schnittmenge, ist zunächst alles sichtbar
+        val init = if (active.first().mode == MaskMode.ADD) 0f else 1f
+        var acc: Framebuffer? = null
+        for (m in active) {
+            val shape = maskRaster.texture(m, mw, mh)
+            var coverage = pool.obtain(mw, mh)
+            coverage.bind()
+            maskInput.use()
+            maskInput.texture("uTex", GLES30.GL_TEXTURE_2D, shape, 0)
+            draw(fullQuad)
+            val sigmaPx = MaskGeometry.sigma(m.feather) * mh
+            if (sigmaPx >= 0.3f) coverage = replace(coverage, gaussian(coverage, sigmaPx))
+            val out = pool.obtain(mw, mh)
+            out.bind()
+            maskCombine.use()
+            maskCombine.texture("uTex", GLES30.GL_TEXTURE_2D, coverage.texture, 0)
+            maskCombine.texture("uAcc", GLES30.GL_TEXTURE_2D, acc?.texture ?: blankTexture(), 1)
+            maskCombine.int("uFirst", if (acc == null) 1 else 0)
+            maskCombine.float("uInit", init)
+            maskCombine.int("uMode", m.mode.ordinal)
+            maskCombine.int("uInvert", if (m.inverted) 1 else 0)
+            // Ohne weiche Kante bleibt die Kantenglättung der Rasterung unangetastet
+            maskCombine.float("uHardK", if (m.feather > 0f) 1f / max(0.02f, 1f - m.hardness.coerceIn(0f, 1f) * 0.98f) else 1f)
+            maskCombine.float("uOpacity", m.opacity.coerceIn(0f, 1f))
+            draw(fullQuad)
+            pool.recycle(coverage)
+            acc?.let { pool.recycle(it) }
+            acc = out
+        }
+        return acc
     }
 
     /**
@@ -359,7 +421,8 @@ class VideoCompositor(luts: LutLibrary?) {
     fun trim() = pool.trim()
 
     fun release() {
-        listOf(inputOes, inputBitmap, blur, motion, bright, glowCombine, sharpen, chroma, rgbSplit, blackWhite, sepia, grain, composite, transition, textOverlay).forEach { it.release() }
+        listOf(inputOes, inputBitmap, blur, motion, bright, glowCombine, sharpen, chroma, rgbSplit, blackWhite, sepia, grain, composite, transition, textOverlay, maskInput, maskCombine).forEach { it.release() }
+        maskRaster.release()
         gradePrograms.values.forEach { it.release() }
         gradePrograms.clear()
         textures.release()

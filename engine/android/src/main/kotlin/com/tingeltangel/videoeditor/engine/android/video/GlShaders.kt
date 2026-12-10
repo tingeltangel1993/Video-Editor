@@ -190,9 +190,44 @@ void main() {
      * Ebene ins Bild setzen: Position/Drehung/Größe stecken in den Eckpunkten, hier Deckkraft und
      * Vignette. Ausgabe vormultipliziert für Überblendung mit ONE, ONE_MINUS_SRC_ALPHA.
      */
+    /** Gerasterte Maskenform (GL_ALPHA, Zeile 0 oben) → Fläche in GL-Ausrichtung, Deckung in allen Kanälen. */
+    const val MASK_INPUT = HEADER + """
+void main() {
+    float a = texture(uTex, vec2(vUv.x, 1.0 - vUv.y)).a;
+    fragColor = vec4(a);
+}
+"""
+
+    /**
+     * Eine (weichgezeichnete) Maske mit den vorherigen verrechnen: Kantenhärte als Kontrast um die
+     * Formkante (wie MaskGeometry.edge), Umkehren, Deckkraft, dann Hinzufügen (Maximum), Abziehen
+     * oder Schnittmenge (Minimum). Erste Maske: Ausgangswert uInit statt uAcc.
+     */
+    const val MASK_COMBINE = HEADER + """
+uniform sampler2D uAcc;
+uniform int uFirst;
+uniform float uInit;
+uniform int uMode;
+uniform int uInvert;
+uniform float uHardK;
+uniform float uOpacity;
+void main() {
+    float acc = uFirst == 1 ? uInit : texture(uAcc, vUv).r;
+    float a = clamp((texture(uTex, vUv).r - 0.5) * uHardK + 0.5, 0.0, 1.0);
+    if (uInvert == 1) a = 1.0 - a;
+    float r;
+    if (uMode == 0) r = max(acc, a * uOpacity);
+    else if (uMode == 1) r = acc * (1.0 - a * uOpacity);
+    else r = min(acc, mix(1.0, a, uOpacity));
+    fragColor = vec4(r);
+}
+"""
+
     const val COMPOSITE = HEADER + """
 uniform float uOpacity;
 uniform float uVignette;
+uniform sampler2D uMask;
+uniform int uUseMask;
 void main() {
     vec4 c = texture(uTex, vUv);
     vec3 rgb = c.rgb;
@@ -201,7 +236,9 @@ void main() {
         float w = smoothstep(0.35, 1.0, d);
         rgb = uVignette > 0.0 ? rgb * (1.0 - uVignette * w) : rgb + (-uVignette) * w * (1.0 - rgb);
     }
-    float a = c.a * uOpacity;
+    // Masken: echte Alpha-Maskierung der Ebene (gleiche Fläche wie das Bild)
+    float m = uUseMask == 1 ? texture(uMask, vUv).r : 1.0;
+    float a = c.a * uOpacity * m;
     fragColor = vec4(rgb * a, a);
 }
 """

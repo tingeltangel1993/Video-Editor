@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.tingeltangel.videoeditor.core.designsystem.ToolButton
 import com.tingeltangel.videoeditor.core.designsystem.VeColors
 import com.tingeltangel.videoeditor.core.designsystem.VeTextStyles
@@ -42,6 +43,7 @@ private fun isToolEnabled(tool: EditorTool, project: Project, state: EditorUiSta
     EditorTool.NUDGE_BACK, EditorTool.NUDGE_FORWARD, EditorTool.LINK,
     -> state.hasSelection
     EditorTool.PASTE -> state.hasClipboard
+    EditorTool.MASK -> state.maskClip != null
     EditorTool.DETACH_AUDIO -> state.selectionHasLink
     else -> true
 }
@@ -71,6 +73,8 @@ fun ToolPanelHorizontal(project: Project, state: EditorUiState, playback: Playba
             KeyframePanel(project, state, playback, actions, Modifier.fillMaxWidth().height(258.dp))
         } else if (state.activeCategory == ToolCategory.TEXT) {
             TextPanel(project, state, playback, actions, Modifier.fillMaxWidth().height(258.dp))
+        } else if (state.activeCategory == ToolCategory.MASK) {
+            MaskPanel(project, state, playback, actions, Modifier.fillMaxWidth().height(258.dp))
         } else ToolRow(project, state, actions, Modifier.fillMaxWidth())
         HorizontalDivider(color = VeColors.Outline)
         Row(
@@ -127,7 +131,7 @@ fun ToolPanelVertical(project: Project, state: EditorUiState, playback: Playback
 
 /** Kategorien mit eigenem Bedienfeld (statt einer Werkzeugleiste). */
 internal val ToolCategory.hasPanel: Boolean
-    get() = this == ToolCategory.AUDIO || this == ToolCategory.COLOR || this == ToolCategory.EFFECTS || this == ToolCategory.KEYFRAMES || this == ToolCategory.TEXT
+    get() = this == ToolCategory.AUDIO || this == ToolCategory.COLOR || this == ToolCategory.EFFECTS || this == ToolCategory.KEYFRAMES || this == ToolCategory.TEXT || this == ToolCategory.MASK
 
 /** Werkzeuge der aktiven Kategorie als waagrechte, scrollbare Leiste. */
 @Composable
@@ -163,6 +167,8 @@ internal fun ColumnScope.CategoryContent(project: Project, state: EditorUiState,
             KeyframePanel(project, state, playback, actions, Modifier.fillMaxWidth().weight(1f))
         } else if (state.activeCategory == ToolCategory.TEXT) {
             TextPanel(project, state, playback, actions, Modifier.fillMaxWidth().weight(1f))
+        } else if (state.activeCategory == ToolCategory.MASK) {
+            MaskPanel(project, state, playback, actions, Modifier.fillMaxWidth().weight(1f))
         } else LazyVerticalGrid(
             columns = GridCells.Fixed(3),
             contentPadding = PaddingValues(6.dp),
@@ -203,7 +209,8 @@ private fun CategoryTab(
                 modifier = Modifier.size(20.dp),
             )
         } else {
-            Text(category.label, style = MaterialTheme.typography.labelMedium, color = color, maxLines = 1)
+            // Sieben Kategorien passen auch auf schmale Telefone (≈ 58 dp je Reiter)
+            Text(category.label, style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp, letterSpacing = 0.sp), color = color, maxLines = 1, softWrap = false)
         }
         Box(
             Modifier

@@ -87,10 +87,14 @@ object KeyframeUi {
         AnimProperty.SCALE -> listOf(TransformParam.SCALE)
         AnimProperty.ROTATION -> listOf(TransformParam.ROTATION)
         AnimProperty.OPACITY -> listOf(TransformParam.OPACITY)
-        AnimProperty.EFFECT, AnimProperty.VOLUME -> emptyList()
+        else -> emptyList()
     }
 
     fun label(clip: Clip, target: AnimTarget): String {
+        if (target.property.isMask) {
+            val mask = clip.look.masks.firstOrNull { it.id == target.maskId } ?: return "Maske · ${target.property.label}"
+            return "${mask.name} · ${target.property.label}"
+        }
         if (target.property != AnimProperty.EFFECT) return target.property.label
         val effect = clip.look.effects.firstOrNull { it.id == target.effectId } ?: return "Effekt"
         return videoEffectName(clip.look.effects, effect)
@@ -103,8 +107,10 @@ object KeyframeUi {
 
     /** Anzeigewert (Modellwert × Faktor) mit Einheit. */
     fun format(property: AnimProperty, value: Float, valueY: Float = 0f): String = when (property) {
-        AnimProperty.POSITION -> "X ${num(value * 100f, true)} · Y ${num(valueY * 100f, true)}"
-        AnimProperty.ROTATION -> "${num(value, true)}°"
+        AnimProperty.POSITION, AnimProperty.MASK_POSITION -> "X ${num(value * 100f, true)} · Y ${num(valueY * 100f, true)}"
+        AnimProperty.MASK_SIZE -> "B ${num(value * 100f, false)} · H ${num(valueY * 100f, false)} %"
+        AnimProperty.MASK_SHAPE -> "Form"
+        AnimProperty.ROTATION, AnimProperty.MASK_ROTATION -> "${num(value, true)}°"
         AnimProperty.VOLUME -> formatDb(value)
         else -> "${num(value * property.displayFactor, false)} %"
     }
@@ -309,7 +315,7 @@ private fun LaneCanvas(
     val clip = lane.clip
     val target = lane.target
     val keys = clip.keys(target)
-    val graph = active && !target.property.isTwoDimensional
+    val graph = active && !target.property.isTwoDimensional && target.property != AnimProperty.MASK_SHAPE
     val range = valueRange(lane)
     val current by rememberUpdatedState(lane)
     val currentRange by rememberUpdatedState(range)
@@ -526,11 +532,23 @@ private fun ValueSliders(lane: KeyframeLane, positionUs: Long, actions: EditorAc
     val y = clip.valueAt(target, source, y = true)
     val f = p.displayFactor
     Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
-        if (p.isTwoDimensional) {
-            LookSlider("Position X", x * f, p.min * f, p.max * f, p.default * f, "${fmtSigned(x * f)} %", "Keyframe-Wert Position X") {
+        if (p == AnimProperty.MASK_SHAPE) {
+            Text(
+                "Form: im Bedienfeld „Maske“ die Punkte in der Vorschau ziehen – an dieser Stelle entsteht dann ein Form-Keyframe.",
+                style = MaterialTheme.typography.labelSmall,
+                color = VeColors.TextSecondary,
+                modifier = Modifier.padding(vertical = 6.dp),
+            )
+        } else if (p.isTwoDimensional) {
+            val size = p == AnimProperty.MASK_SIZE
+            val (lx, ly) = if (size) "Breite" to "Höhe" else "Position X" to "Position Y"
+            // Maskenwerte reichen weit; der Regler zeigt den sinnvollen Bereich
+            val lo = if (size) p.min * f else if (p.isMask) -150f else p.min * f
+            val hi = if (size) 300f else if (p.isMask) 150f else p.max * f
+            LookSlider(lx, x * f, lo, hi, p.default * f, "${if (size) fmt0(x * f) else fmtSigned(x * f)} %", "Keyframe-Wert $lx") {
                 actions.onSetKeyframedValue(lane.key, it / f, y)
             }
-            LookSlider("Position Y", y * f, p.min * f, p.max * f, p.default * f, "${fmtSigned(y * f)} %", "Keyframe-Wert Position Y") {
+            LookSlider(ly, y * f, lo, hi, p.default * f, "${if (size) fmt0(y * f) else fmtSigned(y * f)} %", "Keyframe-Wert $ly") {
                 actions.onSetKeyframedValue(lane.key, x, it / f)
             }
         } else {
@@ -540,5 +558,7 @@ private fun ValueSliders(lane: KeyframeLane, positionUs: Long, actions: EditorAc
         }
     }
 }
+
+private fun fmt0(v: Float): String = String.format(Locale.GERMANY, "%.0f", v)
 
 private fun fmtSigned(v: Float): String = String.format(Locale.GERMANY, "%+.0f", if (abs(v) < 0.5f) 0f else v).replace('-', '−')

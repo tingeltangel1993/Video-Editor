@@ -8,6 +8,7 @@ import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.CenterFocusStrong
+import androidx.compose.material.icons.rounded.CenterFocusWeak
 import androidx.compose.material.icons.rounded.ColorLens
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentCut
@@ -43,12 +44,13 @@ enum class ToolCategory(val label: String, val icon: ImageVector) {
     AUDIO("Audio", Icons.Rounded.GraphicEq),
     TEXT("Text", Icons.Rounded.TextFields),
     EFFECTS("Effekte", Icons.Rounded.AutoAwesome),
+    MASK("Maske", Icons.Rounded.CenterFocusWeak),
     KEYFRAMES("Keyframes", Icons.Rounded.Animation),
     COLOR("Farbe", Icons.Rounded.Palette),
 }
 
 /**
- * Werkzeuge der Werkzeugleiste (Kategorie „Schnitt“; Audio, Text, Effekte, Keyframes und
+ * Werkzeuge der Werkzeugleiste (Kategorie „Schnitt“; Audio, Text, Effekte, Maske, Keyframes und
  * Farbe haben eigene Bedienfelder). [available] = false: noch nicht umgesetzt – die Schaltfläche
  * ist als „bald“ gekennzeichnet und meldet das beim Antippen (siehe PROJECT_STATUS.md).
  */
@@ -74,6 +76,8 @@ enum class EditorTool(
     LINK("Verknüpfen", Icons.Rounded.Link, ToolCategory.EDIT, true),
     /** Bild am Abspielkopf als Projekt-Vorschaubild auf der Startseite. */
     POSTER("Vorschaubild", Icons.Rounded.Wallpaper, ToolCategory.EDIT, true),
+    /** Öffnet das Bedienfeld „Maske“ für den ausgewählten Video-/Bildclip. */
+    MASK("Maske", Icons.Rounded.CenterFocusWeak, ToolCategory.EDIT, true),
     REPLACE("Ersetzen", Icons.Rounded.SwapHoriz, ToolCategory.EDIT, false),
     SPEED("Tempo", Icons.Rounded.Speed, ToolCategory.EDIT, false),
 

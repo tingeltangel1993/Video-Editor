@@ -158,7 +158,10 @@ internal fun LandscapeFullscreenEditor(
                 playback = playback,
                 showSafeAreas = state.showSafeAreas,
                 media = media,
-                overlay = { TextDragOverlay(project, state, playback, actions) },
+                overlay = {
+                    TextDragOverlay(project, state, playback, actions)
+                    MaskOverlay(project, state, playback, actions)
+                },
                 padding = EditorLayout.PREVIEW_PADDING.dp,
                 modifier = Modifier
                     .fillMaxWidth()

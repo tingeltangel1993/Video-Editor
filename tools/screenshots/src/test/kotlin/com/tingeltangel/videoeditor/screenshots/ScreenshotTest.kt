@@ -2,6 +2,9 @@ package com.tingeltangel.videoeditor.screenshots
 
 import com.tingeltangel.videoeditor.core.data.LutInfo
 import com.tingeltangel.videoeditor.core.model.AudioFileFormat
+import com.tingeltangel.videoeditor.core.model.MaskEdits
+import com.tingeltangel.videoeditor.core.model.MaskMode
+import com.tingeltangel.videoeditor.core.model.MaskShape
 import com.tingeltangel.videoeditor.core.model.ExportKind
 import com.tingeltangel.videoeditor.core.model.SubtitleEdits
 import com.tingeltangel.videoeditor.core.model.TextAnimation
@@ -18,6 +21,8 @@ import com.tingeltangel.videoeditor.feature.editor.GlobalSubtitleStyleDialog
 import com.tingeltangel.videoeditor.feature.editor.SubtitleEditDialog
 import com.tingeltangel.videoeditor.feature.editor.TextActions
 import com.tingeltangel.videoeditor.feature.editor.TextTab
+import com.tingeltangel.videoeditor.feature.editor.MaskTab
+import com.tingeltangel.videoeditor.feature.editor.MaskTool
 import com.tingeltangel.videoeditor.core.model.AudioEffect
 import com.tingeltangel.videoeditor.core.model.BuiltInLuts
 import com.tingeltangel.videoeditor.core.model.ClipLook
@@ -640,6 +645,21 @@ class ScreenshotTest {
     fun editor_text_landscape() = editorSnap(LANDSCAPE, "editor_text_landscape", SampleData.textState(TextTab.POSITION))
 
     @Test
+    fun editor_mask_shape() = editorSnap(PORTRAIT, "editor_mask_shape", SampleData.maskState(MaskTab.SHAPE))
+
+    @Test
+    fun editor_mask_edge() = editorSnap(PORTRAIT, "editor_mask_edge", SampleData.maskState(MaskTab.EDGE))
+
+    @Test
+    fun editor_mask_brush() = editorSnap(PORTRAIT, "editor_mask_brush", SampleData.maskState(MaskTab.BRUSH, freehand = true))
+
+    @Test
+    fun editor_mask_landscape() = editorSnap(LANDSCAPE, "editor_mask_landscape", SampleData.maskState(MaskTab.SHAPE))
+
+    @Test
+    fun editor_mask_empty() = editorSnap(PORTRAIT, "editor_mask_empty", SampleData.editorState(category = ToolCategory.MASK))
+
+    @Test
     fun editor_subtitle_selected() = editorSnap(PORTRAIT, "editor_subtitle_selected", SampleData.textState(TextTab.STYLE, subtitle = true))
 
     @Test
@@ -1079,6 +1099,35 @@ private object SampleData {
             selectedClipIds = setOf(if (subtitle) "sub-1" else "text-1"),
             textTab = tab,
             fonts = StaticFontCatalog().fonts.value,
+        )
+    }
+
+    /** Masken: verzerrtes Rechteck (Ecke verschoben) und abgezogene Ellipse bzw. Freihandmaske. */
+    fun maskState(tab: MaskTab, freehand: Boolean = false): EditorUiState {
+        val base = editorState(category = ToolCategory.MASK)
+        var timeline = base.project!!.timeline
+        val clip = timeline.track("V1")!!.clips.firstOrNull { playback.positionUs in it.startUs until it.endUs } ?: timeline.track("V1")!!.clips[1]
+        val aspect = 16f / 9f
+        val rect = MaskEdits.create(MaskShape.RECTANGLE, "m-rect", aspect, emptyList())
+        timeline = MaskEdits.add(timeline, clip.id, rect.copy(
+            points = rect.points.mapIndexed { i, p -> if (i == 2) p.copy(x = 0.75f, y = 0.65f) else p },
+            feather = 0.04f, hardness = 0.5f, rotation = -6f,
+        ))!!
+        val ellipse = MaskEdits.create(MaskShape.ELLIPSE, "m-ell", aspect, emptyList())
+        timeline = MaskEdits.add(timeline, clip.id, ellipse.copy(width = 0.4f, height = 0.25f, centerX = -0.2f, mode = MaskMode.SUBTRACT))!!
+        var selected = "m-rect"
+        if (freehand) {
+            timeline = MaskEdits.add(timeline, clip.id, MaskEdits.create(MaskShape.FREEHAND, "m-free", aspect, emptyList()))!!
+            timeline = MaskEdits.addStroke(timeline, clip.id, "m-free", clip.sourceInUs, listOf(-0.6f, 0.2f, -0.3f, 0.3f, 0f, 0.15f, 0.3f, 0.3f), 0.05f, erase = false)!!
+            selected = "m-free"
+        }
+        return base.copy(
+            project = base.project!!.copy(timeline = timeline),
+            selectedClipIds = TimelineOps.linkedClipIds(timeline, clip.id),
+            selectedMaskId = selected,
+            selectedMaskPoint = if (freehand) null else 2,
+            maskTab = tab,
+            maskTool = if (freehand) MaskTool.BRUSH else MaskTool.MOVE,
         )
     }
 

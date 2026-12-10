@@ -280,7 +280,7 @@ fun TextPanel(project: Project, state: EditorUiState, playback: PlaybackState, a
 }
 
 @Composable
-private fun ActionChip(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, tag: String, accent: Boolean = false, onClick: () -> Unit) {
+internal fun ActionChip(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, tag: String, accent: Boolean = false, onClick: () -> Unit) {
     Row(
         Modifier
             .height(32.dp)
@@ -298,7 +298,7 @@ private fun ActionChip(icon: androidx.compose.ui.graphics.vector.ImageVector, la
 }
 
 @Composable
-private fun PillTab(label: String, selected: Boolean, tag: String, onClick: () -> Unit) {
+internal fun PillTab(label: String, selected: Boolean, tag: String, onClick: () -> Unit) {
     Box(
         Modifier
             .padding(end = 6.dp, top = 3.dp, bottom = 3.dp)

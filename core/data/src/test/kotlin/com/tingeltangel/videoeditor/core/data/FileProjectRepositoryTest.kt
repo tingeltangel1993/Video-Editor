@@ -103,6 +103,39 @@ class FileProjectRepositoryTest {
     }
 
     @Test
+    fun masksStrokesAndMaskKeyframesRoundTrip() = runBlocking {
+        val dir = folder.newFolder("masks")
+        val repo = FileProjectRepository(dir)
+        val base = repo.createProject("Masken", ProjectSettings())
+        val video = com.tingeltangel.videoeditor.core.model.MediaAsset(
+            "v", "content://media/external/video/media/9", "Clip", com.tingeltangel.videoeditor.core.model.MediaType.VIDEO, 4_000_000,
+            width = 1080, height = 1920,
+        )
+        var t = com.tingeltangel.videoeditor.core.model.TimelineOps.appendAsset(base.timeline, video) { "c1" }
+        val clipId = t.track("V1")!!.clips.first().id
+        val edits = com.tingeltangel.videoeditor.core.model.MaskEdits
+        val shapes = com.tingeltangel.videoeditor.core.model.MaskShape
+        t = edits.add(t, clipId, edits.create(shapes.RECTANGLE, "m1", 0.5625f, emptyList()))!!
+        t = edits.edit(t, clipId, "m1", 0) { m -> m.copy(skewX = 0.2f, feather = 0.1f, points = m.points.mapIndexed { i, p -> if (i == 3) p.copy(x = -0.8f) else p }) }!!
+        t = edits.update(t, clipId, "m1") { it.copy(hardness = 0.6f, inverted = true, opacity = 0.8f) }!!
+        t = edits.add(t, clipId, edits.create(shapes.FREEHAND, "m2", 0.5625f, emptyList()).copy(mode = com.tingeltangel.videoeditor.core.model.MaskMode.SUBTRACT))!!
+        t = edits.addStroke(t, clipId, "m2", 0, listOf(0f, 0f, 0.1f, 0.05f), 0.04f, erase = false)!!
+        t = edits.addStroke(t, clipId, "m2", 0, listOf(0.05f, 0.02f), 0.01f, erase = true)!!
+        val shape = com.tingeltangel.videoeditor.core.model.AnimTarget.mask(com.tingeltangel.videoeditor.core.model.AnimProperty.MASK_SHAPE, "m1")
+        t = com.tingeltangel.videoeditor.core.model.KeyframeEdits.addAt(t, clipId, shape, 0)!!
+        t = com.tingeltangel.videoeditor.core.model.KeyframeEdits.setKey(t, clipId, com.tingeltangel.videoeditor.core.model.AnimTarget.mask(com.tingeltangel.videoeditor.core.model.AnimProperty.MASK_POSITION, "m1"), 1_000_000, 0.1f, -0.2f)!!
+        val project = base.copy(timeline = t, mediaPool = listOf(video)).revised()
+        repo.saveProject(project)
+        val loaded = FileProjectRepository(dir).getProject(project.id)!!
+        assertEquals(project.timeline, loaded.timeline)
+        val clip = loaded.timeline.findClip(clipId)!!
+        assertEquals(2, clip.look.masks.size)
+        assertEquals(-0.8f, clip.look.masks[0].points[3].x, 0f)
+        assertEquals(2, clip.look.masks[1].strokes.size)
+        assertEquals(8, clip.keys(shape).single().points!!.size)
+    }
+
+    @Test
     fun theWholeProjectStateRoundTrips() = runBlocking {
         val dir = folder.newFolder("full")
         val repo = FileProjectRepository(dir)

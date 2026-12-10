@@ -18,10 +18,15 @@ data class ClipLook(
     val lut: LutSelection? = null,
     val effects: List<VideoEffect> = emptyList(),
     val transform: ClipTransform = ClipTransform(),
+    /** Masken (Alpha) in Listenreihenfolge verrechnet – siehe [ClipMask]. */
+    val masks: List<ClipMask> = emptyList(),
 ) {
+    /** true, wenn mindestens eine Maske wirkt. */
+    val hasMasks: Boolean get() = masks.any { it.enabled }
+
     val isNeutral: Boolean
         get() = adjust.isNeutral && wheels.isNeutral && curves.isNeutral && (lut == null || lut.intensity == 0f) &&
-            effects.none { it.isActive } && transform.isNeutral
+            effects.none { it.isActive } && transform.isNeutral && !hasMasks
 
     /** Ohne Effekte: nur die Farbstufen (Korrektur, Räder, Kurven, LUT) neutral. */
     val isColorNeutral: Boolean
@@ -459,13 +464,14 @@ object LookEdits {
             LookSection.LUT -> look.copy(lut = null)
             LookSection.EFFECTS -> look.copy(effects = emptyList())
             LookSection.TRANSFORM -> look.copy(transform = ClipTransform())
-            LookSection.ALL -> ClipLook()
+            // Masken haben ein eigenes Bedienfeld und bleiben
+            LookSection.ALL -> ClipLook(masks = look.masks)
         }
     }
 
     /** Ganzen Look auf andere Clips übertragen (Effekt-IDs neu vergeben). */
     fun paste(t: Timeline, ids: Set<String>, look: ClipLook, newId: () -> String) =
-        update(t, ids) { look.copy(effects = look.effects.map { it.copy(id = newId()) }) }
+        update(t, ids) { target -> look.copy(effects = look.effects.map { it.copy(id = newId()) }, masks = target.masks) }
 }
 
 enum class LookSection { ADJUST, WHEELS, CURVES, LUT, EFFECTS, TRANSFORM, ALL }

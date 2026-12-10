@@ -17,7 +17,7 @@ import kotlin.math.max
 /**
  * Zeichnet die Timeline zu einem Zeitpunkt – **ein** Weg für Vorschau und Export: alle sichtbaren
  * Videospuren von unten nach oben ([TransitionLayout.layersAt]), Übergänge, Farbkorrektur,
- * Effekte, Transformation und Keyframes ([lookAt]), darüber Texte und Untertitel ([TextLayers]).
+ * Effekte, Masken, Transformation und Keyframes ([lookAt]), darüber Texte und Untertitel ([TextLayers]).
  * Hält die Bildquellen (Dekoder) der Clips.
  * Nur auf dem GL-Thread mit aktuellem Kontext benutzen.
  */
@@ -41,6 +41,9 @@ class TimelineRenderer(private val context: Context, luts: LutLibrary?) {
 
     /** Anzahl GPU-Pässe des letzten Bilds. */
     val passes: Int get() = compositor.passes
+
+    /** Maskierte Ebenen im letzten Bild. */
+    val maskedLayers: Int get() = compositor.maskedLayers
 
     /**
      * Zeichnet die Timeline an [positionUs] in den Framebuffer [fbo] ([width]×[height]). [budgetMs]

@@ -266,6 +266,8 @@ class EditorActions(
     val onViewportChanged: (Float, Long) -> Unit = { _, _ -> },
     /** Texte und Untertitel. */
     val text: TextActions = TextActions(),
+    /** Masken des ausgewählten Clips. */
+    val mask: MaskActions = MaskActions(),
 )
 
 @Composable
@@ -505,6 +507,26 @@ fun EditorScreen(
                 onDeleteModel = viewModel::deleteSpeechModel,
                 onStartTranscription = viewModel::startTranscription,
                 onCancelTranscription = viewModel::cancelTranscription,
+            ),
+            mask = MaskActions(
+                onAdd = viewModel::addMask,
+                onSelect = viewModel::selectMask,
+                onEdit = viewModel::editMask,
+                onToggleKeyframe = viewModel::toggleMaskKeyframe,
+                onDuplicate = viewModel::duplicateMask,
+                onDelete = viewModel::deleteMask,
+                onMove = viewModel::moveMask,
+                onInsertPoint = viewModel::insertMaskPoint,
+                onRemovePoint = viewModel::removeMaskPoint,
+                onTogglePointSmooth = viewModel::toggleMaskPointSmooth,
+                onResetShape = viewModel::resetMaskShape,
+                onSelectPoint = viewModel::selectMaskPoint,
+                onTool = viewModel::setMaskTool,
+                onTab = viewModel::setMaskTab,
+                onBrushRadius = viewModel::setBrushRadius,
+                onStroke = viewModel::addMaskStroke,
+                onUndoStroke = viewModel::undoMaskStroke,
+                onClearStrokes = viewModel::clearMaskStrokes,
             ),
         )
     }
@@ -837,7 +859,10 @@ private fun PortraitEditor(
             playback = playback,
             showSafeAreas = state.showSafeAreas,
             media = media,
-            overlay = { TextDragOverlay(project, state, playback, actions) },
+            overlay = {
+                TextDragOverlay(project, state, playback, actions)
+                MaskOverlay(project, state, playback, actions)
+            },
             modifier = Modifier
                 .fillMaxWidth()
                 // Einzelspur: Spur möglichst groß, die Vorschau darüber bleibt erkennbar
@@ -922,7 +947,10 @@ private fun LandscapeEditor(
                     playback = playback,
                     showSafeAreas = state.showSafeAreas,
                     media = media,
-                    overlay = { TextDragOverlay(project, state, playback, actions) },
+                    overlay = {
+                TextDragOverlay(project, state, playback, actions)
+                MaskOverlay(project, state, playback, actions)
+            },
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f),

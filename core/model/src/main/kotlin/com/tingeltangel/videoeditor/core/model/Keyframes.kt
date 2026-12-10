@@ -61,6 +61,8 @@ data class Keyframe(
     val value: Float,
     val valueY: Float = 0f,
     val easing: Easing = Easing.LINEAR,
+    /** Nur Maskenform: Lage aller Kontrollpunkte (x, y abwechselnd, lokales Maskenfeld). */
+    val points: List<Float>? = null,
 )
 
 /** Animierbare Eigenschaften. [displayFactor] rechnet Modellwert → Anzeigewert (z. B. 1 → 100 %). */
@@ -74,6 +76,8 @@ enum class AnimProperty(
     val displayFactor: Float,
     val isAudio: Boolean = false,
     val isTwoDimensional: Boolean = false,
+    /** Eigenschaft einer Maske ([AnimTarget.maskId]). */
+    val isMask: Boolean = false,
 ) {
     POSITION("position", "Position", "%", -1f, 1f, 0f, 100f, isTwoDimensional = true),
     SCALE("scale", "Skalierung", "%", ClipTransform.MIN_SCALE, ClipTransform.MAX_SCALE, 1f, 100f),
@@ -81,25 +85,50 @@ enum class AnimProperty(
     OPACITY("opacity", "Transparenz", "%", 0f, 1f, 1f, 100f),
     EFFECT("fx", "Effektintensität", "%", 0f, 1f, 1f, 100f),
     VOLUME("volume", "Lautstärke", "dB", AudioMath.MIN_DB, AudioMath.MAX_CLIP_DB, 0f, 1f, isAudio = true),
+    MASK_POSITION("pos", "Position", "%", -ClipMask.MAX_CENTER, ClipMask.MAX_CENTER, 0f, 100f, isTwoDimensional = true, isMask = true),
+    MASK_SIZE("size", "Größe", "%", ClipMask.MIN_SIZE, ClipMask.MAX_SIZE, 0.5f, 100f, isTwoDimensional = true, isMask = true),
+    MASK_ROTATION("rot", "Drehung", "°", -360f, 360f, 0f, 1f, isMask = true),
+    MASK_FEATHER("feather", "Weiche Kante", "%", 0f, ClipMask.MAX_FEATHER, 0f, 200f, isMask = true),
+    /** Form (Lage der Kontrollpunkte) – Werte stehen in [Keyframe.points]. */
+    MASK_SHAPE("shape", "Form", "", 0f, 1f, 0f, 1f, isMask = true),
     ;
 
     fun clamp(value: Float): Float = value.coerceIn(min, max)
 
     companion object {
-        fun of(key: String): AnimProperty? = entries.firstOrNull { it.key == key }
+        fun of(key: String): AnimProperty? = entries.firstOrNull { it.key == key && !it.isMask }
+
+        fun ofMask(key: String): AnimProperty? = entries.firstOrNull { it.key == key && it.isMask }
     }
 }
 
-/** Was animiert wird: eine Eigenschaft, bei [AnimProperty.EFFECT] zusätzlich welcher Videoeffekt. */
-data class AnimTarget(val property: AnimProperty, val effectId: String? = null) {
-    val key: String get() = if (property == AnimProperty.EFFECT) "$EFFECT_PREFIX$effectId" else property.key
+/**
+ * Was animiert wird: eine Eigenschaft, bei [AnimProperty.EFFECT] zusätzlich welcher Videoeffekt,
+ * bei Masken-Eigenschaften welche Maske ([maskId]).
+ */
+data class AnimTarget(val property: AnimProperty, val effectId: String? = null, val maskId: String? = null) {
+    val key: String
+        get() = when {
+            property == AnimProperty.EFFECT -> "$EFFECT_PREFIX$effectId"
+            property.isMask -> "$MASK_PREFIX$maskId:${property.key}"
+            else -> property.key
+        }
 
     companion object {
         const val EFFECT_PREFIX = "fx:"
+        const val MASK_PREFIX = "mask:"
 
-        fun of(key: String): AnimTarget? =
-            if (key.startsWith(EFFECT_PREFIX)) AnimTarget(AnimProperty.EFFECT, key.removePrefix(EFFECT_PREFIX))
-            else AnimProperty.of(key)?.takeIf { it != AnimProperty.EFFECT }?.let { AnimTarget(it) }
+        fun of(key: String): AnimTarget? = when {
+            key.startsWith(EFFECT_PREFIX) -> AnimTarget(AnimProperty.EFFECT, key.removePrefix(EFFECT_PREFIX))
+            key.startsWith(MASK_PREFIX) -> {
+                val rest = key.removePrefix(MASK_PREFIX)
+                val cut = rest.lastIndexOf(':')
+                if (cut <= 0) null else AnimProperty.ofMask(rest.substring(cut + 1))?.let { AnimTarget(it, maskId = rest.substring(0, cut)) }
+            }
+            else -> AnimProperty.of(key)?.takeIf { it != AnimProperty.EFFECT }?.let { AnimTarget(it) }
+        }
+
+        fun mask(property: AnimProperty, maskId: String) = AnimTarget(property, maskId = maskId)
 
         val POSITION = AnimTarget(AnimProperty.POSITION)
         val SCALE = AnimTarget(AnimProperty.SCALE)
@@ -145,6 +174,27 @@ object KeyframeMath {
         val vb = if (y) b.valueY else b.value
         return va + (vb - va) * t
     }
+
+    /**
+     * Form-Keyframes: Punktlage an [sourceUs], Punkt für Punkt interpoliert. Haben zwei Keyframes
+     * unterschiedlich viele Punkte, gilt bis zum nächsten Keyframe der vorherige.
+     */
+    fun samplePoints(keys: List<Keyframe>, sourceUs: Long): List<Float>? {
+        if (keys.isEmpty()) return null
+        val first = keys[0]
+        if (sourceUs <= first.sourceUs) return first.points
+        val last = keys[keys.size - 1]
+        if (sourceUs >= last.sourceUs) return last.points
+        val i = indexBefore(keys, sourceUs)
+        val a = keys[i]
+        val b = keys[i + 1]
+        val pa = a.points ?: return b.points
+        val pb = b.points ?: return pa
+        if (pa.size != pb.size) return pa
+        val span = (b.sourceUs - a.sourceUs).coerceAtLeast(1L)
+        val t = a.easing.apply((sourceUs - a.sourceUs).toFloat() / span)
+        return List(pa.size) { pa[it] + (pb[it] - pa[it]) * t }
+    }
 }
 
 // region Auswertung am Clip
@@ -163,12 +213,13 @@ val Clip.hasVisualAnimation: Boolean get() = keyframes.any { (key, keys) -> keys
 /** Wert ohne Animation (aus Transformation bzw. Standardwert). */
 fun Clip.staticValue(target: AnimTarget, y: Boolean = false): Float {
     val t = look.transform
+    if (target.property.isMask) return look.masks.firstOrNull { it.id == target.maskId }?.staticValue(target.property, y) ?: target.property.default
     return when (target.property) {
         AnimProperty.POSITION -> if (y) t.positionY else t.positionX
         AnimProperty.SCALE -> t.scale
         AnimProperty.ROTATION -> t.rotation
         AnimProperty.OPACITY -> t.opacity
-        AnimProperty.EFFECT, AnimProperty.VOLUME -> target.property.default
+        else -> target.property.default
     }
 }
 
@@ -197,7 +248,7 @@ fun Clip.lookAt(sourceUs: Long): ClipLook {
         val target = AnimTarget.effect(effect.id)
         if (isAnimated(target)) effect.withIntensity(v(target)) else effect
     }
-    return look.copy(transform = transform, effects = effects)
+    return look.copy(transform = transform, effects = effects, masks = if (look.masks.isEmpty()) look.masks else masksAt(sourceUs))
 }
 
 fun Clip.lookAtTimeline(timelineUs: Long): ClipLook = lookAt(sourceAt(timelineUs))
@@ -231,6 +282,8 @@ data class KeyframeClipboard(val entries: List<Entry>) {
         val effectType: VideoEffectType?,
         val offsetUs: Long,
         val keyframe: Keyframe,
+        /** Quelle eines Masken-Keyframes. */
+        val maskId: String? = null,
     )
 
     val isEmpty: Boolean get() = entries.isEmpty()
@@ -247,7 +300,8 @@ object KeyframeEdits {
     fun targets(clip: Clip): List<AnimTarget> = when (clip.type) {
         MediaType.VIDEO, MediaType.IMAGE ->
             listOf(AnimTarget.POSITION, AnimTarget.SCALE, AnimTarget.ROTATION, AnimTarget.OPACITY) +
-                clip.look.effects.map { AnimTarget.effect(it.id) }
+                clip.look.effects.map { AnimTarget.effect(it.id) } +
+                clip.look.masks.flatMap { mask -> MASK_PROPERTIES.filter { it != AnimProperty.MASK_SHAPE || !mask.shape.isFreehand }.map { AnimTarget.mask(it, mask.id) } }
         MediaType.AUDIO -> listOf(AnimTarget.VOLUME)
         MediaType.TEXT -> if (clip.text?.useGlobalStyle == true) emptyList() else listOf(AnimTarget.POSITION, AnimTarget.SCALE, AnimTarget.ROTATION, AnimTarget.OPACITY)
     }
@@ -279,20 +333,25 @@ object KeyframeEdits {
         valueY: Float = 0f,
         easing: Easing? = null,
         toleranceUs: Long = 0L,
+        points: List<Float>? = null,
     ): Timeline? = update(timeline, clipId) { clip ->
         if (!supports(clip, target)) return@update clip
         val p = target.property
-        // Der zweite Wert gilt nur für die Position
+        // Der zweite Wert gilt nur für zweidimensionale Eigenschaften (Position, Maskengröße)
         val y = if (p.isTwoDimensional) p.clamp(valueY) else 0f
+        // Form-Keyframes tragen die Punktlage; ohne Angabe die aktuelle Form
+        val shape = if (p == AnimProperty.MASK_SHAPE) {
+            points ?: clip.look.masks.firstOrNull { it.id == target.maskId }?.let { clip.maskAt(it, sourceUs).points.flat() } ?: return@update clip
+        } else null
         val keys = clip.keys(target)
         val existing = keys.filter { abs(it.sourceUs - sourceUs) <= toleranceUs }.minByOrNull { abs(it.sourceUs - sourceUs) }
         val list = if (existing != null) {
-            keys.map { if (it === existing) it.copy(value = p.clamp(value), valueY = y, easing = easing ?: it.easing) else it }
+            keys.map { if (it === existing) it.copy(value = p.clamp(value), valueY = y, easing = easing ?: it.easing, points = shape) else it }
         } else {
             if (keys.size >= MAX_KEYS) return@update clip
             // Ein neuer Keyframe übernimmt den Verlauf des Abschnitts, in den er fällt.
             val inherited = keys.getOrNull(KeyframeMath.indexBefore(keys, sourceUs))?.easing ?: Easing.LINEAR
-            (keys + Keyframe(sourceUs, p.clamp(value), y, easing ?: inherited)).sortedBy { it.sourceUs }
+            (keys + Keyframe(sourceUs, p.clamp(value), y, easing ?: inherited, shape)).sortedBy { it.sourceUs }
         }
         clip.withKeys(target, list)
     }
@@ -305,8 +364,15 @@ object KeyframeEdits {
         val clip = timeline.findClip(clipId) ?: return null
         if (timelineUs < clip.startUs || timelineUs > clip.endUs) return null
         val source = clip.sourceAt(timelineUs)
-        val y = if (target.property.isTwoDimensional) clip.valueAt(target, source, y = true) else 0f
-        return setKey(timeline, clipId, target, source, clip.valueAt(target, source), y, toleranceUs = toleranceUs)
+        val y = if (target.property.isTwoDimensional) clip.currentValue(target, source, y = true) else 0f
+        return setKey(timeline, clipId, target, source, clip.currentValue(target, source, false), y, toleranceUs = toleranceUs)
+    }
+
+    /** Wert einer Eigenschaft an der Quellzeit – bei Masken die ausgewertete Maske. */
+    private fun Clip.currentValue(target: AnimTarget, sourceUs: Long, y: Boolean): Float {
+        if (!target.property.isMask) return valueAt(target, sourceUs, y)
+        val mask = look.masks.firstOrNull { it.id == target.maskId } ?: return target.property.default
+        return maskAt(mask, sourceUs).staticValue(target.property, y)
     }
 
     fun remove(timeline: Timeline, clipId: String, target: AnimTarget, sourceUs: Set<Long>): Timeline? =
@@ -387,7 +453,7 @@ object KeyframeEdits {
         val origin = entries.minOfOrNull { it.first } ?: return KeyframeClipboard(emptyList())
         return KeyframeClipboard(
             entries.map { (at, target, pair) ->
-                KeyframeClipboard.Entry(target.property, target.effectId, pair.second?.type, at - origin, pair.first)
+                KeyframeClipboard.Entry(target.property, target.effectId, pair.second?.type, at - origin, pair.first, target.maskId)
             }.sortedBy { it.offsetUs },
         )
     }
@@ -408,7 +474,7 @@ object KeyframeEdits {
             val target = resolveTarget(clip, entry) ?: continue
             val source = clip.sourceAt(at)
             val k = entry.keyframe
-            setKey(t, clip.id, target, source, k.value, k.valueY, k.easing, toleranceUs)?.let {
+            setKey(t, clip.id, target, source, k.value, k.valueY, k.easing, toleranceUs, k.points)?.let {
                 t = it
                 val stored = it.findClip(clip.id)?.let { c -> keyAt(c, target, at, toleranceUs) }
                 pasted += KeyframeRef(clip.id, target.key, stored?.sourceUs ?: source)
@@ -418,6 +484,15 @@ object KeyframeEdits {
     }
 
     private fun resolveTarget(clip: Clip, entry: KeyframeClipboard.Entry): AnimTarget? {
+        if (entry.property.isMask) {
+            val masks = clip.look.masks
+            val pointCount = entry.keyframe.points?.size?.div(2)
+            // Gleiche Maske, sonst die erste passende (bei der Form: gleiche Punktzahl)
+            val mask = masks.firstOrNull { it.id == entry.maskId }?.takeIf { pointCount == null || it.points.size == pointCount }
+                ?: masks.firstOrNull { pointCount == null || (!it.shape.isFreehand && it.points.size == pointCount) }
+                ?: return null
+            return AnimTarget.mask(entry.property, mask.id).takeIf { supports(clip, it) }
+        }
         if (entry.property != AnimProperty.EFFECT) return AnimTarget(entry.property).takeIf { supports(clip, it) }
         val effects = clip.look.effects
         val effect = effects.firstOrNull { it.id == entry.effectId } ?: effects.firstOrNull { it.type == entry.effectType } ?: return null
@@ -428,8 +503,10 @@ object KeyframeEdits {
     fun prune(clip: Clip): Clip {
         if (clip.keyframes.isEmpty()) return clip
         val ids = clip.look.effects.mapTo(mutableSetOf()) { it.id }
+        val maskIds = clip.look.masks.mapTo(mutableSetOf()) { it.id }
         val kept = clip.keyframes.filter { (key, keys) ->
-            keys.isNotEmpty() && (!key.startsWith(AnimTarget.EFFECT_PREFIX) || key.removePrefix(AnimTarget.EFFECT_PREFIX) in ids)
+            keys.isNotEmpty() && (!key.startsWith(AnimTarget.EFFECT_PREFIX) || key.removePrefix(AnimTarget.EFFECT_PREFIX) in ids) &&
+                (!key.startsWith(AnimTarget.MASK_PREFIX) || AnimTarget.of(key)?.maskId in maskIds)
         }
         return if (kept.size == clip.keyframes.size) clip else clip.copy(keyframes = kept)
     }

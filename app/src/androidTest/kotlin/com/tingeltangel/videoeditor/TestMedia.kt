@@ -37,4 +37,18 @@ object TestMedia {
         bitmap.recycle()
         Log.i("DeviceTest", "Screenshot gespeichert: $name")
     }
+
+    /** Bild (z. B. dekodiertes Exportbild) als PNG neben die Bildschirmfotos legen. */
+    fun saveBitmap(bitmap: Bitmap, name: String) {
+        val dir = File(targetContext.getExternalFilesDir(null), "test-screenshots").apply { mkdirs() }
+        File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        Log.i("DeviceTest", "Bild gespeichert: $name")
+    }
+
+    /** Gerendertes Vorschaubild (ARGB, Zeile 0 oben) als PNG ablegen. */
+    fun saveSnapshot(snapshot: com.tingeltangel.videoeditor.engine.api.video.VideoSnapshot, name: String) {
+        val bitmap = Bitmap.createBitmap(snapshot.argb, snapshot.width, snapshot.height, Bitmap.Config.ARGB_8888)
+        saveBitmap(bitmap, name)
+        bitmap.recycle()
+    }
 }

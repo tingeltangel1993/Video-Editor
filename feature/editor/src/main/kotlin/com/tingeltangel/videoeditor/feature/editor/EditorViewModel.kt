@@ -6,6 +6,11 @@ import com.tingeltangel.videoeditor.core.data.InMemoryPresetRepository
 import com.tingeltangel.videoeditor.core.data.LutInfo
 import com.tingeltangel.videoeditor.core.data.LutRepository
 import com.tingeltangel.videoeditor.core.model.ClipLook
+import com.tingeltangel.videoeditor.core.model.ClipMask
+import com.tingeltangel.videoeditor.core.model.MaskEdits
+import com.tingeltangel.videoeditor.core.model.MaskShape
+import com.tingeltangel.videoeditor.core.model.AnimProperty
+import com.tingeltangel.videoeditor.core.model.withValue
 import com.tingeltangel.videoeditor.core.model.AnimTarget
 import com.tingeltangel.videoeditor.core.model.Easing
 import com.tingeltangel.videoeditor.core.model.KeyframeClipboard
@@ -200,7 +205,23 @@ data class EditorUiState(
     val speechModels: List<SpeechModel> = emptyList(),
     val modelDownload: ModelDownload? = null,
     val transcription: TranscriptionState = TranscriptionState.Idle,
+    /** Masken: gewählte Maske des Clips, Werkzeug in der Vorschau, Pinselradius (Bildhöhen), Reiter, Punkt. */
+    val selectedMaskId: String? = null,
+    val maskTool: MaskTool = MaskTool.MOVE,
+    val brushRadius: Float = 0.04f,
+    val maskTab: MaskTab = MaskTab.SHAPE,
+    val selectedMaskPoint: Int? = null,
 ) {
+    /** Clip, dessen Masken bearbeitet werden: der erste ausgewählte Video-/Bildclip. */
+    val maskClip: Clip? get() = selectedVisualClips.firstOrNull()
+
+    /** Gewählte Maske (ohne Wahl die zuletzt angelegte). */
+    val selectedMask: ClipMask?
+        get() {
+            val masks = maskClip?.look?.masks ?: return null
+            return masks.firstOrNull { it.id == selectedMaskId } ?: masks.lastOrNull()
+        }
+
     /** Ausgewählter Text- oder Untertitelclip (der erste). */
     val selectedTextClip: Clip?
         get() {
@@ -1352,6 +1373,7 @@ class EditorViewModel(
             EditorTool.LINK -> toggleLink()
             EditorTool.DETACH_AUDIO -> unlinkSelection()
             EditorTool.POSTER -> setPosterFromPlayhead()
+            EditorTool.MASK -> openMasks()
             EditorTool.MEDIA -> Unit // Navigation zum Medienpool übernimmt die UI.
             else -> message("„${tool.label}“ folgt in einer späteren Version")
         }
@@ -1657,7 +1679,11 @@ class EditorViewModel(
         val (clip, target) = lane(key) ?: return
         val position = playheadFrame()
         val transformParams = KeyframeUi.transformParams(target.property)
-        val result = if (!clip.isAnimated(target) && transformParams.isNotEmpty()) {
+        val result = if (target.property.isMask) {
+            // Masken: fest oder als Keyframe (wenn animiert) – wie beim Ziehen in der Vorschau
+            if (position < clip.startUs || position > clip.endUs) return message("Der Abspielkopf liegt nicht in „${clip.name}“")
+            MaskEdits.edit(project.timeline, clip.id, target.maskId ?: return, clip.sourceAt(position), keyframeTolerance) { it.withValue(target.property, value, valueY) }
+        } else if (!clip.isAnimated(target) && transformParams.isNotEmpty()) {
             var t: Timeline? = project.timeline
             t = LookEdits.setTransform(t!!, setOf(clip.id), transformParams[0], value * target.property.displayFactor) ?: t
             if (valueY != null && transformParams.size > 1) t = LookEdits.setTransform(t!!, setOf(clip.id), transformParams[1], valueY * target.property.displayFactor) ?: t
@@ -1843,6 +1869,166 @@ class EditorViewModel(
         commit(project.copy(timeline = next))
     }
 
+
+    // region Masken
+
+    /** Bedienfeld „Maske“ öffnen (braucht einen ausgewählten Video- oder Bildclip). */
+    fun openMasks() {
+        if (_uiState.value.maskClip == null) return message("Wähle zuerst einen Video- oder Bildclip aus")
+        selectCategory(ToolCategory.MASK)
+    }
+
+    private fun maskClipOrMessage(): Clip? = _uiState.value.maskClip ?: run {
+        message("Wähle zuerst einen Video- oder Bildclip aus")
+        null
+    }
+
+    /** Neue Maske in der Bildmitte; Freihand startet gleich mit dem Pinsel. */
+    fun addMask(shape: MaskShape) {
+        val project = _uiState.value.project ?: return
+        val clip = maskClipOrMessage() ?: return
+        if (clip.look.masks.size >= ClipMask.MAX_MASKS) return message("Höchstens ${ClipMask.MAX_MASKS} Masken je Clip")
+        val aspect = project.asset(clip.assetId)?.aspectRatio ?: project.settings.resolution.aspectRatio
+        val mask = MaskEdits.create(shape, "mask-" + newId().take(8), aspect, clip.look.masks)
+        val result = MaskEdits.add(project.timeline, clip.id, mask) ?: return lockedMessage()
+        applyTimeline(result)
+        _uiState.update {
+            it.copy(
+                selectedMaskId = mask.id,
+                selectedMaskPoint = null,
+                maskTool = if (shape.isFreehand) MaskTool.BRUSH else MaskTool.MOVE,
+                maskTab = if (shape.isFreehand) MaskTab.BRUSH else MaskTab.SHAPE,
+            )
+        }
+        // Ohne Abspielkopf im Clip sieht man die Maske nicht: auf den Clip springen
+        val position = playback.value.positionUs
+        if (position < clip.startUs || position >= clip.endUs) engine.playback.seekTo(clip.startUs + minOf(1_000_000L, clip.durationUs / 3))
+    }
+
+    fun selectMask(id: String) = _uiState.update { state ->
+        val mask = state.maskClip?.look?.masks?.firstOrNull { it.id == id }
+        state.copy(
+            selectedMaskId = id,
+            selectedMaskPoint = null,
+            maskTool = if (mask?.shape?.isFreehand == true) state.maskTool else MaskTool.MOVE,
+            maskTab = if (mask?.shape?.isFreehand != true && state.maskTab == MaskTab.BRUSH) MaskTab.SHAPE else state.maskTab,
+        )
+    }
+
+    fun setMaskTool(tool: MaskTool) = _uiState.update { it.copy(maskTool = tool) }
+    fun setMaskTab(tab: MaskTab) = _uiState.update { it.copy(maskTab = tab) }
+    fun setBrushRadius(radius: Float) = _uiState.update { it.copy(brushRadius = radius.coerceIn(ClipMask.MIN_BRUSH, ClipMask.MAX_BRUSH)) }
+    fun selectMaskPoint(index: Int?) = _uiState.update { it.copy(selectedMaskPoint = index) }
+
+    /** Quellzeit, an der eine Maskenänderung wirkt: Abspielkopf (im Clip gehalten). */
+    private fun maskSource(clip: Clip): Long = clip.sourceAt(playheadFrame().coerceIn(clip.startUs, maxOf(clip.startUs, clip.endUs - 1)))
+
+    /**
+     * Maske ändern, wie sie am Abspielkopf aussieht. Animierte Eigenschaften bekommen dort einen
+     * Keyframe, die übrigen ändern sich fest. [coalesce] fasst Regler- und Ziehbewegungen zu
+     * einem Rückgängig-Schritt zusammen.
+     */
+    fun editMask(maskId: String, coalesce: String?, change: (ClipMask) -> ClipMask) {
+        val project = _uiState.value.project ?: return
+        val clip = _uiState.value.maskClip ?: return
+        val result = MaskEdits.edit(project.timeline, clip.id, maskId, maskSource(clip), keyframeTolerance, change)
+        if (result == null) {
+            if (project.timeline.trackOf(clip.id)?.isLocked == true) lockedMessage()
+            return
+        }
+        applyTimeline(result, coalesce = coalesce?.let { "mask:$maskId:$it:${playheadFrame()}" })
+    }
+
+    /** Keyframe einer Masken-Eigenschaft am Abspielkopf setzen bzw. entfernen. */
+    fun toggleMaskKeyframe(maskId: String, property: AnimProperty) {
+        val clip = _uiState.value.maskClip ?: return
+        toggleKeyframe(LaneKey(clip.id, AnimTarget.mask(property, maskId).key))
+    }
+
+    fun duplicateMask(maskId: String) {
+        val project = _uiState.value.project ?: return
+        val clip = maskClipOrMessage() ?: return
+        if (clip.look.masks.size >= ClipMask.MAX_MASKS) return message("Höchstens ${ClipMask.MAX_MASKS} Masken je Clip")
+        val id = "mask-" + newId().take(8)
+        applyTimeline(MaskEdits.duplicate(project.timeline, clip.id, maskId, id) ?: return lockedMessage())
+        _uiState.update { it.copy(selectedMaskId = id, selectedMaskPoint = null) }
+    }
+
+    fun deleteMask(maskId: String) {
+        val project = _uiState.value.project ?: return
+        val clip = maskClipOrMessage() ?: return
+        val name = clip.look.masks.firstOrNull { it.id == maskId }?.name ?: return
+        applyTimeline(MaskEdits.remove(project.timeline, clip.id, maskId) ?: return lockedMessage())
+        _uiState.update { it.copy(selectedMaskId = null, selectedMaskPoint = null) }
+        message("„$name“ gelöscht")
+    }
+
+    fun moveMask(maskId: String, delta: Int) {
+        val project = _uiState.value.project ?: return
+        val clip = maskClipOrMessage() ?: return
+        MaskEdits.move(project.timeline, clip.id, maskId, delta)?.let { applyTimeline(it) }
+    }
+
+    /** Kontrollpunkt nach dem gewählten (sonst nach dem ersten) einfügen. */
+    fun insertMaskPoint(maskId: String) {
+        val project = _uiState.value.project ?: return
+        val clip = maskClipOrMessage() ?: return
+        val mask = clip.look.masks.firstOrNull { it.id == maskId } ?: return
+        if (mask.points.size >= ClipMask.MAX_POINTS) return message("Höchstens ${ClipMask.MAX_POINTS} Punkte")
+        val after = (_uiState.value.selectedMaskPoint ?: 0).coerceIn(0, mask.points.lastIndex)
+        applyTimeline(MaskEdits.insertPoint(project.timeline, clip.id, maskId, after) ?: return lockedMessage())
+        _uiState.update { it.copy(selectedMaskPoint = after + 1) }
+    }
+
+    fun removeMaskPoint(maskId: String) {
+        val project = _uiState.value.project ?: return
+        val clip = maskClipOrMessage() ?: return
+        val index = _uiState.value.selectedMaskPoint ?: return message("Tippe zuerst einen Punkt in der Vorschau an")
+        val result = MaskEdits.removePoint(project.timeline, clip.id, maskId, index) ?: return message("Eine Form braucht mindestens ${ClipMask.MIN_POINTS} Punkte")
+        applyTimeline(result)
+        _uiState.update { it.copy(selectedMaskPoint = null) }
+    }
+
+    fun toggleMaskPointSmooth(maskId: String) {
+        val project = _uiState.value.project ?: return
+        val clip = maskClipOrMessage() ?: return
+        val index = _uiState.value.selectedMaskPoint ?: return message("Tippe zuerst einen Punkt in der Vorschau an")
+        MaskEdits.toggleSmooth(project.timeline, clip.id, maskId, index)?.let { applyTimeline(it) } ?: lockedMessage()
+    }
+
+    fun resetMaskShape(maskId: String) {
+        val project = _uiState.value.project ?: return
+        val clip = maskClipOrMessage() ?: return
+        MaskEdits.resetShape(project.timeline, clip.id, maskId)?.let { applyTimeline(it) }
+        _uiState.update { it.copy(selectedMaskPoint = null) }
+    }
+
+    /** Pinselstrich (Ebenen-Koordinaten des Clips) an die Freihandmaske anfügen. */
+    fun addMaskStroke(maskId: String, points: List<Float>, radius: Float, erase: Boolean) {
+        val project = _uiState.value.project ?: return
+        val clip = _uiState.value.maskClip ?: return
+        val mask = clip.look.masks.firstOrNull { it.id == maskId } ?: return
+        if (mask.strokes.size >= ClipMask.MAX_STROKES) return message("Höchstens ${ClipMask.MAX_STROKES} Pinselstriche je Maske – lösche zuerst einige")
+        val result = MaskEdits.addStroke(project.timeline, clip.id, maskId, maskSource(clip), points, radius, erase) ?: return lockedMessage()
+        applyTimeline(result)
+    }
+
+    fun undoMaskStroke(maskId: String) {
+        val project = _uiState.value.project ?: return
+        val clip = maskClipOrMessage() ?: return
+        MaskEdits.undoStroke(project.timeline, clip.id, maskId)?.let { applyTimeline(it) } ?: message("Kein Pinselstrich vorhanden")
+    }
+
+    fun clearMaskStrokes(maskId: String) {
+        val project = _uiState.value.project ?: return
+        val clip = maskClipOrMessage() ?: return
+        MaskEdits.clearStrokes(project.timeline, clip.id, maskId)?.let {
+            applyTimeline(it)
+            message("Maskierung gelöscht – zeichne sie neu")
+        }
+    }
+
+    // endregion
 
     // region Text und Untertitel
 
