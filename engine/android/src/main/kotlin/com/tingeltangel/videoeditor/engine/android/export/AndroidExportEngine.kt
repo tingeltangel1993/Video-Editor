@@ -313,11 +313,11 @@ object EncoderSelector {
         if (settings.kind == ExportKind.AUDIO) {
             return if (settings.audioFormat == AudioFileFormat.MP3 && Mp3Encoder.version() == null) "Der MP3-Encoder (LAME) ist auf diesem Gerät nicht verfügbar – WAV wählen" else null
         }
-        val caps = capabilities()
-        if (!caps.supports(settings.container, settings.codec)) {
+        val device = capabilities()
+        if (!device.supports(settings.container, settings.codec)) {
             return when {
                 settings.codec !in settings.container.codecs -> "${settings.codec.label} passt nicht in ${settings.container.label}"
-                !caps.supports(settings.codec) -> "${settings.codec.label} wird von diesem Gerät nicht unterstützt (kein Encoder)"
+                !device.supports(settings.codec) -> "${settings.codec.label} wird von diesem Gerät nicht unterstützt (kein Encoder)"
                 settings.container == VideoContainer.WEBM -> "WebM braucht einen Opus-Encoder – auf diesem Gerät nicht vorhanden"
                 else -> "${settings.codec.label} in ${settings.container.label} geht erst ab Android 14"
             }
