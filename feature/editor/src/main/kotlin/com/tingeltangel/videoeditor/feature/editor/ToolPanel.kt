@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -187,7 +186,9 @@ fun EditorToolbar(project: Project, state: EditorUiState, actions: EditorActions
     ) { kind ->
         val items = toolbarItems(state, kind)
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().fillMaxHeight().testTag("toolbar_kind_${kind.name.lowercase(Locale.ROOT)}")) {
-            val fits = maxWidth / items.size >= MIN_ITEM_WIDTH
+            // Breite nach Beschriftungslänge verteilen, damit lange Namen (Vorschaubild) nicht abgeschnitten werden
+            val units = items.sumOf { it.widthUnits }
+            val fits = maxWidth >= DP_PER_UNIT * units
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -199,7 +200,7 @@ fun EditorToolbar(project: Project, state: EditorUiState, actions: EditorActions
                 for (item in items) {
                     ToolbarCell(
                         item, isActive(item, state), isEnabled(item, project, state), { actions.onToolbar(item) },
-                        if (fits) Modifier.weight(1f) else Modifier.width(MIN_ITEM_WIDTH + 6.dp),
+                        if (fits) Modifier.weight(item.widthUnits.toFloat()) else Modifier.widthIn(min = MIN_ITEM_WIDTH).padding(horizontal = 3.dp),
                     )
                 }
             }
@@ -268,6 +269,12 @@ private fun ToolbarCell(item: ToolbarItem, active: Boolean, enabled: Boolean, on
 
 private val TOOLBAR_HEIGHT = 60.dp
 private val MIN_ITEM_WIDTH = 50.dp
+
+/** Platzbedarf eines Eintrags in Breiteneinheiten (Beschriftung, mindestens Symbolbreite, plus Rand). */
+private val ToolbarItem.widthUnits: Int get() = maxOf(label.length, 5) + 2
+
+/** Mindestbreite je Einheit, ab der alle Einträge ohne Schieben passen. */
+private val DP_PER_UNIT = 4.9.dp
 
 /**
  * Hochformat: offenes Bedienfeld (falls eines zur Auswahl gehört) über der Werkzeugleiste.
