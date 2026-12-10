@@ -199,9 +199,14 @@ class ToolbarUiTest {
             assertToolbar("text", listOf("Text", "Schnitt", "Keyframes"), absent = listOf("Farbe", "Medien", "Tempo"))
             TestMedia.screenshot("101_leiste_text")
             // Wie ein Nutzer: Tastatur zu, Textfeld über „Text“ in der Leiste schließen – die Timeline bekommt den Platz zurück
-            androidx.test.espresso.Espresso.closeSoftKeyboard()
             compose.onNodeWithTag("toolbar_text_edit").performClick()
             compose.waitUntil(5_000) { !compose.exists(hasTestTag("text_panel")) }
+            scenario.onActivity { activity ->
+                val imm = activity.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                imm.hideSoftInputFromWindow(activity.window.decorView.windowToken, 0)
+            }
+            Thread.sleep(800) // Tastatur-Animation
+            compose.waitForIdle()
 
             // 6b. Text über die Clipleiste: dem Bildclip „Blau“ zugeordnet (ab Abspielkopf bis Clipende)
             seek(4.0)
