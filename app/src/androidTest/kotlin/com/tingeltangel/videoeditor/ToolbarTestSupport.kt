@@ -56,7 +56,9 @@ fun ComposeTestRule.tapTimeline(trackId: String, seconds: Double) {
     val (scrollX, pps) = onNodeWithTag("timeline_tracks").fetchSemanticsNode().config[TimelineMappingKey]
     val top = maxOf(lane.top, tracks.top)
     val bottom = minOf(lane.bottom, tracks.bottom)
+    val x = (seconds * pps - scrollX).toFloat()
+    check(x in 0f..tracks.width) { "$seconds s liegt außerhalb des sichtbaren Bereichs (x=$x, Breite ${tracks.width})" }
     mainClock.advanceTimeBy(1_000)
-    onNodeWithTag("timeline_tracks").performTouchInput { click(Offset((seconds * pps - scrollX).toFloat(), (top + bottom) / 2f - tracks.top)) }
+    onNodeWithTag("timeline_tracks").performTouchInput { click(Offset(x, (top + bottom) / 2f - tracks.top)) }
     waitForIdle()
 }

@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
@@ -121,6 +122,20 @@ class ToolbarUiTest {
         Thread.sleep(400)
     }
 
+    /** Wie ein Nutzer: Textfeld über „Text“ in der Leiste schließen und die Tastatur weg – die Timeline bekommt den Platz zurück. */
+    private fun closeTextEditing(scenario: ActivityScenario<MainActivity>) {
+        if (compose.exists(hasTestTag("text_panel"))) {
+            compose.onNodeWithTag("toolbar_text_edit").performClick()
+            compose.waitUntil(5_000) { !compose.exists(hasTestTag("text_panel")) }
+        }
+        scenario.onActivity { activity ->
+            val imm = activity.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+            imm.hideSoftInputFromWindow(activity.window.decorView.windowToken, 0)
+        }
+        Thread.sleep(800) // Tastatur-Animation
+        compose.waitForIdle()
+    }
+
     private val kinds = listOf("none", "video", "audio", "text")
 
     /**
@@ -199,18 +214,11 @@ class ToolbarUiTest {
             assertToolbar("text", listOf("Text", "Schnitt", "Keyframes"), absent = listOf("Farbe", "Medien", "Tempo"))
             TestMedia.screenshot("101_leiste_text")
             // Wie ein Nutzer: Tastatur zu, Textfeld über „Text“ in der Leiste schließen – die Timeline bekommt den Platz zurück
-            compose.onNodeWithTag("toolbar_text_edit").performClick()
-            compose.waitUntil(5_000) { !compose.exists(hasTestTag("text_panel")) }
-            scenario.onActivity { activity ->
-                val imm = activity.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
-                imm.hideSoftInputFromWindow(activity.window.decorView.windowToken, 0)
-            }
-            Thread.sleep(800) // Tastatur-Animation
-            compose.waitForIdle()
+            closeTextEditing(scenario)
 
             // 6b. Text über die Clipleiste: dem Bildclip „Blau“ zugeordnet (ab Abspielkopf bis Clipende)
             seek(4.0)
-            compose.tapTimeline("V1", 6.0)
+            compose.tapTimeline("V1", 4.5)
             assertToolbar("video", clipTools)
             compose.onNodeWithTag("toolbar_text_for_clip").performClick()
             waitStored("Text zum Clip") { t -> t.tracks.filter { it.type == TrackType.TEXT }.flatMap { it.clips }.size == 2 }
@@ -218,6 +226,7 @@ class ToolbarUiTest {
             log("Text zum Clip: ${second.startUs}–${second.endUs}")
             assertTrue("beginnt am Abspielkopf im Clip", abs(second.startUs - 4_000_000) <= 40_000)
             assertEquals("endet mit dem Clip", 9_000_000L, second.endUs)
+            closeTextEditing(scenario)
 
             // Tempo über die Clipleiste: Video + verknüpfter Ton 2×, Tonhöhe umschalten
             compose.tapTimeline("V1", 1.0)
@@ -226,6 +235,7 @@ class ToolbarUiTest {
             compose.onNodeWithTag("speed_preset_200").performClick()
             waitStored("2×") { t -> t.findClip("video")!!.speed == 2f && t.findClip("videoton")!!.speed == 2f && t.findClip("video")!!.durationUs < 1_600_000 }
             assertEquals("Bild rückt nach", stored().findClip("video")!!.endUs, stored().findClip("blau")!!.startUs)
+            runCatching { compose.onNodeWithTag("speed_preserve_pitch").performScrollTo() }
             compose.onNodeWithTag("speed_preserve_pitch").performClick()
             waitStored("Tonhöhe aus") { t -> !t.findClip("videoton")!!.preservePitch }
             TestMedia.screenshot("102_tempo")
