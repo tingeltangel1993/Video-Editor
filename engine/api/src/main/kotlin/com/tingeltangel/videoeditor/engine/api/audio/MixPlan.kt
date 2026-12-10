@@ -39,12 +39,16 @@ fun interface SourceLookup {
     fun source(assetId: String): PcmSource?
 }
 
-/** Ein Clip in Sample-Frames des Mixers. */
+/**
+ * Ein Clip in Sample-Frames des Mixers. [sourceKey] wählt die Tonquelle (bei geändertem Tempo
+ * eine umgerechnete Fassung, siehe [AudioSourceKey]); [sourceStartFrame] zählt in dieser Quelle.
+ */
 class PlanClip(
     val clip: Clip,
     val startFrame: Long,
     val endFrame: Long,
     val sourceStartFrame: Long,
+    val sourceKey: String = clip.assetId,
 )
 
 /**
@@ -93,7 +97,13 @@ class MixPlan(
                             clip = clip,
                             startFrame = usToFrames(clip.startUs, sampleRate),
                             endFrame = usToFrames(clip.endUs, sampleRate),
-                            sourceStartFrame = usToFrames(clip.sourceInUs, sampleRate),
+                            // Umgerechnete Fassung: Frame n gehört zur Quellzeit n · Tempo
+                            sourceStartFrame = if (AudioSourceKey.isStretched(clip)) {
+                                Math.round(usToFrames(clip.sourceInUs, sampleRate) / AudioSourceKey.speed(clip))
+                            } else {
+                                usToFrames(clip.sourceInUs, sampleRate)
+                            },
+                            sourceKey = AudioSourceKey.of(clip),
                         )
                     },
                     effects = track.effects,

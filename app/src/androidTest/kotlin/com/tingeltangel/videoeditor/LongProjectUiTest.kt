@@ -196,8 +196,7 @@ class LongProjectUiTest {
             val x = ((target.startUs + target.endUs) / 2e6 * pps - scrollX).toFloat()
             compose.onNodeWithTag("timeline_tracks").performTouchInput { click(Offset(x, (maxOf(lane.top, tracks.top) + minOf(lane.bottom, tracks.bottom)) / 2f - tracks.top - 12f)) }
             compose.waitFor(hasText("1 Clip"))
-            compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Teilen"))
-            compose.onNodeWithText("Teilen").performClick()
+            compose.toolbarTool("Teilen")
             compose.waitUntil(5_000) { stored().track("V1")!!.clips.size == before + 1 }
             compose.onNodeWithContentDescription("Rückgängig").performClick()
             compose.waitUntil(5_000) { stored().track("V1")!!.clips.size == before }

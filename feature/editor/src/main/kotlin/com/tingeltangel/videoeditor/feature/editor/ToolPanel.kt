@@ -1,41 +1,374 @@
 package com.tingeltangel.videoeditor.feature.editor
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
+import androidx.compose.material.icons.rounded.Animation
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CenterFocusWeak
+import androidx.compose.material.icons.rounded.ContentCut
+import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Equalizer
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Subtitles
+import androidx.compose.material.icons.rounded.TextFields
+import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tingeltangel.videoeditor.core.designsystem.ToolButton
 import com.tingeltangel.videoeditor.core.designsystem.VeColors
 import com.tingeltangel.videoeditor.core.designsystem.VeTextStyles
+import com.tingeltangel.videoeditor.core.model.MediaType
 import com.tingeltangel.videoeditor.core.model.Project
+import com.tingeltangel.videoeditor.core.model.SpeedEdits
+import com.tingeltangel.videoeditor.core.model.Timecode
 import com.tingeltangel.videoeditor.engine.api.PlaybackState
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.ln
+import kotlin.math.pow
+import kotlin.math.roundToInt
+
+/**
+ * Einträge der Werkzeugleiste. Welche erscheinen, hängt von der Auswahl ab ([toolbarItems]):
+ * allgemeine Werkzeuge ohne Auswahl, Clipwerkzeuge bei Video, Audiowerkzeuge bei Ton,
+ * Textwerkzeuge bei Text. Einträge mit [category] öffnen bzw. schließen ein Bedienfeld.
+ */
+enum class ToolbarItem(
+    val label: String,
+    val icon: ImageVector,
+    val category: ToolCategory? = null,
+    val audioTab: AudioTab? = null,
+) {
+    // Allgemein (keine Auswahl)
+    MEDIA("Medien", Icons.Rounded.VideoLibrary),
+    IMPORT("Importieren", Icons.Rounded.AddPhotoAlternate),
+    TEXT_NEW("Text", Icons.Rounded.TextFields),
+    SUBTITLES("Untertitel", Icons.Rounded.Subtitles, ToolCategory.TEXT),
+    AUDIO_GENERAL("Audio", Icons.Rounded.GraphicEq, ToolCategory.AUDIO),
+    SPLIT("Teilen", Icons.Rounded.ContentCut),
+    DELETE("Löschen", Icons.Rounded.Delete),
+    PASTE("Einfügen", Icons.Rounded.ContentPaste),
+    POSTER("Vorschaubild", Icons.Rounded.Wallpaper),
+
+    // Video- bzw. Bildclip
+    CUT("Schnitt", Icons.Rounded.ContentCut, ToolCategory.CUT),
+    AUDIO("Audio", Icons.Rounded.GraphicEq, ToolCategory.AUDIO),
+    TEXT_FOR_CLIP("Text", Icons.Rounded.TextFields),
+    EFFECTS("Effekte", Icons.Rounded.AutoAwesome, ToolCategory.EFFECTS),
+    KEYFRAMES("Keyframes", Icons.Rounded.Animation, ToolCategory.KEYFRAMES),
+    COLOR("Farbe", Icons.Rounded.Palette, ToolCategory.COLOR),
+    MASK("Maske", Icons.Rounded.CenterFocusWeak, ToolCategory.MASK),
+    SPEED("Tempo", Icons.Rounded.Speed, ToolCategory.SPEED),
+
+    // Tonclip
+    VOLUME("Lautstärke", Icons.AutoMirrored.Rounded.VolumeUp, ToolCategory.AUDIO, AudioTab.CLIP),
+    AUDIO_FX("Audioeffekte", Icons.Rounded.Equalizer, ToolCategory.AUDIO, AudioTab.EFFECTS),
+
+    // Text- oder Untertitelclip
+    TEXT_EDIT("Text", Icons.Rounded.TextFields, ToolCategory.TEXT),
+    ;
+
+    val tag: String get() = "toolbar_" + name.lowercase(Locale.ROOT)
+}
+
+/** Einträge für die aktuelle Auswahl – genau eine Leiste. */
+fun toolbarItems(state: EditorUiState, kind: SelectionKind = state.selectionKind): List<ToolbarItem> = when (kind) {
+    SelectionKind.NONE -> buildList {
+        add(ToolbarItem.MEDIA)
+        add(ToolbarItem.IMPORT)
+        add(ToolbarItem.TEXT_NEW)
+        add(ToolbarItem.SUBTITLES)
+        add(ToolbarItem.AUDIO_GENERAL)
+        add(ToolbarItem.SPLIT)
+        add(ToolbarItem.DELETE)
+        if (state.hasClipboard) add(ToolbarItem.PASTE)
+        add(ToolbarItem.POSTER)
+    }
+    SelectionKind.VIDEO -> listOf(
+        ToolbarItem.CUT, ToolbarItem.AUDIO, ToolbarItem.TEXT_FOR_CLIP, ToolbarItem.EFFECTS,
+        ToolbarItem.KEYFRAMES, ToolbarItem.COLOR, ToolbarItem.MASK, ToolbarItem.SPEED,
+    )
+    SelectionKind.AUDIO -> listOf(ToolbarItem.CUT, ToolbarItem.VOLUME, ToolbarItem.AUDIO_FX, ToolbarItem.KEYFRAMES, ToolbarItem.SPEED)
+    SelectionKind.TEXT -> buildList {
+        add(ToolbarItem.TEXT_EDIT)
+        add(ToolbarItem.CUT)
+        if (state.keyframeClips.isNotEmpty()) add(ToolbarItem.KEYFRAMES)
+    }
+}
+
+private fun isEnabled(item: ToolbarItem, project: Project, state: EditorUiState): Boolean = when (item) {
+    ToolbarItem.SPLIT, ToolbarItem.DELETE, ToolbarItem.POSTER -> !project.timeline.isEmpty
+    ToolbarItem.PASTE -> state.hasClipboard
+    else -> true
+}
+
+private fun isActive(item: ToolbarItem, state: EditorUiState): Boolean {
+    val category = item.category ?: return false
+    return state.panelCategory == category && (item.audioTab == null || item.audioTab == state.audioTab)
+}
+
+/** Wechsel zwischen den Leisten: die alte blendet ganz aus, bevor die neue erscheint (nie beide sichtbar). */
+private fun <S> toolbarTransition(horizontal: Boolean) = { _: androidx.compose.animation.AnimatedContentTransitionScope<S> ->
+    val enter = if (horizontal) slideInHorizontally(tween(220, delayMillis = 110)) { -it / 4 } else slideInVertically(tween(220, delayMillis = 110)) { it / 3 }
+    (fadeIn(tween(200, delayMillis = 110)) + enter) togetherWith fadeOut(tween(100))
+}
+
+/**
+ * Die Werkzeugleiste (Hochformat, und oben im Werkzeugbereich im Querformat): eine Zeile mit
+ * Symbol und Beschriftung, deren Inhalt der Auswahl folgt. Passen nicht alle Einträge, lässt sich
+ * die Zeile waagrecht schieben.
+ */
+@Composable
+fun EditorToolbar(project: Project, state: EditorUiState, actions: EditorActions, modifier: Modifier = Modifier) {
+    AnimatedContent(
+        targetState = state.selectionKind,
+        transitionSpec = toolbarTransition<SelectionKind>(horizontal = false),
+        label = "Werkzeugleiste",
+        modifier = modifier
+            .fillMaxWidth()
+            .height(TOOLBAR_HEIGHT)
+            .background(VeColors.Surface)
+            .testTag("editor_toolbar"),
+    ) { kind ->
+        val items = toolbarItems(state, kind)
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().fillMaxHeight().testTag("toolbar_kind_${kind.name.lowercase(Locale.ROOT)}")) {
+            val fits = maxWidth / items.size >= MIN_ITEM_WIDTH
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight()
+                    .then(if (fits) Modifier else Modifier.horizontalScroll(rememberScrollState()))
+                    .padding(horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                for (item in items) {
+                    ToolbarCell(
+                        item, isActive(item, state), isEnabled(item, project, state), { actions.onToolbar(item) },
+                        if (fits) Modifier.weight(1f) else Modifier.width(MIN_ITEM_WIDTH + 6.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Selbe Leiste senkrecht (Querformat-Schnittmodus mit Hochkant-Projekt, linker Rand). */
+@Composable
+internal fun EditorToolbarRail(project: Project, state: EditorUiState, actions: EditorActions, modifier: Modifier = Modifier) {
+    AnimatedContent(
+        targetState = state.selectionKind,
+        transitionSpec = toolbarTransition<SelectionKind>(horizontal = true),
+        label = "Werkzeugleiste senkrecht",
+        modifier = modifier.background(VeColors.Surface).testTag("category_rail"),
+    ) { kind ->
+        val items = toolbarItems(state, kind)
+        Column(
+            Modifier.fillMaxHeight().verticalScroll(rememberScrollState()).testTag("toolbar_kind_${kind.name.lowercase(Locale.ROOT)}"),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            for (item in items) {
+                ToolbarCell(item, isActive(item, state), isEnabled(item, project, state), { actions.onToolbar(item) }, Modifier.fillMaxWidth().heightIn(min = 46.dp), compact = true)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToolbarCell(item: ToolbarItem, active: Boolean, enabled: Boolean, onClick: () -> Unit, modifier: Modifier, compact: Boolean = false) {
+    val tint = when {
+        !enabled -> VeColors.TextTertiary
+        active -> VeColors.Accent
+        else -> VeColors.TextPrimary
+    }
+    Column(
+        modifier
+            .fillMaxHeight()
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (active) VeColors.Accent.copy(alpha = 0.14f) else Color.Transparent)
+            .clickable(enabled = enabled, onClick = onClick)
+            .semantics {
+                role = Role.Button
+                selected = active
+                if (compact) contentDescription = item.label
+            }
+            .testTag(item.tag)
+            .padding(vertical = if (compact) 4.dp else 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(item.icon, contentDescription = null, tint = tint, modifier = Modifier.size(if (compact) 19.dp else 22.dp))
+        Spacer(Modifier.height(if (compact) 2.dp else 4.dp))
+        Text(
+            item.label,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = if (compact) 9.sp else 10.5.sp, letterSpacing = 0.sp),
+            color = if (active) VeColors.TextPrimary else if (enabled) VeColors.TextSecondary else VeColors.TextTertiary,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Clip,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+private val TOOLBAR_HEIGHT = 60.dp
+private val MIN_ITEM_WIDTH = 50.dp
+
+/**
+ * Hochformat: offenes Bedienfeld (falls eines zur Auswahl gehört) über der Werkzeugleiste.
+ * Ohne Bedienfeld bleibt nur die eine Leiste – Vorschau und Timeline bekommen den Platz.
+ */
+@Composable
+fun ToolPanelHorizontal(project: Project, state: EditorUiState, playback: PlaybackState, actions: EditorActions) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(VeColors.Surface),
+    ) {
+        val panel = state.panelCategory
+        if (panel != ToolCategory.EDIT) {
+            PanelContent(panel, project, state, playback, actions, Modifier.fillMaxWidth().height(258.dp), scrollableAudio = false)
+            HorizontalDivider(color = VeColors.Outline)
+        }
+        EditorToolbar(project, state, actions)
+    }
+}
+
+/**
+ * Querformat (Werkzeugspalte): dieselbe Leiste oben, darunter das offene Bedienfeld. Ohne
+ * Bedienfeld zeigt die Spalte nur die Leiste.
+ */
+@Composable
+fun ToolPanelVertical(project: Project, state: EditorUiState, playback: PlaybackState, actions: EditorActions, modifier: Modifier = Modifier) {
+    Column(modifier.background(VeColors.Surface)) {
+        ToolbarGrid(project, state, actions)
+        HorizontalDivider(color = VeColors.Outline)
+        CategoryContent(project, state, playback, actions)
+    }
+}
+
+/** Leiste als Raster (schmale Werkzeugspalte im Querformat): alle Einträge ohne Schieben erreichbar. */
+@Composable
+private fun ToolbarGrid(project: Project, state: EditorUiState, actions: EditorActions) {
+    AnimatedContent(
+        targetState = state.selectionKind,
+        transitionSpec = toolbarTransition<SelectionKind>(horizontal = false),
+        label = "Werkzeugleiste Raster",
+        modifier = Modifier.fillMaxWidth().testTag("editor_toolbar"),
+    ) { kind ->
+        val items = toolbarItems(state, kind)
+        Column(Modifier.fillMaxWidth().padding(4.dp).testTag("toolbar_kind_${kind.name.lowercase(Locale.ROOT)}")) {
+            for (row in items.chunked(GRID_COLUMNS)) {
+                Row(Modifier.fillMaxWidth().height(54.dp)) {
+                    for (item in row) ToolbarCell(item, isActive(item, state), isEnabled(item, project, state), { actions.onToolbar(item) }, Modifier.weight(1f))
+                    repeat(GRID_COLUMNS - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+    }
+}
+
+private const val GRID_COLUMNS = 4
+
+/** Kategorien mit eigenem Bedienfeld (alle außer „nur Leiste“). */
+internal val ToolCategory.hasPanel: Boolean get() = this != ToolCategory.EDIT
+
+/** Inhalt der Werkzeugspalte (Querformat): das offene Bedienfeld oder ein Hinweis. */
+@Composable
+internal fun ColumnScope.CategoryContent(project: Project, state: EditorUiState, playback: PlaybackState, actions: EditorActions) {
+    val panel = state.panelCategory
+    if (panel == ToolCategory.EDIT) {
+        Text(
+            when (state.selectionKind) {
+                SelectionKind.NONE -> "Tippe einen Clip in der Timeline an – dann erscheinen hier seine Werkzeuge."
+                else -> "Werkzeug oben wählen."
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = VeColors.TextTertiary,
+            modifier = Modifier.padding(12.dp),
+        )
+        return
+    }
+    PanelContent(panel, project, state, playback, actions, Modifier.fillMaxWidth().weight(1f), scrollableAudio = true)
+}
+
+@Composable
+private fun PanelContent(panel: ToolCategory, project: Project, state: EditorUiState, playback: PlaybackState, actions: EditorActions, modifier: Modifier, scrollableAudio: Boolean) {
+    when (panel) {
+        ToolCategory.AUDIO -> AudioPanel(project, state, playback, actions, modifier, scrollable = scrollableAudio)
+        ToolCategory.COLOR -> ColorPanel(project, state, actions, modifier)
+        ToolCategory.EFFECTS -> VideoFxPanel(project, state, actions, modifier, playback.positionUs)
+        ToolCategory.KEYFRAMES -> KeyframePanel(project, state, playback, actions, modifier)
+        ToolCategory.TEXT -> TextPanel(project, state, playback, actions, modifier)
+        ToolCategory.MASK -> MaskPanel(project, state, playback, actions, modifier)
+        ToolCategory.CUT -> CutPanel(project, state, actions, modifier)
+        ToolCategory.SPEED -> SpeedPanel(project, state, actions, modifier)
+        ToolCategory.EDIT -> Unit
+    }
+}
+
+// region Schnitt
+
+private val CUT_TOOLS = listOf(
+    EditorTool.SPLIT, EditorTool.DELETE, EditorTool.RIPPLE_DELETE, EditorTool.TRIM_START, EditorTool.TRIM_END,
+    EditorTool.COPY, EditorTool.PASTE, EditorTool.DUPLICATE, EditorTool.NUDGE_BACK, EditorTool.NUDGE_FORWARD,
+    EditorTool.LINK, EditorTool.POSTER, EditorTool.REPLACE,
+)
 
 private fun isToolEnabled(tool: EditorTool, project: Project, state: EditorUiState): Boolean = when (tool) {
     EditorTool.SPLIT, EditorTool.TRIM_START, EditorTool.TRIM_END, EditorTool.POSTER -> !project.timeline.isEmpty
@@ -43,7 +376,6 @@ private fun isToolEnabled(tool: EditorTool, project: Project, state: EditorUiSta
     EditorTool.NUDGE_BACK, EditorTool.NUDGE_FORWARD, EditorTool.LINK,
     -> state.hasSelection
     EditorTool.PASTE -> state.hasClipboard
-    EditorTool.MASK -> state.maskClip != null
     EditorTool.DETACH_AUDIO -> state.selectionHasLink
     else -> true
 }
@@ -55,170 +387,111 @@ private fun toolLabel(tool: EditorTool, state: EditorUiState): String =
 private fun toolIcon(tool: EditorTool, state: EditorUiState) =
     if (tool == EditorTool.LINK && state.selectionHasLink) EditorTool.DETACH_AUDIO.icon else tool.icon
 
-/** Hochformat: Werkzeuge als horizontale Leiste, Kategorien darunter. */
+/** Bedienfeld „Schnitt“: alle Schnittwerkzeuge für die Auswahl als Raster (ohne Schieben). */
 @Composable
-fun ToolPanelHorizontal(project: Project, state: EditorUiState, playback: PlaybackState, actions: EditorActions) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .background(VeColors.Surface),
-    ) {
-        if (state.activeCategory == ToolCategory.AUDIO) {
-            AudioPanel(project, state, playback, actions, Modifier.fillMaxWidth().height(258.dp))
-        } else if (state.activeCategory == ToolCategory.COLOR) {
-            ColorPanel(project, state, actions, Modifier.fillMaxWidth().height(258.dp))
-        } else if (state.activeCategory == ToolCategory.EFFECTS) {
-            VideoFxPanel(project, state, actions, Modifier.fillMaxWidth().height(258.dp), playback.positionUs)
-        } else if (state.activeCategory == ToolCategory.KEYFRAMES) {
-            KeyframePanel(project, state, playback, actions, Modifier.fillMaxWidth().height(258.dp))
-        } else if (state.activeCategory == ToolCategory.TEXT) {
-            TextPanel(project, state, playback, actions, Modifier.fillMaxWidth().height(258.dp))
-        } else if (state.activeCategory == ToolCategory.MASK) {
-            MaskPanel(project, state, playback, actions, Modifier.fillMaxWidth().height(258.dp))
-        } else ToolRow(project, state, actions, Modifier.fillMaxWidth())
-        HorizontalDivider(color = VeColors.Outline)
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .height(44.dp),
-        ) {
-            ToolCategory.entries.forEach { category ->
-                CategoryTab(
-                    category = category,
-                    selected = category == state.activeCategory,
-                    onClick = { actions.onCategoryClick(category) },
-                    showIcon = false,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                )
+private fun CutPanel(project: Project, state: EditorUiState, actions: EditorActions, modifier: Modifier) {
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier.testTag("cut_panel")) {
+        val columns = (maxWidth / 72.dp).toInt().coerceIn(3, 6)
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(6.dp)) {
+            for (row in CUT_TOOLS.chunked(columns)) {
+                Row(Modifier.fillMaxWidth()) {
+                    for (tool in row) {
+                        ToolButton(
+                            icon = toolIcon(tool, state),
+                            label = toolLabel(tool, state),
+                            onClick = { actions.onToolClick(tool) },
+                            enabled = isToolEnabled(tool, project, state),
+                            comingSoon = !tool.available,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                }
             }
         }
     }
 }
 
-/** Querformat: Inspector-artige Seitenleiste mit Kategorie-Symbolen und Werkzeugraster. */
+// endregion
+
+// region Tempo
+
+/**
+ * Bedienfeld „Tempo“: Voreinstellungen 0,25× … 4×, stufenloser Regler (logarithmisch, 1× in der
+ * Mitte) und „Tonhöhe erhalten“. Gilt für die Auswahl samt verknüpftem Bild bzw. Ton.
+ */
 @Composable
-fun ToolPanelVertical(project: Project, state: EditorUiState, playback: PlaybackState, actions: EditorActions, modifier: Modifier = Modifier) {
-    Column(modifier.background(VeColors.Surface)) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .height(44.dp),
-        ) {
-            ToolCategory.entries.forEach { category ->
-                CategoryTab(
-                    category = category,
-                    selected = category == state.activeCategory,
-                    onClick = { actions.onCategoryClick(category) },
-                    showIcon = true,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                )
+private fun SpeedPanel(project: Project, state: EditorUiState, actions: EditorActions, modifier: Modifier) {
+    val clip = state.speedClip
+    Column(modifier.testTag("speed_panel").verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
+        if (clip == null) {
+            Text("Wähle einen Video- oder Tonclip aus.", style = MaterialTheme.typography.bodySmall, color = VeColors.TextSecondary)
+            return@Column
+        }
+        val fps = project.settings.frameRate
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Tempo ${SpeedEdits.label(clip.speed)}", style = MaterialTheme.typography.titleSmall, color = VeColors.TextPrimary, modifier = Modifier.testTag("speed_value"))
+            Spacer(Modifier.weight(1f))
+            Text(
+                "Länge ${Timecode.format(clip.durationUs, fps)} · Quelle ${Timecode.format(clip.sourceDurationUs, fps)}",
+                style = VeTextStyles.TimecodeSmall,
+                color = VeColors.TextSecondary,
+                modifier = Modifier.testTag("speed_length"),
+            )
+        }
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (preset in SpeedEdits.PRESETS) {
+                val selected = abs(clip.speed - preset) < 0.005f
+                Box(
+                    Modifier
+                        .height(32.dp)
+                        .widthIn(min = 52.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (selected) VeColors.Accent.copy(alpha = 0.22f) else VeColors.SurfaceHigh)
+                        .clickable { actions.onSpeed(preset) }
+                        .semantics { this.selected = selected }
+                        .testTag("speed_preset_${(preset * 100).roundToInt()}")
+                        .padding(horizontal = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(SpeedEdits.label(preset), style = MaterialTheme.typography.labelMedium, color = if (selected) VeColors.Accent else VeColors.TextPrimary)
+                }
             }
         }
-        HorizontalDivider(color = VeColors.Outline)
+        // Logarithmisch: 0,25× … 1× … 4× gleichmäßig, Raster 0,05×
+        val position = (ln(clip.speed.toDouble()) / ln(2.0)).toFloat()
+        Slider(
+            value = position.coerceIn(-2f, 2f),
+            onValueChange = { v ->
+                val speed = (2.0.pow(v.toDouble()) * 20).roundToInt() / 20f
+                actions.onSpeed(speed.coerceIn(SpeedEdits.MIN_SPEED, SpeedEdits.MAX_SPEED))
+            },
+            valueRange = -2f..2f,
+            colors = SliderDefaults.colors(thumbColor = VeColors.TextPrimary, activeTrackColor = VeColors.Accent),
+            modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Tempo"; stateDescription = SpeedEdits.label(clip.speed) },
+        )
+        val hasAudio = clip.type == MediaType.AUDIO || state.selectedClipIds.any { project.timeline.findClip(it)?.type == MediaType.AUDIO }
+        if (hasAudio) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Tonhöhe erhalten", style = MaterialTheme.typography.labelLarge, color = VeColors.TextPrimary)
+                    Text(
+                        if (clip.preservePitch) "Stimmen klingen bei jedem Tempo natürlich (Time-Stretch)" else "Ton wird höher bzw. tiefer, wie ein schneller laufendes Band",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = VeColors.TextTertiary,
+                    )
+                }
+                val audio = state.selectedClipIds.mapNotNull { project.timeline.findClip(it) }.firstOrNull { it.type == MediaType.AUDIO } ?: clip
+                Switch(checked = audio.preservePitch, onCheckedChange = actions.onPreservePitch, modifier = Modifier.testTag("speed_preserve_pitch"))
+            }
+        }
         Text(
-            state.activeCategory.label.uppercase(),
-            style = VeTextStyles.SectionLabel,
+            "Der Ausschnitt der Quelle bleibt gleich; spätere Clips der Spur rücken nach. Keyframes bleiben am Inhalt.",
+            style = MaterialTheme.typography.labelSmall,
             color = VeColors.TextTertiary,
-            modifier = Modifier.padding(start = 12.dp, top = 10.dp, bottom = 2.dp),
-        )
-        CategoryContent(project, state, playback, actions)
-    }
-}
-
-/** Kategorien mit eigenem Bedienfeld (statt einer Werkzeugleiste). */
-internal val ToolCategory.hasPanel: Boolean
-    get() = this == ToolCategory.AUDIO || this == ToolCategory.COLOR || this == ToolCategory.EFFECTS || this == ToolCategory.KEYFRAMES || this == ToolCategory.TEXT || this == ToolCategory.MASK
-
-/** Werkzeuge der aktiven Kategorie als waagrechte, scrollbare Leiste. */
-@Composable
-internal fun ToolRow(project: Project, state: EditorUiState, actions: EditorActions, modifier: Modifier = Modifier) {
-    LazyRow(
-        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-        modifier = modifier,
-    ) {
-        items(EditorTool.forCategory(state.activeCategory), key = { it.name }) { tool ->
-            ToolButton(
-                icon = toolIcon(tool, state),
-                label = toolLabel(tool, state),
-                onClick = { actions.onToolClick(tool) },
-                enabled = isToolEnabled(tool, project, state),
-                comingSoon = !tool.available,
-            )
-        }
-    }
-}
-
-/** Inhalt der aktiven Kategorie: Bedienfeld (Audio, Farbe, Effekte, Keyframes) oder Werkzeugraster. */
-@Composable
-internal fun ColumnScope.CategoryContent(project: Project, state: EditorUiState, playback: PlaybackState, actions: EditorActions) {
-    run {
-        if (state.activeCategory == ToolCategory.AUDIO) {
-            AudioPanel(project, state, playback, actions, Modifier.fillMaxWidth().weight(1f), scrollable = true)
-        } else if (state.activeCategory == ToolCategory.COLOR) {
-            ColorPanel(project, state, actions, Modifier.fillMaxWidth().weight(1f))
-        } else if (state.activeCategory == ToolCategory.EFFECTS) {
-            VideoFxPanel(project, state, actions, Modifier.fillMaxWidth().weight(1f), playback.positionUs)
-        } else if (state.activeCategory == ToolCategory.KEYFRAMES) {
-            KeyframePanel(project, state, playback, actions, Modifier.fillMaxWidth().weight(1f))
-        } else if (state.activeCategory == ToolCategory.TEXT) {
-            TextPanel(project, state, playback, actions, Modifier.fillMaxWidth().weight(1f))
-        } else if (state.activeCategory == ToolCategory.MASK) {
-            MaskPanel(project, state, playback, actions, Modifier.fillMaxWidth().weight(1f))
-        } else LazyVerticalGrid(
-            columns = GridCells.Fixed(3),
-            contentPadding = PaddingValues(6.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            items(EditorTool.forCategory(state.activeCategory), key = { it.name }) { tool ->
-                ToolButton(
-                    icon = toolIcon(tool, state),
-                    label = toolLabel(tool, state),
-                    onClick = { actions.onToolClick(tool) },
-                    enabled = isToolEnabled(tool, project, state),
-                    comingSoon = !tool.available,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun CategoryTab(
-    category: ToolCategory,
-    selected: Boolean,
-    onClick: () -> Unit,
-    showIcon: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    val color = if (selected) VeColors.TextPrimary else VeColors.TextSecondary
-    Box(
-        modifier = modifier.clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (showIcon) {
-            Icon(
-                category.icon,
-                contentDescription = category.label,
-                tint = if (selected) VeColors.Accent else VeColors.TextSecondary,
-                modifier = Modifier.size(20.dp),
-            )
-        } else {
-            // Sieben Kategorien passen auch auf schmale Telefone (≈ 58 dp je Reiter)
-            Text(category.label, style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp, letterSpacing = 0.sp), color = color, maxLines = 1, softWrap = false)
-        }
-        Box(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .width(if (selected) 24.dp else 0.dp)
-                .height(2.dp)
-                .clip(RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp))
-                .background(if (selected) VeColors.Accent else Color.Transparent),
+            modifier = Modifier.padding(top = 4.dp).alpha(0.9f),
         )
     }
 }
+
+// endregion

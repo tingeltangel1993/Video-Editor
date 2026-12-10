@@ -196,7 +196,7 @@ class LandscapeModeUiTest {
             compose.onNode(hasContentDescription("Audio") and hasClickAction()).performClick()
             compose.waitUntil(5_000) { !compose.exists(hasTestTag("landscape_inspector")) }
             val before = stored("E2E Hochkant").track("V1")!!.clips.size
-            compose.onNode(hasText("Teilen") and hasClickAction()).performClick()
+            compose.toolbarTool("Teilen")
             compose.waitUntil(5_000) { stored("E2E Hochkant").track("V1")!!.clips.size == before + 1 }
             TestMedia.screenshot("44_quer_hochkantprojekt")
             assertPreviewVisible("9:16 quer nach Teilen")
@@ -255,7 +255,7 @@ class LandscapeModeUiTest {
             val before = stored("E2E Quer").track("V1")!!.clips.size
             tapTrack("V1", 1.0)
             compose.waitFor(hasText("2 Clips"))
-            compose.onNode(hasText("Teilen") and hasClickAction()).performClick()
+            compose.toolbarTool("Teilen")
             compose.waitUntil(5_000) { stored("E2E Quer").track("V1")!!.clips.size == before + 1 }
             // Während der Wiedergabe wird Compose nie „idle“ – Pause daher als rohes Tippen auf dieselbe Stelle
             val play = compose.onNodeWithContentDescription("Wiedergabe").fetchSemanticsNode().boundsInWindow

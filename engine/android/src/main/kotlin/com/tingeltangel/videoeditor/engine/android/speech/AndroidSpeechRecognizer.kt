@@ -234,9 +234,10 @@ class AndroidSpeechRecognizer private constructor(context: Context) : SpeechReco
         val audible = source.timeline.audibleAudioTracks.filter { it.clips.isNotEmpty() }
         if (audible.isEmpty()) return TranscriptionState.Failed("Keine hörbare Audiospur mit Clips – nichts zu erkennen")
         val conformer = AudioConformer.shared(context)
-        for (asset in audible.flatMap { t -> t.clips.map { it.assetId } }.distinct().mapNotNull { source.asset(it) }) {
+        for (clip in audible.flatMap { it.clips }.distinctBy { com.tingeltangel.videoeditor.engine.api.audio.AudioSourceKey.of(it) }) {
             checkCancel()
-            conformer.prepare(asset) ?: return TranscriptionState.Failed("Der Ton von „${asset.name}“ konnte nicht gelesen werden")
+            val asset = source.asset(clip.assetId) ?: continue
+            conformer.prepare(asset, clip) ?: return TranscriptionState.Failed("Der Ton von „${asset.name}“ konnte nicht gelesen werden")
         }
         checkCancel()
         _state.value = TranscriptionState.Running(TranscriptionPhase.LOADING_MODEL, 0.02f)

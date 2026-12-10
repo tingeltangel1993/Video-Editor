@@ -6,7 +6,7 @@ import android.media.AudioTimestamp
 import android.media.AudioTrack
 import android.os.Process
 import android.util.Log
-import com.tingeltangel.videoeditor.core.model.MediaAsset
+import com.tingeltangel.videoeditor.core.model.Clip
 import com.tingeltangel.videoeditor.core.model.Project
 import com.tingeltangel.videoeditor.core.model.TrackType
 import com.tingeltangel.videoeditor.engine.api.AudioEngine
@@ -14,6 +14,7 @@ import com.tingeltangel.videoeditor.engine.api.AudioMeter
 import com.tingeltangel.videoeditor.engine.api.AudioStatus
 import com.tingeltangel.videoeditor.engine.api.AudioTrackState
 import com.tingeltangel.videoeditor.engine.api.audio.AudioMixer
+import com.tingeltangel.videoeditor.engine.api.audio.AudioSourceKey
 import com.tingeltangel.videoeditor.engine.api.audio.MixPlan
 import com.tingeltangel.videoeditor.engine.api.audio.MixerMeters
 import com.tingeltangel.videoeditor.engine.api.audio.SourceLookup
@@ -117,17 +118,36 @@ class MixerAudioEngine(
         publishTracks()
     }
 
-    private fun audioAssets(project: Project): List<MediaAsset> =
+    /** Tonclips mit eigener Tonquelle (je Medium, Tempo und Tonhöhen-Modus einer). */
+    private fun audioClips(project: Project): List<Clip> =
         project.timeline.tracks.filter { it.type == TrackType.AUDIO }
-            .flatMap { track -> track.clips.map { it.assetId } }
-            .distinct()
-            .mapNotNull { project.asset(it) }
+            .flatMap { it.clips }
+            .distinctBy { AudioSourceKey.of(it) }
+
+    /** Geplante Tempo-Fassungen (Schlüssel → Auftrag); entfallen, wenn das Tempo weitergezogen wird. */
+    private val pendingStretch = HashMap<String, Job>()
 
     private fun prepareSources(project: Project) {
-        for (asset in audioAssets(project)) {
-            if (conformer.isReady(asset.id) || conformer.hasFailed(asset.id)) continue
-            scope.launch {
-                conformer.prepare(asset)
+        val clips = audioClips(project)
+        val needed = clips.mapTo(mutableSetOf()) { AudioSourceKey.of(it) }
+        // Tempo-Regler weitergezogen: nicht mehr gebrauchte Fassungen gar nicht erst rechnen
+        pendingStretch.entries.removeAll { (key, job) -> (key !in needed).also { if (it) job.cancel() } }
+        for (clip in clips) {
+            if (conformer.isReady(clip) || conformer.hasFailed(clip)) continue
+            val asset = project.asset(clip.assetId) ?: continue
+            if (!AudioSourceKey.isStretched(clip)) {
+                scope.launch {
+                    conformer.prepare(asset)
+                    publishStatus()
+                }
+                continue
+            }
+            val key = AudioSourceKey.of(clip)
+            if (pendingStretch[key]?.isActive == true) continue
+            pendingStretch[key] = scope.launch {
+                conformer.prepare(asset) // Grundlage sofort
+                delay(STRETCH_DEBOUNCE_MS) // erst rechnen, wenn das Tempo eine Weile steht
+                conformer.prepare(asset, clip)
                 publishStatus()
             }
         }
@@ -135,7 +155,8 @@ class MixerAudioEngine(
     }
 
     /** Wartet, bis alle Tonquellen des Projekts aufbereitet sind (z. B. vor dem Export, in Tests). */
-    suspend fun awaitPrepared(project: Project): Int = audioAssets(project).count { conformer.prepare(it) != null }
+    suspend fun awaitPrepared(project: Project): Int =
+        audioClips(project).count { clip -> project.asset(clip.assetId)?.let { conformer.prepare(it, clip) } != null }
 
     // endregion
 
@@ -351,7 +372,7 @@ class MixerAudioEngine(
 
     private fun publishStatus() {
         val project = project
-        val assets = project?.let { audioAssets(it) }.orEmpty()
+        val clips = project?.let { audioClips(it) }.orEmpty()
         val output = track
         _status.update {
             it.copy(
@@ -359,8 +380,8 @@ class MixerAudioEngine(
                 lowLatencyPath = output?.performanceMode == AudioTrack.PERFORMANCE_MODE_LOW_LATENCY,
                 underruns = output?.underrunCount ?: 0,
                 running = running,
-                preparing = assets.count { a -> !conformer.isReady(a.id) && !conformer.hasFailed(a.id) },
-                prepared = assets.count { a -> conformer.isReady(a.id) },
+                preparing = clips.count { c -> !conformer.isReady(c) && !conformer.hasFailed(c) },
+                prepared = clips.count { c -> conformer.isReady(c) },
             )
         }
     }
@@ -397,6 +418,9 @@ class MixerAudioEngine(
 
     companion object {
         private const val TAG = "AudioEngine"
+
+        /** Tempo-Fassung erst rechnen, wenn das Tempo so lange unverändert ist (Regler). */
+        private const val STRETCH_DEBOUNCE_MS = 350L
 
         /** 5 ms bei 48 kHz */
         const val BLOCK_FRAMES = 240

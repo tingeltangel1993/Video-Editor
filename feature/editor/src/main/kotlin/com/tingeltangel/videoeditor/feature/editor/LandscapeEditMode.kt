@@ -115,9 +115,9 @@ internal fun LandscapeFullscreenEditor(
                         .fillMaxWidth()
                         .weight(1f),
                 ) {
-                    CategoryRail(state, actions, Modifier.width(52.dp).fillMaxHeight())
+                    EditorToolbarRail(project, state, actions, Modifier.width(60.dp).fillMaxHeight())
                     VerticalDivider(color = VeColors.Outline)
-                    if (state.activeCategory.hasPanel && state.openEffect == null) {
+                    if (state.panelCategory.hasPanel && state.openEffect == null) {
                         Column(
                             Modifier
                                 .width(min(280f, split.editWidth * 0.40f).dp)
@@ -134,11 +134,8 @@ internal fun LandscapeFullscreenEditor(
                             .weight(1f)
                             .fillMaxHeight(),
                     ) {
+                        // Keine zweite Werkzeugzeile: alle Werkzeuge stehen in der Leiste links
                         EditArea(project, state, playback, actions, media, viewports, Modifier.fillMaxWidth().weight(1f))
-                        if (!state.activeCategory.hasPanel && state.openEffect == null) {
-                            HorizontalDivider(color = VeColors.Outline)
-                            ToolRow(project, state, actions, Modifier.fillMaxWidth().background(VeColors.Surface))
-                        }
                     }
                 }
             } else {
@@ -228,59 +225,6 @@ private fun EditArea(
             viewport = viewports.overview,
             modifier = modifier,
         )
-    }
-}
-
-/** Kategorien als senkrechte Leiste. Erneutes Antippen der offenen Kategorie schließt ihr Bedienfeld. */
-@Composable
-private fun CategoryRail(state: EditorUiState, actions: EditorActions, modifier: Modifier) {
-    Column(
-        modifier
-            .background(VeColors.Surface)
-            .testTag("category_rail"),
-        verticalArrangement = Arrangement.SpaceEvenly,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        ToolCategory.entries.forEach { category ->
-            val selected = category == state.activeCategory
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .weight(1f, fill = false)
-                    .heightIn(min = 40.dp, max = 58.dp)
-                    .clickable {
-                        if (selected && category.hasPanel) actions.onCategoryClick(ToolCategory.EDIT) else actions.onCategoryClick(category)
-                    }
-                    .semantics(mergeDescendants = true) {
-                        contentDescription = category.label
-                        this.selected = selected
-                    },
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Box(
-                    Modifier
-                        .size(32.dp, 24.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(if (selected) VeColors.Accent.copy(alpha = 0.18f) else Color.Transparent),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        category.icon,
-                        contentDescription = null,
-                        tint = if (selected) VeColors.Accent else VeColors.TextSecondary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-                Text(
-                    category.label,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                    color = if (selected) VeColors.TextPrimary else VeColors.TextTertiary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Clip,
-                )
-            }
-        }
     }
 }
 

@@ -232,11 +232,7 @@ class EditingUiTest {
     }
 
     /** Werkzeug in der (scrollbaren) Werkzeugleiste antippen. */
-    private fun tool(label: String) {
-        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(label))
-        compose.onNodeWithText(label).performClick()
-        compose.waitForIdle()
-    }
+    private fun tool(label: String) = compose.toolbarTool(label)
 
     private fun ComposeTestRule.bounds(tag: String) =
         onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot

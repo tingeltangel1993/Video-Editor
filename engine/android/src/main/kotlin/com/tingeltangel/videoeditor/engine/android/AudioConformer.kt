@@ -6,7 +6,11 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.net.Uri
 import android.util.Log
+import com.tingeltangel.videoeditor.core.model.Clip
 import com.tingeltangel.videoeditor.core.model.MediaAsset
+import com.tingeltangel.videoeditor.core.model.Project
+import com.tingeltangel.videoeditor.engine.api.audio.AudioSourceKey
+import com.tingeltangel.videoeditor.engine.api.audio.TimeStretch
 import com.tingeltangel.videoeditor.engine.api.audio.ChannelMapping
 import com.tingeltangel.videoeditor.engine.api.audio.PcmSource
 import com.tingeltangel.videoeditor.engine.api.audio.StereoResampler
@@ -83,6 +87,79 @@ class AudioConformer(context: Context, val sampleRate: Int = MIX_SAMPLE_RATE) {
         inFlight.remove(asset.id)
         mine.complete(result)
         return result
+    }
+
+    /**
+     * Bereitet die Tonquelle eines Clips auf: bei normalem Tempo das Medium selbst, sonst zusätzlich
+     * die mit Tempo und Tonhöhen-Modus umgerechnete Fassung ([TimeStretch]), auf der Platte
+     * zwischengespeichert. Liefert null, wenn der Ton nicht lesbar ist.
+     */
+    suspend fun prepare(asset: MediaAsset, clip: Clip): PcmSource? {
+        val base = prepare(asset) ?: return null
+        if (!AudioSourceKey.isStretched(clip)) return base
+        val key = AudioSourceKey.of(clip)
+        ready[key]?.let { return it }
+        if (key in failed) return null
+        val mine = CompletableDeferred<MappedPcmSource?>()
+        val existing = inFlight.putIfAbsent(key, mine)
+        if (existing != null) return existing.await()
+        val result = try {
+            withContext(dispatcher) { loadStretched(asset, base, AudioSourceKey.speedMilli(clip), clip.preservePitch, key) }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // Abgebrochen (Tempo weitergezogen): kein Fehler, später neu versuchen
+            inFlight.remove(key)
+            mine.complete(null)
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Tempo-Fassung fehlgeschlagen: ${asset.name}", e)
+            null
+        }
+        if (result != null) ready[key] = result else failed += key
+        _progress.update { it - key }
+        inFlight.remove(key)
+        mine.complete(result)
+        return result
+    }
+
+    fun isReady(clip: Clip) = ready.containsKey(AudioSourceKey.of(clip))
+
+    fun hasFailed(clip: Clip) = AudioSourceKey.of(clip) in failed || clip.assetId in failed
+
+    /** Alle Tonquellen (inkl. Tempo-Fassungen) der Clips; Ergebnis: Name des ersten unlesbaren Mediums oder null. */
+    suspend fun prepareAll(project: Project, clips: List<Clip>): String? {
+        for (clip in clips) {
+            val asset = project.asset(clip.assetId) ?: continue
+            if (prepare(asset, clip) == null) return asset.name
+        }
+        return null
+    }
+
+    private fun loadStretched(asset: MediaAsset, base: PcmSource, speedMilli: Int, preservePitch: Boolean, key: String): MappedPcmSource? {
+        cacheDir.mkdirs()
+        val file = File(cacheDir, "${key(asset)}_${speedMilli}${if (preservePitch) "p" else "v"}.pcm")
+        MappedPcmSource.open(file, sampleRate)?.let {
+            file.setLastModified(System.currentTimeMillis())
+            return it
+        }
+        val started = System.nanoTime()
+        val temp = File(file.parentFile, "${file.name}.tmp")
+        val writer = PcmWriter(temp, sampleRate)
+        val ok = try {
+            TimeStretch.process(
+                base, speedMilli / 1000.0, preservePitch, sampleRate,
+                emit = { buf, n -> writer.write(buf, n) },
+                progress = { f -> _progress.update { it + (key to f) } },
+            )
+        } finally {
+            writer.close()
+        }
+        if (!ok || !temp.renameTo(file)) {
+            temp.delete()
+            return null
+        }
+        Log.i(TAG, "Tempo ${speedMilli / 1000.0}× (${if (preservePitch) "Tonhöhe erhalten" else "Varispeed"}): ${asset.name} → ${writer.frames} Frames in ${(System.nanoTime() - started) / 1_000_000} ms")
+        trimCache(keep = file)
+        return MappedPcmSource.open(file, sampleRate)
     }
 
     private fun load(asset: MediaAsset): MappedPcmSource? {

@@ -128,9 +128,9 @@ class TextUiTest {
         seed("E2E Text")
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             open("E2E Text")
+            // Ohne Auswahl legt „Text“ in der allgemeinen Leiste gleich ein Textelement an
             compose.onNode(hasText("Text") and hasClickAction()).performClick()
             compose.waitFor(hasTestTag("text_panel"))
-            tag("text_add")
             waitStored("Text angelegt") { textClip(it) != null }
             compose.onNodeWithTag("text_field").performTextReplacement("Hallo Welt\nzweite Zeile")
             // Tastatur schließen: sie verdeckt sonst die Bedienelemente darunter
@@ -211,7 +211,7 @@ class TextUiTest {
         seed("E2E Untertitel")
         ActivityScenario.launch(MainActivity::class.java).use {
             open("E2E Untertitel")
-            compose.onNode(hasText("Text") and hasClickAction()).performClick()
+            compose.onNode(hasText("Untertitel") and hasClickAction()).performClick()
             compose.waitFor(hasTestTag("text_panel"))
             tag("subtitle_add")
             compose.waitFor(hasTestTag("subtitle_dialog"))
@@ -270,7 +270,7 @@ class TextUiTest {
         seed("E2E Auto-Untertitel", speech = true)
         ActivityScenario.launch(MainActivity::class.java).use {
             open("E2E Auto-Untertitel")
-            compose.onNode(hasText("Text") and hasClickAction()).performClick()
+            compose.onNode(hasText("Untertitel") and hasClickAction()).performClick()
             compose.waitFor(hasTestTag("text_panel"))
             tag("subtitle_auto")
             compose.waitFor(hasTestTag("auto_subtitles_dialog"))

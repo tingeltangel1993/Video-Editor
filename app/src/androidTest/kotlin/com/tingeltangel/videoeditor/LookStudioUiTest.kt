@@ -146,7 +146,8 @@ class LookStudioUiTest {
             compose.waitFor(hasTestTag("video_surface"))
             Thread.sleep(1_500)
 
-            // Ohne Auswahl: „Farbe“ öffnet die Großansicht für den Clip am Abspielkopf
+            // Clip antippen → Clipwerkzeugleiste: „Farbe“ öffnet die Großansicht
+            compose.tapTimeline("V1", 1.0)
             compose.onNode(hasText("Farbe") and hasClickAction()).performClick()
             compose.waitFor(hasTestTag("look_studio"))
             assertEquals("Strand", compose.text("studio_clip_name"))

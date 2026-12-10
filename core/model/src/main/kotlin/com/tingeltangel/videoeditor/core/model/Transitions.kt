@@ -228,7 +228,7 @@ object TransitionLayout {
 
     fun find(timeline: Timeline, ref: TransitionRef): ResolvedTransition? = resolveAll(timeline).firstOrNull { it.ref == ref }
 
-    private fun sourceAt(clip: Clip, positionUs: Long) = max(0L, clip.sourceInUs + (positionUs - clip.startUs))
+    private fun sourceAt(clip: Clip, positionUs: Long) = max(0L, clip.sourceInUs + clip.sourceOffset(positionUs - clip.startUs))
 
     /**
      * Was auf jeder sichtbaren Videospur bei [positionUs] zu zeichnen ist – unterste Spur zuerst.

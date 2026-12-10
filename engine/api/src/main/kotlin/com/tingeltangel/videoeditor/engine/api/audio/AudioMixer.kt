@@ -171,7 +171,7 @@ class AudioMixer(val sampleRate: Int, val maxBlockFrames: Int = 2048) {
                 java.util.Arrays.fill(trackBuffer, 0, samples, 0f)
                 for (planClip in track.clips) {
                     if (planClip.endFrame <= readStart || planClip.startFrame >= endFrame) continue
-                    val source = sources.source(planClip.clip.assetId) ?: continue
+                    val source = sources.source(planClip.sourceKey) ?: continue
                     val from = max(readStart, planClip.startFrame)
                     val to = min(endFrame, planClip.endFrame)
                     val count = (to - from).toInt()

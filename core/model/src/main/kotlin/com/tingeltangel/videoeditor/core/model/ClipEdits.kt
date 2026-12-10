@@ -185,7 +185,7 @@ object ClipEdits {
                         TrimEdge.START -> clip.copy(
                             startUs = newEdge,
                             durationUs = clip.endUs - newEdge,
-                            sourceInUs = (clip.sourceInUs + (newEdge - clip.startUs)).coerceAtLeast(0L),
+                            sourceInUs = (clip.sourceInUs + clip.sourceOffset(newEdge - clip.startUs)).coerceAtLeast(0L),
                         ).clampFades()
                         TrimEdge.END -> clip.copy(durationUs = newEdge - clip.startUs).clampFades()
                     }
@@ -203,13 +203,13 @@ object ClipEdits {
         return when (edge) {
             TrimEdge.START -> {
                 val previousEnd = others.filter { it.endUs <= clip.startUs }.maxOfOrNull { it.endUs } ?: 0L
-                val sourceStart = if (source != null) clip.startUs - clip.sourceInUs else Long.MIN_VALUE
+                val sourceStart = if (source != null) clip.startUs - clip.timelineOffset(clip.sourceInUs) else Long.MIN_VALUE
                 val min = maxOf(0L, previousEnd, sourceStart)
                 min..maxOf(min, clip.endUs - minDuration)
             }
             TrimEdge.END -> {
                 val nextStart = others.filter { it.startUs >= clip.endUs }.minOfOrNull { it.startUs } ?: Long.MAX_VALUE
-                val sourceEnd = if (source != null) clip.startUs + (source - clip.sourceInUs) else Long.MAX_VALUE
+                val sourceEnd = if (source != null) clip.startUs + clip.timelineOffset(source - clip.sourceInUs) else Long.MAX_VALUE
                 val min = clip.startUs + minDuration
                 min..maxOf(min, minOf(nextStart, sourceEnd))
             }

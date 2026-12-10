@@ -199,9 +199,9 @@ object KeyframeMath {
 
 // region Auswertung am Clip
 
-fun Clip.sourceAt(timelineUs: Long): Long = sourceInUs + (timelineUs - startUs)
+fun Clip.sourceAt(timelineUs: Long): Long = sourceInUs + sourceOffset(timelineUs - startUs)
 
-fun Clip.timelineAt(sourceUs: Long): Long = startUs + (sourceUs - sourceInUs)
+fun Clip.timelineAt(sourceUs: Long): Long = startUs + timelineOffset(sourceUs - sourceInUs)
 
 fun Clip.keys(target: AnimTarget): List<Keyframe> = keyframes[target.key].orEmpty()
 

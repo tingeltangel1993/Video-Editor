@@ -141,9 +141,10 @@ class AndroidExportEngine(context: Context, private val luts: LutLibrary?) : Exp
             } else {
                 // Ton aufbereiten (wie für die Wiedergabe), dann rendern
                 val conformer = AudioConformer.shared(context)
-                val missing = audibleAudioAssets(project).firstOrNull { conformer.prepare(it) == null }
+                // inkl. Tempo-Fassungen (einmal berechnet, wie für die Wiedergabe)
+                val missing = conformer.prepareAll(project, audibleAudioClips(project))
                 if (missing != null) {
-                    ExportResult.Failure("Der Ton von „${missing.name}“ konnte nicht gelesen werden")
+                    ExportResult.Failure("Der Ton von „$missing“ konnte nicht gelesen werden")
                 } else {
                     val stats = withContext(dispatcher) {
                         val sources = SourceLookup { conformer.source(it) }
@@ -218,9 +219,9 @@ class AndroidExportEngine(context: Context, private val luts: LutLibrary?) : Exp
         return null
     }
 
-    private fun audibleAudioAssets(project: Project) =
+    private fun audibleAudioClips(project: Project) =
         project.timeline.tracks.filter { it.type == TrackType.AUDIO && project.timeline.isAudible(it) }
-            .flatMap { track -> track.clips.map { it.assetId } }.distinct().mapNotNull { project.asset(it) }
+            .flatMap { it.clips }.distinctBy { com.tingeltangel.videoeditor.engine.api.audio.AudioSourceKey.of(it) }
 
     private fun failure(t: Throwable): ExportResult.Failure = when (t) {
         is MediaCodec.CodecException -> ExportResult.Failure("Der Encoder hat einen Fehler gemeldet", t.diagnosticInfo)

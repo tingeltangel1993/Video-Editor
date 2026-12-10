@@ -125,11 +125,7 @@ class ProjectSaveUiTest {
         compose.waitForIdle()
     }
 
-    private fun tool(label: String) {
-        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(label))
-        compose.onNodeWithText(label).performClick()
-        compose.waitForIdle()
-    }
+    private fun tool(label: String) = compose.toolbarTool(label)
 
     private fun seek(seconds: Double) {
         val (scrollX, pps) = compose.onNodeWithTag("timeline_tracks").fetchSemanticsNode().config[TimelineMappingKey]

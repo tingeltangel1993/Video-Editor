@@ -23,7 +23,7 @@ object ProjectPoster {
     }
 
     /** Etwas hinter dem Clipanfang (Schwarzblenden, Klappen am Anfang), höchstens 1 s. */
-    private fun frameIn(clip: Clip): Long = clip.sourceInUs + min(1_000_000L, clip.durationUs / 3)
+    private fun frameIn(clip: Clip): Long = clip.sourceInUs + clip.sourceOffset(min(1_000_000L, clip.durationUs / 3))
 
     fun source(project: Project): Source? {
         val timeline = project.timeline

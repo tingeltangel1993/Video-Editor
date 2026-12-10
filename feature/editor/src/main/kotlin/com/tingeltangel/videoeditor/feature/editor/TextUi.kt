@@ -554,7 +554,7 @@ private fun PositionControls(project: Project, clip: Clip, positionUs: Long, act
 @Composable
 fun BoxScope.TextDragOverlay(project: Project, state: EditorUiState, playback: PlaybackState, actions: EditorActions) {
     val clip = state.selectedTextClip ?: return
-    if (state.activeCategory != ToolCategory.TEXT) return
+    if (state.panelCategory != ToolCategory.TEXT) return
     if (playback.positionUs < clip.startUs || playback.positionUs >= clip.endUs) return
     val global = clip.text?.useGlobalStyle == true
     val t = if (global) project.timeline.subtitleStyle.transform else clip.lookAtTimeline(playback.positionUs).transform

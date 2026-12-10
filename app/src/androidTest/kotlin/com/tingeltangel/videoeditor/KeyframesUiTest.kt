@@ -207,7 +207,8 @@ class KeyframesUiTest {
 
             // Ganze Timeline (8 s) einpassen, V1 sichtbar machen, Rot auswählen, Kategorie Keyframes
             click("Timeline einpassen")
-            compose.onNode(hasText("Effekte") and hasClickAction()).performClick()
+            // Keyframe-Bedienfeld schließen (erneut antippen) – mehr Platz für die Timeline
+            compose.onNode(hasText("Keyframes") and hasClickAction()).performClick()
             compose.waitForIdle()
             Thread.sleep(500)
             tapClip("V1", 1.0)

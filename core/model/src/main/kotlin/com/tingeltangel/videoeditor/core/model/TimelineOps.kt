@@ -98,7 +98,7 @@ object TimelineOps {
                             id = newId(),
                             startUs = positionUs,
                             durationUs = clip.durationUs - leftDuration,
-                            sourceInUs = clip.sourceInUs + leftDuration,
+                            sourceInUs = clip.sourceInUs + clip.sourceOffset(leftDuration),
                             linkId = clip.linkId?.let { rightLinkIds.getOrPut(it) { newId() } },
                             fadeInUs = 0L,
                             transitionIn = null,

@@ -170,8 +170,24 @@ data class Clip(
     val keyframes: Map<String, List<Keyframe>> = emptyMap(),
     /** Nur Text- und Untertitelclips ([MediaType.TEXT]): Inhalt, Schrift, Animation. */
     val text: TextContent? = null,
+    /**
+     * Tempo (Video und Ton): 1 = normal, 2 = doppelt so schnell (halbe Länge auf der Timeline).
+     * Die Quelle wird mit dieser Rate durchlaufen – siehe [sourceAt].
+     */
+    val speed: Float = 1f,
+    /** Ton: bei geändertem Tempo Tonhöhe erhalten (Time-Stretch) statt mitzuändern. */
+    val preservePitch: Boolean = true,
 ) {
     val endUs: Long get() = startUs + durationUs
+
+    /** Länge des benutzten Quellabschnitts (Timeline-Länge × Tempo). */
+    val sourceDurationUs: Long get() = sourceOffset(durationUs)
+
+    /** Quellzeit, die einer Timeline-Strecke [timelineUs] entspricht. */
+    fun sourceOffset(timelineUs: Long): Long = if (speed == 1f) timelineUs else Math.round(timelineUs * speed.toDouble())
+
+    /** Timeline-Strecke, die einer Quellstrecke [sourceUs] entspricht. */
+    fun timelineOffset(sourceUs: Long): Long = if (speed == 1f) sourceUs else Math.round(sourceUs / speed.toDouble())
 
     /** true, wenn [positionUs] echt innerhalb des Clips liegt (nicht auf einer Kante). */
     fun strictlyContains(positionUs: Long): Boolean = positionUs > startUs && positionUs < endUs

@@ -325,11 +325,7 @@ class FocusModeUiTest {
 
     private fun zoomPercent(): Int = compose.text("focus_zoom").filter { it.isDigit() }.toInt()
 
-    private fun tool(label: String) {
-        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(label))
-        compose.onNodeWithText(label).performClick()
-        compose.waitForIdle()
-    }
+    private fun tool(label: String) = compose.toolbarTool(label)
 
     private fun ComposeTestRule.bounds(tag: String) =
         onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot

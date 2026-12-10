@@ -348,6 +348,34 @@ class ScreenshotTest {
         EditorContent(state, SampleData.playback, noopActions, SnackbarHostState(), MediaSamples.timelineMedia(SampleData.multitrack))
     }
 
+    // Kontextabhängige Werkzeugleiste (1.8.0): je Auswahl genau eine Leiste an derselben Stelle
+    @Test
+    fun editor_toolbar_none() = editorSnap(PORTRAIT, "editor_toolbar_none", SampleData.editorState().copy(selectedClipIds = emptySet()))
+
+    @Test
+    fun editor_toolbar_video() = editorSnap(PORTRAIT, "editor_toolbar_video", SampleData.editorState())
+
+    @Test
+    fun editor_toolbar_audio() = editorSnap(PORTRAIT, "editor_toolbar_audio", SampleData.audioOnly())
+
+    @Test
+    fun editor_toolbar_text() = editorSnap(PORTRAIT, "editor_toolbar_text", SampleData.textState(TextTab.TEXT).copy(activeCategory = ToolCategory.EDIT))
+
+    @Test
+    fun editor_cut_panel() = editorSnap(PORTRAIT, "editor_cut_panel", SampleData.editorState(category = ToolCategory.CUT))
+
+    @Test
+    fun editor_speed_panel() = editorSnap(PORTRAIT, "editor_speed_panel", SampleData.speedState())
+
+    @Test
+    fun editor_toolbar_landscape_9x16_audio() = editorSnap(LANDSCAPE, "editor_toolbar_landscape_9x16_audio", vertical(SampleData.audioOnly()))
+
+    @Test
+    fun editor_toolbar_landscape_16x9_none() = editorSnap(LANDSCAPE, "editor_toolbar_landscape_16x9_none", SampleData.editorState().copy(selectedClipIds = emptySet()))
+
+    @Test
+    fun editor_speed_landscape() = editorSnap(LANDSCAPE, "editor_speed_landscape", vertical(SampleData.speedState()))
+
     @Test
     fun editor_landscape_9x16() = editorSnap(LANDSCAPE, "editor_landscape_9x16", vertical(SampleData.editorState()))
 
@@ -1100,6 +1128,22 @@ private object SampleData {
             textTab = tab,
             fonts = StaticFontCatalog().fonts.value,
         )
+    }
+
+    /** Nur ein Tonclip ausgewählt (Sprecher auf A3) → Audiowerkzeugleiste. */
+    fun audioOnly(): EditorUiState {
+        val base = editorState()
+        val voice = base.project!!.timeline.track("A3")!!.clips.first()
+        return base.copy(selectedClipIds = setOf(voice.id))
+    }
+
+    /** Video mit verknüpftem Ton auf 2× (Tonhöhe erhalten), Bedienfeld „Tempo“ offen. */
+    fun speedState(): EditorUiState {
+        val base = editorState(category = ToolCategory.SPEED)
+        val timeline = com.tingeltangel.videoeditor.core.model.SpeedEdits.setSpeed(
+            base.project!!.timeline, base.selectedClipIds, 2f, base.project!!.settings.frameRate,
+        ) ?: base.project!!.timeline
+        return base.copy(project = base.project!!.copy(timeline = timeline))
     }
 
     /** Masken: verzerrtes Rechteck (Ecke verschoben) und abgezogene Ellipse bzw. Freihandmaske. */

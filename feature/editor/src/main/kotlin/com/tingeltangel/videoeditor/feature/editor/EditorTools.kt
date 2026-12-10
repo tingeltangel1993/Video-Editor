@@ -40,13 +40,17 @@ import androidx.compose.ui.graphics.vector.ImageVector
 
 /** Werkzeugkategorien – entsprechen grob den „Pages“ in DaVinci Resolve. */
 enum class ToolCategory(val label: String, val icon: ImageVector) {
-    EDIT("Schnitt", Icons.Rounded.ContentCut),
+    /** Nur die Werkzeugleiste, kein Bedienfeld offen. */
+    EDIT("Werkzeuge", Icons.Rounded.ContentCut),
+    /** Bedienfeld „Schnitt“: Schnittwerkzeuge für die Auswahl. */
+    CUT("Schnitt", Icons.Rounded.ContentCut),
     AUDIO("Audio", Icons.Rounded.GraphicEq),
     TEXT("Text", Icons.Rounded.TextFields),
     EFFECTS("Effekte", Icons.Rounded.AutoAwesome),
     MASK("Maske", Icons.Rounded.CenterFocusWeak),
     KEYFRAMES("Keyframes", Icons.Rounded.Animation),
     COLOR("Farbe", Icons.Rounded.Palette),
+    SPEED("Tempo", Icons.Rounded.Speed),
 }
 
 /**
@@ -79,7 +83,7 @@ enum class EditorTool(
     /** Öffnet das Bedienfeld „Maske“ für den ausgewählten Video-/Bildclip. */
     MASK("Maske", Icons.Rounded.CenterFocusWeak, ToolCategory.EDIT, true),
     REPLACE("Ersetzen", Icons.Rounded.SwapHoriz, ToolCategory.EDIT, false),
-    SPEED("Tempo", Icons.Rounded.Speed, ToolCategory.EDIT, false),
+    SPEED("Tempo", Icons.Rounded.Speed, ToolCategory.EDIT, true),
 
     DETACH_AUDIO("Ton lösen", Icons.Rounded.LinkOff, ToolCategory.AUDIO, true),
 

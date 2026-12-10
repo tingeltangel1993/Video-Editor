@@ -8,6 +8,7 @@ import com.tingeltangel.videoeditor.core.data.LutRepository
 import com.tingeltangel.videoeditor.core.model.ClipLook
 import com.tingeltangel.videoeditor.core.model.ClipMask
 import com.tingeltangel.videoeditor.core.model.MaskEdits
+import com.tingeltangel.videoeditor.core.model.SpeedEdits
 import com.tingeltangel.videoeditor.core.model.MaskShape
 import com.tingeltangel.videoeditor.core.model.AnimProperty
 import com.tingeltangel.videoeditor.core.model.withValue
@@ -90,6 +91,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.stateIn
@@ -275,6 +278,41 @@ data class EditorUiState(
     /** true, wenn mindestens ein ausgewählter Clip mit einem anderen verknüpft ist. */
     val selectionHasLink: Boolean
         get() = project?.timeline?.let { timeline -> selectedClipIds.any { timeline.findClip(it)?.linkId != null } } == true
+
+    /**
+     * Was ausgewählt ist – bestimmt die Werkzeugleiste: Video/Bild (auch mit verknüpftem Ton) →
+     * Clipwerkzeuge, nur Ton → Audiowerkzeuge, nur Text/Untertitel → Textwerkzeuge, nichts → allgemein.
+     */
+    val selectionKind: SelectionKind
+        get() {
+            val timeline = project?.timeline ?: return SelectionKind.NONE
+            val types = selectedClipIds.mapNotNull { timeline.findClip(it)?.type }
+            return when {
+                types.any { it == MediaType.VIDEO || it == MediaType.IMAGE } -> SelectionKind.VIDEO
+                types.any { it == MediaType.AUDIO } -> SelectionKind.AUDIO
+                types.any { it == MediaType.TEXT } -> SelectionKind.TEXT
+                else -> SelectionKind.NONE
+            }
+        }
+
+    /** Offenes Bedienfeld – nur, wenn es zur Auswahl passt (sonst nur die Werkzeugleiste). */
+    val panelCategory: ToolCategory
+        get() = if (activeCategory in selectionKind.categories) activeCategory else ToolCategory.EDIT
+
+    /** Tempo-Ziel: erster ausgewählter Video- bzw. Tonclip. */
+    val speedClip: Clip?
+        get() {
+            val timeline = project?.timeline ?: return null
+            return selectedClipIds.mapNotNull { timeline.findClip(it) }.filter(SpeedEdits::supports).minWithOrNull(compareBy({ it.type != MediaType.VIDEO }, { it.startUs }))
+        }
+}
+
+/** Art der Auswahl in der Timeline und die Bedienfelder, die dazu gehören. */
+enum class SelectionKind(val categories: Set<ToolCategory>) {
+    NONE(setOf(ToolCategory.EDIT, ToolCategory.AUDIO, ToolCategory.TEXT)),
+    VIDEO(setOf(ToolCategory.EDIT, ToolCategory.CUT, ToolCategory.AUDIO, ToolCategory.TEXT, ToolCategory.EFFECTS, ToolCategory.KEYFRAMES, ToolCategory.COLOR, ToolCategory.MASK, ToolCategory.SPEED)),
+    AUDIO(setOf(ToolCategory.EDIT, ToolCategory.CUT, ToolCategory.AUDIO, ToolCategory.KEYFRAMES, ToolCategory.SPEED)),
+    TEXT(setOf(ToolCategory.EDIT, ToolCategory.CUT, ToolCategory.TEXT, ToolCategory.KEYFRAMES)),
 }
 
 /** Reiter der Farbkorrektur. */
@@ -445,6 +483,13 @@ class EditorViewModel(
         viewModelScope.launch {
             presets.presets.collect { list -> _uiState.update { it.copy(userPresets = list) } }
         }
+        // Werkzeugleiste folgt der Auswahl: passt das offene Bedienfeld nicht mehr (z. B. Farbe bei
+        // einem Tonclip oder nach dem Aufheben der Auswahl), schließt es.
+        viewModelScope.launch {
+            _uiState.map { it.selectionKind to it.activeCategory }.distinctUntilChanged().collect { (kind, category) ->
+                if (category !in kind.categories && _uiState.value.studio == null) _uiState.update { it.copy(activeCategory = ToolCategory.EDIT) }
+            }
+        }
         lutRepository?.let { repo ->
             viewModelScope.launch { repo.luts.collect { list -> _uiState.update { it.copy(lutLibrary = list) } } }
         }
@@ -555,7 +600,7 @@ class EditorViewModel(
             if (prepared.type != old.type) return@launch message("„${prepared.name}“ ist ${typeLabel(prepared.type)} – für „${old.name}“ wird ${typeLabel(old.type)} gebraucht")
             val current = _uiState.value.project ?: return@launch
             val used = current.timeline.tracks.flatMap { it.clips }.filter { it.assetId == assetId }
-            val needed = used.maxOfOrNull { it.sourceInUs + it.durationUs } ?: 0L
+            val needed = used.maxOfOrNull { it.sourceInUs + it.sourceDurationUs } ?: 0L
             val replacement = prepared.copy(id = old.id)
             commit(current.copy(mediaPool = current.mediaPool.map { if (it.id == assetId) replacement else it }))
             checkMedia()
@@ -1374,6 +1419,7 @@ class EditorViewModel(
             EditorTool.DETACH_AUDIO -> unlinkSelection()
             EditorTool.POSTER -> setPosterFromPlayhead()
             EditorTool.MASK -> openMasks()
+            EditorTool.SPEED -> if (_uiState.value.speedClip != null) selectCategory(ToolCategory.SPEED) else message("Wähle einen Video- oder Tonclip aus")
             EditorTool.MEDIA -> Unit // Navigation zum Medienpool übernimmt die UI.
             else -> message("„${tool.label}“ folgt in einer späteren Version")
         }
@@ -1869,6 +1915,83 @@ class EditorViewModel(
         commit(project.copy(timeline = next))
     }
 
+
+    // region Werkzeugleiste und Tempo
+
+    /** Eintrag der Werkzeugleiste antippen: Bedienfeld öffnen bzw. schließen oder Aktion ausführen. */
+    fun onToolbar(item: ToolbarItem) {
+        val state = _uiState.value
+        when (item) {
+            ToolbarItem.TEXT_NEW -> addText()
+            ToolbarItem.TEXT_FOR_CLIP -> addTextForClip()
+            ToolbarItem.DELETE -> if (state.hasSelection) deleteSelection() else deleteAtPlayhead()
+            ToolbarItem.SPLIT -> splitAtPlayhead()
+            ToolbarItem.PASTE -> pasteAtPlayhead()
+            ToolbarItem.POSTER -> setPosterFromPlayhead()
+            ToolbarItem.MEDIA, ToolbarItem.IMPORT -> Unit // Navigation übernimmt die Oberfläche
+            else -> {
+                val category = item.category ?: return
+                val open = state.panelCategory == category && (item.audioTab == null || item.audioTab == state.audioTab)
+                if (open) {
+                    selectCategory(ToolCategory.EDIT)
+                } else {
+                    item.audioTab?.let { tab -> _uiState.update { it.copy(audioTab = tab) } }
+                    selectCategory(category)
+                }
+            }
+        }
+    }
+
+    /**
+     * Text zum ausgewählten Videoclip: beginnt am Abspielkopf (liegt er nicht im Clip, am Clipanfang)
+     * und läuft bis zum Clipende, höchstens [TEXT_FOR_CLIP_MAX_US].
+     */
+    fun addTextForClip() {
+        val project = _uiState.value.project ?: return
+        val clip = _uiState.value.selectedVisualClips.firstOrNull() ?: return addText()
+        val position = playheadFrame()
+        val start = if (position >= clip.startUs && position < clip.endUs - frameRate.frameDurationUs) position else clip.startUs
+        val duration = (clip.endUs - start).coerceIn(frameRate.frameDurationUs, TEXT_FOR_CLIP_MAX_US)
+        val (timeline, id) = TextEdits.addText(project.timeline, "Text", start, durationUs = duration, newId = ::newId)
+        applyTimeline(timeline)
+        _uiState.update { it.copy(selectedClipIds = setOf(id), activeCategory = ToolCategory.TEXT, textTab = TextTab.TEXT, textFocusRequest = it.textFocusRequest + 1) }
+        if (position != start) engine.playback.seekTo(start)
+    }
+
+    /** „Löschen“ ohne Auswahl: der sichtbare Clip am Abspielkopf (oberste Videospur, sonst Ton) samt Verknüpfung. */
+    fun deleteAtPlayhead() {
+        val project = _uiState.value.project ?: return
+        val position = playheadFrame()
+        val timeline = project.timeline
+        val clip = timeline.topVisibleVideoClipAt(position)
+            ?: timeline.audioTracks.firstNotNullOfOrNull { it.clipAt(position) }
+            ?: return message("Am Abspielkopf liegt kein Clip")
+        val ids = ClipEdits.expandLinks(timeline, setOf(clip.id))
+        val result = ClipEdits.delete(timeline, ids) ?: return message("Clip liegt auf einer gesperrten Spur")
+        applyTimeline(result)
+        message("„${clip.name}“ gelöscht")
+    }
+
+    /** Tempo der Auswahl (mit verknüpftem Bild bzw. Ton) setzen. */
+    fun setSpeed(speed: Float) {
+        val project = _uiState.value.project ?: return
+        val ids = effectiveSelection().filterTo(mutableSetOf()) { id -> project.timeline.findClip(id)?.let(SpeedEdits::supports) == true }
+        if (ids.isEmpty()) return message("Wähle einen Video- oder Tonclip aus")
+        val result = SpeedEdits.setSpeed(project.timeline, ids, speed, frameRate) ?: run {
+            if (project.timeline.tracks.any { t -> t.isLocked && t.clips.any { it.id in ids } }) lockedMessage()
+            return
+        }
+        applyTimeline(result, coalesce = "speed:$ids")
+    }
+
+    fun setPreservePitch(preserve: Boolean) {
+        val project = _uiState.value.project ?: return
+        val clip = _uiState.value.speedClip ?: return
+        val ids = effectiveSelection().filterTo(mutableSetOf()) { id -> project.timeline.findClip(id)?.let(SpeedEdits::supports) == true }
+        SpeedEdits.setSpeed(project.timeline, ids, clip.speed, frameRate, preservePitch = preserve)?.let { applyTimeline(it) }
+    }
+
+    // endregion
 
     // region Masken
 
@@ -2562,6 +2685,8 @@ class EditorViewModel(
     }
 
     companion object {
+        /** Längster Text, der beim Anlegen über „Text“ einem Videoclip zugeordnet wird. */
+        const val TEXT_FOR_CLIP_MAX_US = 10_000_000L
         private const val MAX_HISTORY = 100
         private const val COALESCE_WINDOW_MS = 1_500L
 

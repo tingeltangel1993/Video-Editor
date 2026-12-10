@@ -131,8 +131,8 @@ class AudioUiTest {
             assertEquals("auf Bildgrenze", Timecode.snapToFrame(dragged, fps), dragged)
             Log.i("DeviceTest", "Fade-Out per Griff: $dragged µs")
 
-            // Audio-Bereich öffnen
-            compose.onNode(hasText("Audio") and hasClickAction()).performClick()
+            // Tonclip ausgewählt → Audiowerkzeugleiste: „Lautstärke“ öffnet den Clip-Reiter
+            compose.onNode(hasText("Lautstärke") and hasClickAction()).performClick()
             compose.waitFor(hasTestTag("audio_clip_name"))
             assertEquals("Musik", compose.text("audio_clip_name"))
 

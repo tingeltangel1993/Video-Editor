@@ -219,7 +219,7 @@ fun TimelinePane(
     // Audio-Bereich geöffnet: die Spur des ausgewählten Audioclips (sonst A1) in den sichtbaren Bereich holen,
     // damit Fades, Lautstärkelinie und Keyframes beim Einstellen zu sehen sind.
     // Ebenso für Farbe/Effekte die Spur des ausgewählten Videoclips (sonst V1).
-    val laneType = when (state.activeCategory) {
+    val laneType = when (state.panelCategory) {
         ToolCategory.AUDIO -> TrackType.AUDIO
         ToolCategory.COLOR, ToolCategory.EFFECTS, ToolCategory.MASK -> TrackType.VIDEO
         // Keyframes: Spur des ausgewählten Clips (Bild oder Ton) sichtbar halten
@@ -1364,7 +1364,8 @@ private fun DrawScope.drawClip(
         val available = rect.right - textLeft - 4.dp.toPx()
         if (available > 16.dp.toPx() && rect.height > 14.dp.toPx()) {
             val text = textMeasurer.measure(
-                clip.name,
+                // Geändertes Tempo vorn sichtbar (schneller Überblick wie in Edits)
+                if (clip.speed != 1f) "${com.tingeltangel.videoeditor.core.model.SpeedEdits.label(clip.speed)} · ${clip.name}" else clip.name,
                 style = labelStyle,
                 overflow = TextOverflow.Ellipsis,
                 maxLines = 1,
@@ -1615,7 +1616,7 @@ private fun DrawScope.drawFilmstrip(clip: Clip, rect: Rect, viewport: TimelineVi
     for (tile in firstTile..lastTile) {
         val x = rect.left + tile * tileWidth
         if (x > rect.right) break
-        val centerUs = clip.sourceInUs + (((tile + 0.5f) * tileWidth) / viewport.pxPerSecond * 1_000_000f).toLong()
+        val centerUs = clip.sourceInUs + clip.sourceOffset((((tile + 0.5f) * tileWidth) / viewport.pxPerSecond * 1_000_000f).toLong())
         val frame = strip.frameIndexAt(centerUs, assetDurationUs)
         drawImage(
             image = strip.image,
@@ -1649,10 +1650,10 @@ private fun DrawScope.drawWaveform(
     val usPerPx = 1_000_000f / viewport.pxPerSecond
     while (x < end) {
         val offsetUs = ((x - rect.left) * usPerPx).toLong()
-        val from = clip.sourceInUs + offsetUs
+        val from = clip.sourceInUs + clip.sourceOffset(offsetUs)
         // Wellenform nach Clip-Lautstärke, Keyframes und Fades – so, wie sie zu hören ist
         val gain = clip.gainAt(clip.startUs + offsetUs)
-        val amplitude = waveform?.let { levelToDisplay(it.maxIn(from, from + (step * usPerPx).toLong()) * gain) }
+        val amplitude = waveform?.let { levelToDisplay(it.maxIn(from, from + clip.sourceOffset((step * usPerPx).toLong())) * gain) }
             ?: (placeholderAmplitude(seed, from) * gain.coerceAtMost(1f))
         val half = max(amplitude * maxHalf, 0.6f)
         drawLine(color, Offset(x, centerY - half), Offset(x, centerY + half), barWidth, cap = StrokeCap.Round)

@@ -119,7 +119,7 @@ fun PreviewPane(
                 clip != null -> {
                     val strip = media.filmstrips[clip.assetId]
                     if (strip != null) {
-                        val sourceUs = clip.sourceInUs + (playback.positionUs - clip.startUs)
+                        val sourceUs = clip.sourceInUs + clip.sourceOffset(playback.positionUs - clip.startUs)
                         val assetDuration = project.asset(clip.assetId)?.durationUs ?: clip.durationUs
                         ViewerFrame(strip, strip.frameIndexAt(sourceUs, assetDuration))
                     } else {

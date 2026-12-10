@@ -474,7 +474,7 @@ private fun MaskMapping.rotateHandle(m: ClipMask, distance: Float): Offset {
  */
 @Composable
 fun BoxScope.MaskOverlay(project: Project, state: EditorUiState, playback: PlaybackState, actions: EditorActions) {
-    if (state.activeCategory != ToolCategory.MASK) return
+    if (state.panelCategory != ToolCategory.MASK) return
     val clip = state.maskClip ?: return
     val position = playback.positionUs
     if (position < clip.startUs || position >= clip.endUs) return

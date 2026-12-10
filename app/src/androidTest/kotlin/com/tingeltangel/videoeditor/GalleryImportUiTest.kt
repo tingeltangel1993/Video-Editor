@@ -103,11 +103,7 @@ class GalleryImportUiTest {
         compose.waitForIdle()
     }
 
-    private fun tool(label: String) {
-        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(label))
-        compose.onNodeWithText(label).performClick()
-        compose.waitForIdle()
-    }
+    private fun tool(label: String) = compose.toolbarTool(label)
 
     @Test
     fun galleryPhotoPickerFilesEditAndShareIntoOpenProject() {

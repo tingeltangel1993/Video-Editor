@@ -183,8 +183,7 @@ class HomeImportUiTest {
             compose.onNodeWithTag("project_card_$withVideo").performClick()
             compose.waitFor(hasTestTag("timeline_tracks"), 15_000)
             Thread.sleep(1_000)
-            compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Vorschaubild"))
-            compose.onNode(hasText("Vorschaubild") and hasClickAction()).performClick()
+            compose.toolbarTool("Vorschaubild")
             compose.waitUntil(10_000) { File(posterDir, "$withVideo.key").readText() == "custom" }
             compose.onNodeWithContentDescription("Zurück").performClick()
             compose.waitFor(hasTestTag("home_grid"))

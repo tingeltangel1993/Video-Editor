@@ -167,6 +167,10 @@ class EditorActions(
     val onClearSelection: () -> Unit = {},
     val onToolClick: (EditorTool) -> Unit = {},
     val onCategoryClick: (ToolCategory) -> Unit = {},
+    /** Eintrag der kontextabhängigen Werkzeugleiste. */
+    val onToolbar: (ToolbarItem) -> Unit = {},
+    val onSpeed: (Float) -> Unit = {},
+    val onPreservePitch: (Boolean) -> Unit = {},
     val onToggleSafeAreas: () -> Unit = {},
     val onToggleTrackMuted: (String) -> Unit = {},
     val onToggleTrackLocked: (String) -> Unit = {},
@@ -371,6 +375,15 @@ fun EditorScreen(
                 }
             },
             onCategoryClick = viewModel::selectCategory,
+            onToolbar = { item ->
+                when (item) {
+                    ToolbarItem.MEDIA -> onOpenMediaPool()
+                    ToolbarItem.IMPORT -> importLauncher.open()
+                    else -> viewModel.onToolbar(item)
+                }
+            },
+            onSpeed = viewModel::setSpeed,
+            onPreservePitch = viewModel::setPreservePitch,
             onToggleSafeAreas = viewModel::toggleSafeAreas,
             onToggleTrackMuted = viewModel::toggleTrackMuted,
             onToggleTrackLocked = viewModel::toggleTrackLocked,
