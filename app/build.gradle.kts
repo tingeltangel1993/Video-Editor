@@ -56,6 +56,8 @@ android {
 
     packaging {
         resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+        // Native Bibliotheken (whisper.cpp, LAME) komprimiert in der APK: deutlich kleinerer Download
+        jniLibs { useLegacyPackaging = true }
     }
 }
 
