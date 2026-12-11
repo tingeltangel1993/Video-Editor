@@ -39,6 +39,8 @@ import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Vibration
+import androidx.compose.material.icons.rounded.GpsFixed
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.VideoLibrary
@@ -124,6 +126,8 @@ enum class ToolbarItem(
     COLOR("Farbe", Icons.Rounded.Palette, ToolCategory.COLOR),
     MASK("Maske", Icons.Rounded.CenterFocusWeak, ToolCategory.MASK),
     SPEED("Tempo", Icons.Rounded.Speed, ToolCategory.SPEED),
+    STABILIZE("Stabilisierung", Icons.Rounded.Vibration, ToolCategory.STABILIZE),
+    TRACKING("Tracking", Icons.Rounded.GpsFixed, ToolCategory.TRACKING),
 
     // Tonclip
     VOLUME("Lautstärke", Icons.AutoMirrored.Rounded.VolumeUp, ToolCategory.AUDIO, AudioTab.CLIP),
@@ -149,15 +153,18 @@ fun toolbarItems(state: EditorUiState, kind: SelectionKind = state.selectionKind
         if (state.hasClipboard) add(ToolbarItem.PASTE)
         add(ToolbarItem.POSTER)
     }
-    SelectionKind.VIDEO -> listOf(
-        ToolbarItem.CUT, ToolbarItem.AUDIO, ToolbarItem.TEXT_FOR_CLIP, ToolbarItem.EFFECTS,
-        ToolbarItem.KEYFRAMES, ToolbarItem.COLOR, ToolbarItem.MASK, ToolbarItem.SPEED,
-    )
+    SelectionKind.VIDEO -> buildList {
+        addAll(listOf(ToolbarItem.CUT, ToolbarItem.AUDIO, ToolbarItem.TEXT_FOR_CLIP, ToolbarItem.EFFECTS, ToolbarItem.KEYFRAMES, ToolbarItem.COLOR, ToolbarItem.MASK, ToolbarItem.SPEED))
+        // Stabilisierung nur für Video; Tracking auch für Bilder (Kopplung an ein Tracking)
+        if (state.motionClip != null) add(ToolbarItem.STABILIZE)
+        add(ToolbarItem.TRACKING)
+    }
     SelectionKind.AUDIO -> listOf(ToolbarItem.CUT, ToolbarItem.VOLUME, ToolbarItem.AUDIO_FX, ToolbarItem.KEYFRAMES, ToolbarItem.SPEED)
     SelectionKind.TEXT -> buildList {
         add(ToolbarItem.TEXT_EDIT)
         add(ToolbarItem.CUT)
         if (state.keyframeClips.isNotEmpty()) add(ToolbarItem.KEYFRAMES)
+        add(ToolbarItem.TRACKING)
     }
 }
 
@@ -380,6 +387,8 @@ private fun PanelContent(panel: ToolCategory, project: Project, state: EditorUiS
         ToolCategory.MASK -> MaskPanel(project, state, playback, actions, modifier)
         ToolCategory.CUT -> CutPanel(project, state, actions, modifier, singleRow = !scrollableAudio)
         ToolCategory.SPEED -> SpeedPanel(project, state, actions, modifier)
+        ToolCategory.STABILIZE -> StabilizePanel(project, state, actions, modifier)
+        ToolCategory.TRACKING -> TrackingPanel(project, state, playback, actions, modifier)
         ToolCategory.EDIT -> Unit
     }
 }

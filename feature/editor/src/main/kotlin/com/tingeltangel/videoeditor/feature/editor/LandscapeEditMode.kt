@@ -158,6 +158,7 @@ internal fun LandscapeFullscreenEditor(
                 overlay = {
                     TextDragOverlay(project, state, playback, actions)
                     MaskOverlay(project, state, playback, actions)
+                    TrackingOverlay(project, state, playback, actions)
                 },
                 saveFeedback = state.saveFeedback,
                 onSaveFeedbackShown = actions.onSaveFeedbackShown,

@@ -135,6 +135,11 @@ class MaskActions(
     val onStroke: (maskId: String, points: List<Float>, radius: Float, erase: Boolean) -> Unit = { _, _, _, _ -> },
     val onUndoStroke: (String) -> Unit = {},
     val onClearStrokes: (String) -> Unit = {},
+    /** Verdeckungsmaske (Vordergrund für gekoppelte Elemente). */
+    val onOccluder: (maskId: String, occluder: Boolean) -> Unit = { _, _ -> },
+    /** Maske folgt einem Tracking des Clips (null = nicht). */
+    val onTrack: (maskId: String, trackId: String?) -> Unit = { _, _ -> },
+    val onSeekAnchor: (String) -> Unit = {},
 )
 
 private fun shapeIcon(shape: MaskShape): ImageVector = when (shape) {
@@ -358,6 +363,32 @@ private fun EdgeControls(clip: Clip, m: ClipMask, positionUs: Long, mask: MaskAc
         }
         IconAction(Icons.Rounded.ArrowUpward, "Maske nach vorn", "mask_up") { mask.onMove(id, -1) }
         IconAction(Icons.Rounded.ArrowDownward, "Maske nach hinten", "mask_down") { mask.onMove(id, 1) }
+    }
+    // Räumliche Effekte mit Motion Tracking
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Verdeckungsmaske (Vordergrund)", style = MaterialTheme.typography.labelMedium, color = VeColors.TextSecondary)
+            Text("Verdeckt gekoppelte Texte/Grafiken statt den Clip auszuschneiden", style = MaterialTheme.typography.labelSmall, color = VeColors.TextTertiary)
+        }
+        Switch(checked = m.occluder, onCheckedChange = { on -> mask.onOccluder(id, on) }, modifier = Modifier.testTag("mask_occluder"))
+    }
+    if (clip.motionTracks.isNotEmpty()) {
+        Text("Folgt Tracking", style = MaterialTheme.typography.labelSmall, color = VeColors.TextTertiary)
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+            PillTab("Nein", m.trackId == null, "mask_track_none") { mask.onTrack(id, null) }
+            clip.motionTracks.forEach { t -> PillTab(t.name, m.trackId == t.id, "mask_track_${t.id}") { mask.onTrack(id, t.id) } }
+        }
+        if (m.trackId != null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Form am Ankerbild bearbeiten – dazwischen folgt sie der Fläche.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = VeColors.TextTertiary,
+                    modifier = Modifier.weight(1f),
+                )
+                PillTab("Zum Ankerbild", false, "mask_track_anchor") { mask.onSeekAnchor(id) }
+            }
+        }
     }
 }
 

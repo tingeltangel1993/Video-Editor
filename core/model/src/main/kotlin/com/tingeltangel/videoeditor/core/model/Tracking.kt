@@ -350,3 +350,72 @@ object MaskTracking {
         return mask.copy(centerX = 0f, centerY = 0f, width = 1f, height = 1f, rotation = 0f, skewX = 0f, skewY = 0f, points = points, strokes = strokes)
     }
 }
+
+/**
+ * Bearbeitung von Stabilisierung, Tracking-Ergebnissen und Kopplungen in der Timeline (rein
+ * funktional; gesperrte Spuren bleiben unverändert → null).
+ */
+object MotionEdits {
+    fun supportsMotion(clip: Clip) = clip.type == MediaType.VIDEO
+
+    /** Texte, Bilder und Videos lassen sich an ein Tracking koppeln. */
+    fun supportsLink(clip: Clip) = clip.type == MediaType.TEXT || clip.type == MediaType.IMAGE || clip.type == MediaType.VIDEO
+
+    fun update(timeline: Timeline, clipId: String, transform: (Clip) -> Clip): Timeline? {
+        val track = timeline.trackOf(clipId) ?: return null
+        if (track.isLocked) return null
+        val clip = track.clips.first { it.id == clipId }
+        val next = transform(clip)
+        if (next == clip) return null
+        return timeline.replaceTrack(track.copy(clips = track.clips.map { if (it.id == clipId) next else it }))
+    }
+
+    fun setStabilization(timeline: Timeline, clipId: String, change: (Stabilization) -> Stabilization): Timeline? = update(timeline, clipId) { clip ->
+        if (!supportsMotion(clip)) clip else clip.copy(stabilization = change(clip.stabilization ?: Stabilization()).clamped())
+    }
+
+    fun removeStabilization(timeline: Timeline, clipId: String): Timeline? = update(timeline, clipId) { it.copy(stabilization = null) }
+
+    /** Name für ein neues Tracking: „Fläche 2“ usw. */
+    fun nextName(clip: Clip, mode: TrackingMode): String {
+        var n = clip.motionTracks.count { it.mode == mode } + 1
+        while (clip.motionTracks.any { it.name == "${mode.label} $n" }) n++
+        return "${mode.label} $n"
+    }
+
+    fun addTrack(timeline: Timeline, clipId: String, track: MotionTrack): Timeline? = update(timeline, clipId) { clip ->
+        if (!supportsMotion(clip)) clip else clip.copy(motionTracks = clip.motionTracks + track)
+    }
+
+    fun updateTrack(timeline: Timeline, clipId: String, trackId: String, change: (MotionTrack) -> MotionTrack): Timeline? = update(timeline, clipId) { clip ->
+        clip.copy(motionTracks = clip.motionTracks.map { if (it.id == trackId) change(it) else it })
+    }
+
+    /** Tracking löschen; Kopplungen und Masken, die es benutzen, werden gelöst. */
+    fun removeTrack(timeline: Timeline, clipId: String, trackId: String): Timeline? {
+        var t = update(timeline, clipId) { clip ->
+            clip.copy(
+                motionTracks = clip.motionTracks.filterNot { it.id == trackId },
+                look = clip.look.copy(masks = clip.look.masks.map { if (it.trackId == trackId) it.copy(trackId = null) else it }),
+            )
+        } ?: return null
+        for (c in t.tracks.flatMap { it.clips }) {
+            if (c.trackLink?.clipId == clipId && c.trackLink.trackId == trackId) t = update(t, c.id) { it.copy(trackLink = null) } ?: t
+        }
+        return t
+    }
+
+    fun link(timeline: Timeline, elementId: String, link: TrackLink?): Timeline? = update(timeline, elementId) { clip ->
+        if (!supportsLink(clip) || link?.clipId == clip.id) clip else clip.copy(trackLink = link)
+    }
+
+    /** Elemente, die an ein Tracking gekoppelt sind. */
+    fun linkedElements(timeline: Timeline, clipId: String, trackId: String): List<Clip> =
+        timeline.tracks.flatMap { it.clips }.filter { it.trackLink?.clipId == clipId && it.trackLink.trackId == trackId }
+
+    /** Video-Clips mit Tracking-Ergebnissen, die sich zeitlich mit [element] überschneiden (zuerst). */
+    fun linkCandidates(timeline: Timeline, element: Clip): List<Clip> =
+        timeline.tracks.flatMap { it.clips }
+            .filter { it.id != element.id && it.motionTracks.isNotEmpty() }
+            .sortedByDescending { minOf(it.endUs, element.endUs) - maxOf(it.startUs, element.startUs) }
+}

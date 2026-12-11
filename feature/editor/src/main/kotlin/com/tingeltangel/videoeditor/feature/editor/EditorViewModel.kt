@@ -63,6 +63,18 @@ import com.tingeltangel.videoeditor.core.model.EffectTargets
 import com.tingeltangel.videoeditor.core.model.EffectType
 import com.tingeltangel.videoeditor.core.model.EqBand
 import com.tingeltangel.videoeditor.core.model.Clip
+import com.tingeltangel.videoeditor.core.model.MotionAnalysis
+import com.tingeltangel.videoeditor.core.model.MotionEdits
+import com.tingeltangel.videoeditor.core.model.MotionTrack
+import com.tingeltangel.videoeditor.core.model.Stabilization
+import com.tingeltangel.videoeditor.core.model.TrackEdits
+import com.tingeltangel.videoeditor.core.model.TrackFollow
+import com.tingeltangel.videoeditor.core.model.TrackLink
+import com.tingeltangel.videoeditor.core.model.TrackingMode
+import com.tingeltangel.videoeditor.engine.api.video.MotionOutcome
+import com.tingeltangel.videoeditor.engine.api.video.MotionState
+import com.tingeltangel.videoeditor.engine.api.video.MotionTask
+import com.tingeltangel.videoeditor.engine.api.video.TrackRequest
 import com.tingeltangel.videoeditor.core.model.ClipEdits
 import com.tingeltangel.videoeditor.core.model.MediaType
 import com.tingeltangel.videoeditor.engine.api.AudioStatus
@@ -184,6 +196,10 @@ data class EditorUiState(
     val saveStatus: SaveStatus = SaveStatus(),
     /** Rückmeldung für „Speichern“ von Hand (Aufnahme-Animation über der Vorschau); null = keine. */
     val saveFeedback: SaveFeedback? = null,
+    /** Stabilisierung: Vorher/Nachher in der Vorschau. */
+    val stabCompare: StabCompare = StabCompare.AFTER,
+    /** Gewähltes Tracking-Ergebnis im Bedienfeld „Tracking“. */
+    val selectedTrackId: String? = null,
     /** Mediendateien des Projekts, die nicht mehr lesbar sind (gelöscht, verschoben, Zugriff entzogen). */
     val missingMedia: List<MediaAsset> = emptyList(),
     val missingMediaDialog: Boolean = false,
@@ -307,14 +323,33 @@ data class EditorUiState(
             val timeline = project?.timeline ?: return null
             return selectedClipIds.mapNotNull { timeline.findClip(it) }.filter(SpeedEdits::supports).minWithOrNull(compareBy({ it.type != MediaType.VIDEO }, { it.startUs }))
         }
+
+    /** Videoclip für Stabilisierung und Tracking (erster ausgewählter Videoclip). */
+    val motionClip: Clip? get() = selectedVisualClips.firstOrNull { MotionEdits.supportsMotion(it) }
+
+    /** Element, das an ein Tracking gekoppelt werden kann (Text, Bild, Video). */
+    val linkElement: Clip?
+        get() {
+            val timeline = project?.timeline ?: return null
+            return selectedClipIds.mapNotNull { timeline.findClip(it) }.filter(MotionEdits::supportsLink).minByOrNull { if (it.type == MediaType.TEXT) 0 else 1 }
+        }
+
+    val selectedTrack: MotionTrack?
+        get() {
+            val tracks = motionClip?.motionTracks ?: return null
+            return tracks.firstOrNull { it.id == selectedTrackId } ?: tracks.lastOrNull()
+        }
 }
+
+/** Vorschau der Stabilisierung: nachher (normal), vorher, geteilt (links vorher). */
+enum class StabCompare(val label: String) { AFTER("Nachher"), BEFORE("Vorher"), SPLIT("Geteilt") }
 
 /** Art der Auswahl in der Timeline und die Bedienfelder, die dazu gehören. */
 enum class SelectionKind(val categories: Set<ToolCategory>) {
     NONE(setOf(ToolCategory.EDIT, ToolCategory.AUDIO, ToolCategory.TEXT)),
-    VIDEO(setOf(ToolCategory.EDIT, ToolCategory.CUT, ToolCategory.AUDIO, ToolCategory.TEXT, ToolCategory.EFFECTS, ToolCategory.KEYFRAMES, ToolCategory.COLOR, ToolCategory.MASK, ToolCategory.SPEED)),
+    VIDEO(setOf(ToolCategory.EDIT, ToolCategory.CUT, ToolCategory.AUDIO, ToolCategory.TEXT, ToolCategory.EFFECTS, ToolCategory.KEYFRAMES, ToolCategory.COLOR, ToolCategory.MASK, ToolCategory.SPEED, ToolCategory.STABILIZE, ToolCategory.TRACKING)),
     AUDIO(setOf(ToolCategory.EDIT, ToolCategory.CUT, ToolCategory.AUDIO, ToolCategory.KEYFRAMES, ToolCategory.SPEED)),
-    TEXT(setOf(ToolCategory.EDIT, ToolCategory.CUT, ToolCategory.TEXT, ToolCategory.KEYFRAMES)),
+    TEXT(setOf(ToolCategory.EDIT, ToolCategory.CUT, ToolCategory.TEXT, ToolCategory.KEYFRAMES, ToolCategory.TRACKING)),
 }
 
 /** Reiter der Farbkorrektur. */
@@ -387,6 +422,9 @@ class EditorViewModel(
 
     /** KI-Zwischenbilder: Rechenwerk, Verfügbarkeit, Fortschritt der Vorschau je Clip. */
     val interpolationStatus: StateFlow<com.tingeltangel.videoeditor.engine.api.video.InterpolationStatus> = engine.interpolation.status
+
+    /** Bewegungsanalyse (Stabilisierung, Tracking): Fortschritt und Ergebnis. */
+    val motionState: StateFlow<MotionState> = engine.motion.state
 
     private val pendingSave = java.util.concurrent.atomic.AtomicReference<Project?>(null)
     /** Stand beim „Speichern“ von Hand (eigener Platz, damit kein automatisches Speichern ihn verdrängt). */
@@ -1413,6 +1451,13 @@ class EditorViewModel(
         val studio = state.studio
         if (studio == null) {
             studioReference = null
+            val clip = state.motionClip
+            if (state.stabCompare != StabCompare.AFTER && state.activeCategory == ToolCategory.STABILIZE && clip?.stabilization != null) {
+                // Vorher: derselbe Stand ohne Stabilisierung dieses Clips
+                val before = MotionEdits.update(project.timeline, clip.id) { it.copy(stabilization = null) }?.let { project.copy(timeline = it) } ?: project
+                if (state.stabCompare == StabCompare.BEFORE) return before
+                studioReference = before
+            }
             return project
         }
         val ids = state.selectedVisualClips.mapTo(mutableSetOf()) { it.id }
@@ -2054,6 +2099,236 @@ class EditorViewModel(
 
     // endregion
 
+    // region Stabilisierung
+
+    private fun motionClipOrMessage(): Clip? = _uiState.value.motionClip ?: run {
+        message("Wähle zuerst einen Videoclip aus")
+        null
+    }
+
+    /** Einstellungen ändern (legt die Stabilisierung an); ohne Analyse startet sie automatisch. */
+    fun setStabilization(coalesce: String? = null, change: (Stabilization) -> Stabilization) {
+        val project = _uiState.value.project ?: return
+        val clip = motionClipOrMessage() ?: return
+        val result = MotionEdits.setStabilization(project.timeline, clip.id, change) ?: run {
+            if (project.timeline.trackOf(clip.id)?.isLocked == true) lockedMessage()
+            return
+        }
+        applyTimeline(result, coalesce = coalesce?.let { "stab:${clip.id}:$it" })
+        val updated = result.findClip(clip.id)?.stabilization
+        if (updated != null && updated.strength > 0f && !analysisCovers(result.findClip(clip.id)!!)) analyzeStabilization()
+    }
+
+    private fun analysisCovers(clip: Clip): Boolean =
+        clip.stabilization?.analysis?.covers(clip.sourceInUs, clip.sourceInUs + clip.sourceDurationUs) == true
+
+    /** Kamerabewegung (neu) messen – im Hintergrund, die Bearbeitung bleibt möglich. */
+    fun analyzeStabilization() {
+        val project = _uiState.value.project ?: return
+        val clip = motionClipOrMessage() ?: return
+        val running = motionState.value
+        if (running is MotionState.Running && running.task == MotionTask.Stabilize(clip.id)) return
+        engine.motion.stabilize(project, clip.id) { analysis -> applyAnalysis(clip.id, analysis) }
+    }
+
+    /** Messergebnis übernehmen (ohne eigenen Rückgängig-Schritt: es ist Teil der Einstellung). */
+    private fun applyAnalysis(clipId: String, analysis: MotionAnalysis) {
+        val project = _uiState.value.project ?: return
+        val result = MotionEdits.update(project.timeline, clipId) { c ->
+            c.copy(stabilization = (c.stabilization ?: Stabilization()).copy(analysis = analysis))
+        } ?: return
+        commit(project.copy(timeline = result))
+    }
+
+    fun removeStabilization() {
+        val project = _uiState.value.project ?: return
+        val clip = motionClipOrMessage() ?: return
+        if (motionState.value.let { it is MotionState.Running && it.task.clipId == clip.id }) engine.motion.stop()
+        MotionEdits.removeStabilization(project.timeline, clip.id)?.let { applyTimeline(it) }
+        setStabCompare(StabCompare.AFTER)
+    }
+
+    fun setStabCompare(mode: StabCompare) {
+        _uiState.update { it.copy(stabCompare = mode) }
+        syncVideo()
+    }
+
+    // endregion
+
+    // region Motion Tracking
+
+    fun selectTrack(id: String) = _uiState.update { it.copy(selectedTrackId = id) }
+
+    /** Quellzeit des Clips am Abspielkopf (außerhalb: nächster Rand). */
+    private fun sourceAtPlayhead(clip: Clip): Long {
+        val t = playheadFrame().coerceIn(clip.startUs, clip.endUs - 1)
+        return clip.sourceAt(t)
+    }
+
+    /** Neuen Tracking-Bereich am Abspielkopf anlegen (Bildmitte, danach im Bild verschieben). */
+    fun addTrack(mode: TrackingMode) {
+        val project = _uiState.value.project ?: return
+        val clip = motionClipOrMessage() ?: return
+        val aspect = project.asset(clip.assetId)?.aspectRatio ?: project.settings.resolution.aspectRatio
+        val track = MotionTrack(
+            id = newId(), name = MotionEdits.nextName(clip, mode), mode = mode,
+            refUs = sourceAtPlayhead(clip), refQuad = TrackEdits.defaultQuad(mode, aspect).toList(), aspect = aspect,
+        )
+        val result = MotionEdits.addTrack(project.timeline, clip.id, track) ?: return lockedMessage()
+        applyTimeline(result)
+        _uiState.update { it.copy(selectedTrackId = track.id) }
+        if (playheadFrame() !in clip.startUs until clip.endUs) seekTo(clip.startUs)
+        message("${mode.label}: Bereich im Bild auf das Ziel ziehen, dann „Vorwärts“ oder „Rückwärts“ verfolgen")
+    }
+
+    /**
+     * Bereich am Abspielkopf setzen: ohne Ergebnisse wird der markierte Bereich verschoben, sonst
+     * ist es eine manuelle Korrektur (Ausgangspunkt für erneutes Tracking).
+     */
+    fun setTrackQuad(quad: FloatArray, coalesce: String?) {
+        val project = _uiState.value.project ?: return
+        val clip = _uiState.value.motionClip ?: return
+        val track = _uiState.value.selectedTrack ?: return
+        if (motionState.value is MotionState.Running) engine.motion.stop()
+        val at = sourceAtPlayhead(clip)
+        val result = MotionEdits.updateTrack(project.timeline, clip.id, track.id) { t ->
+            if (t.frameCount == 0) t.copy(refUs = at, refQuad = quad.toList()) else TrackEdits.correct(t, at, quad)
+        } ?: return
+        applyTimeline(result, coalesce = coalesce?.let { "trackquad:${track.id}:$it" })
+    }
+
+    fun setTrackSearchRadius(radius: Float) {
+        val project = _uiState.value.project ?: return
+        val clip = _uiState.value.motionClip ?: return
+        val track = _uiState.value.selectedTrack ?: return
+        MotionEdits.updateTrack(project.timeline, clip.id, track.id) { it.copy(searchRadius = radius.coerceIn(0.01f, 0.2f)) }
+            ?.let { applyTimeline(it, coalesce = "trackradius:${track.id}") }
+    }
+
+    private var trackingDirection = true
+
+    /**
+     * Verfolgen ab dem Abspielkopf (vorwärts bis zum Clipende bzw. rückwärts bis zum Anfang).
+     * Ergebnisse jenseits des Startpunkts werden ersetzt; die Vorschau läuft mit.
+     */
+    fun startTracking(forward: Boolean) {
+        val project = _uiState.value.project ?: return
+        val clip = motionClipOrMessage() ?: return
+        val track = _uiState.value.selectedTrack ?: return message("Lege zuerst einen Tracking-Bereich an")
+        if (project.timeline.trackOf(clip.id)?.isLocked == true) return lockedMessage()
+        val start = sourceAtPlayhead(clip)
+        val startQuad = if (track.frameCount == 0) track.refQuad.toFloatArray() else track.quadAt(start)
+        // Referenzansicht: zuletzt von Hand gesetzter Bereich, der dem Start am nächsten liegt
+        val keys = buildList {
+            add(track.refUs to track.refQuad.toFloatArray())
+            val times = com.tingeltangel.videoeditor.core.model.Packed.ints(track.times)
+            val flags = com.tingeltangel.videoeditor.core.model.Packed.ints(track.flags)
+            for (i in times.indices) if (flags.getOrElse(i) { 1 } == MotionTrack.FLAG_MANUAL) add(times[i].toLong() to track.quadAt(times[i].toLong()))
+        }
+        val template = keys.minByOrNull { kotlin.math.abs(it.first - start) }!!
+        val limit = if (forward) clip.sourceInUs + clip.sourceDurationUs else clip.sourceInUs
+        // Ein Rückgängig-Schritt für den ganzen Lauf
+        pushHistory(project.timeline)
+        val cleared = MotionEdits.updateTrack(project.timeline, clip.id, track.id) { TrackEdits.clearBeyond(if (it.frameCount == 0) it.copy(refUs = start) else it, start, forward) }
+        if (cleared != null) commit(project.copy(timeline = cleared))
+        trackingDirection = forward
+        engine.motion.track(
+            TrackRequest(
+                project = _uiState.value.project ?: project, clipId = clip.id, trackId = track.id, mode = track.mode, forward = forward,
+                startUs = start, startQuad = startQuad, templateUs = template.first, templateQuad = template.second, limitUs = limit,
+            ),
+        ) { frames -> applyTrackFrames(clip.id, track.id, frames) }
+    }
+
+    /** Laufende Ergebnisse übernehmen (ohne weitere Rückgängig-Schritte) und den Abspielkopf mitführen. */
+    private fun applyTrackFrames(clipId: String, trackId: String, frames: Map<Long, Pair<FloatArray, Int>>) {
+        val project = _uiState.value.project ?: return
+        val result = MotionEdits.updateTrack(project.timeline, clipId, trackId) { TrackEdits.merge(it, frames) } ?: return
+        commit(project.copy(timeline = result))
+        val clip = result.findClip(clipId) ?: return
+        val last = if (trackingDirection) frames.keys.max() else frames.keys.min()
+        val timelineUs = clip.startUs + clip.timelineOffset(last - clip.sourceInUs)
+        if (!playback.value.isPlaying) seekTo(timelineUs.coerceIn(clip.startUs, clip.endUs - 1))
+    }
+
+    fun stopTracking() = engine.motion.stop()
+
+    /** Fortsetzen in der zuletzt gewählten Richtung ab dem Abspielkopf (nach Pause oder Korrektur). */
+    fun resumeTracking() = startTracking(trackingDirection)
+
+    fun resetTrack() {
+        val project = _uiState.value.project ?: return
+        val clip = _uiState.value.motionClip ?: return
+        val track = _uiState.value.selectedTrack ?: return
+        engine.motion.stop()
+        MotionEdits.updateTrack(project.timeline, clip.id, track.id) { TrackEdits.reset(it) }?.let { applyTimeline(it) }
+    }
+
+    fun deleteTrack() {
+        val project = _uiState.value.project ?: return
+        val clip = _uiState.value.motionClip ?: return
+        val track = _uiState.value.selectedTrack ?: return
+        engine.motion.stop()
+        val linked = MotionEdits.linkedElements(project.timeline, clip.id, track.id).size
+        MotionEdits.removeTrack(project.timeline, clip.id, track.id)?.let { applyTimeline(it) }
+        _uiState.update { it.copy(selectedTrackId = null) }
+        message("„${track.name}“ gelöscht" + if (linked > 0) " – $linked Kopplung(en) gelöst" else "")
+    }
+
+    /** Ergebnis als neues Tracking kopieren (z. B. um eine Variante zu verfolgen). */
+    fun duplicateTrack() {
+        val project = _uiState.value.project ?: return
+        val clip = _uiState.value.motionClip ?: return
+        val track = _uiState.value.selectedTrack ?: return
+        val copy = track.copy(id = newId(), name = MotionEdits.nextName(clip, track.mode))
+        MotionEdits.addTrack(project.timeline, clip.id, copy)?.let { applyTimeline(it) }
+        _uiState.update { it.copy(selectedTrackId = copy.id) }
+    }
+
+    // endregion
+
+    // region Kopplung an Tracking
+
+    /** Ausgewähltes Element (Text, Bild, Video) an ein Tracking koppeln – Anker ist der Abspielkopf. */
+    fun linkToTrack(clipId: String, trackId: String, follow: TrackFollow) {
+        val project = _uiState.value.project ?: return
+        val element = _uiState.value.linkElement ?: return message("Wähle einen Text, ein Bild oder ein Video aus")
+        val target = project.timeline.findClip(clipId) ?: return
+        val track = target.motionTracks.firstOrNull { it.id == trackId } ?: return
+        if (track.frameCount == 0) message("„${track.name}“ ist noch nicht verfolgt – das Element folgt, sobald Ergebnisse da sind")
+        val anchor = sourceAtPlayhead(target)
+        val result = MotionEdits.link(project.timeline, element.id, TrackLink(clipId, trackId, anchor, follow)) ?: return lockedMessage()
+        applyTimeline(result)
+        message("An „${track.name}“ gekoppelt – Lage zum jetzigen Bild bleibt, danach folgt es der Bewegung")
+    }
+
+    fun setLinkFollow(follow: TrackFollow) = updateLink { it.copy(follow = follow) }
+
+    fun setLinkOcclusion(enabled: Boolean) = updateLink { it.copy(occlusion = enabled) }
+
+    /** Anker neu setzen: die jetzige Lage des Elements gilt ab dem Bild am Abspielkopf. */
+    fun reanchorLink() {
+        val project = _uiState.value.project ?: return
+        val link = _uiState.value.linkElement?.trackLink ?: return
+        val target = project.timeline.findClip(link.clipId) ?: return
+        updateLink { it.copy(anchorUs = sourceAtPlayhead(target)) }
+    }
+
+    fun unlink() {
+        val project = _uiState.value.project ?: return
+        val element = _uiState.value.linkElement ?: return
+        MotionEdits.link(project.timeline, element.id, null)?.let { applyTimeline(it) }
+    }
+
+    private fun updateLink(change: (TrackLink) -> TrackLink) {
+        val project = _uiState.value.project ?: return
+        val element = _uiState.value.linkElement ?: return
+        val link = element.trackLink ?: return
+        MotionEdits.link(project.timeline, element.id, change(link))?.let { applyTimeline(it) }
+    }
+
+    // endregion
+
     // region Masken
 
     /** Bedienfeld „Maske“ öffnen (braucht einen ausgewählten Video- oder Bildclip). */
@@ -2121,6 +2396,29 @@ class EditorViewModel(
             return
         }
         applyTimeline(result, coalesce = coalesce?.let { "mask:$maskId:$it:${playheadFrame()}" })
+    }
+
+    /** Maske als Verdeckungsmaske (Vordergrund für gekoppelte Elemente) bzw. normale Maske. */
+    fun setMaskOccluder(maskId: String, occluder: Boolean) {
+        val project = _uiState.value.project ?: return
+        val clip = _uiState.value.maskClip ?: return
+        MaskEdits.update(project.timeline, clip.id, maskId) { it.copy(occluder = occluder) }?.let { applyTimeline(it) }
+        if (occluder) message("Verdeckungsmaske: schneidet nicht dieses Video aus, sondern verdeckt daran gekoppelte Texte und Grafiken")
+    }
+
+    /** Maske einem Tracking des Clips folgen lassen (Anker = Bild am Abspielkopf) bzw. lösen. */
+    fun setMaskTrack(maskId: String, trackId: String?) {
+        val project = _uiState.value.project ?: return
+        val clip = _uiState.value.maskClip ?: return
+        val anchor = sourceAtPlayhead(clip)
+        MaskEdits.update(project.timeline, clip.id, maskId) { it.copy(trackId = trackId, trackAnchorUs = anchor) }?.let { applyTimeline(it) }
+    }
+
+    /** Zum Ankerbild einer mitgeführten Maske springen (dort wird ihre Form bearbeitet). */
+    fun seekToMaskAnchor(maskId: String) {
+        val clip = _uiState.value.maskClip ?: return
+        val mask = clip.look.masks.firstOrNull { it.id == maskId } ?: return
+        seekTo(clip.startUs + clip.timelineOffset(mask.trackAnchorUs - clip.sourceInUs))
     }
 
     /** Keyframe einer Masken-Eigenschaft am Abspielkopf setzen bzw. entfernen. */

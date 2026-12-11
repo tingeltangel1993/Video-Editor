@@ -279,6 +279,8 @@ class EditorActions(
     val text: TextActions = TextActions(),
     /** Masken des ausgewählten Clips. */
     val mask: MaskActions = MaskActions(),
+    /** Stabilisierung, Motion Tracking, Kopplung. */
+    val motion: MotionActions = MotionActions(),
 )
 
 @Composable
@@ -550,6 +552,31 @@ fun EditorScreen(
                 onStroke = viewModel::addMaskStroke,
                 onUndoStroke = viewModel::undoMaskStroke,
                 onClearStrokes = viewModel::clearMaskStrokes,
+                onOccluder = viewModel::setMaskOccluder,
+                onTrack = viewModel::setMaskTrack,
+                onSeekAnchor = viewModel::seekToMaskAnchor,
+            ),
+            motion = MotionActions(
+                state = viewModel.motionState,
+                onStabilization = { coalesce, change -> viewModel.setStabilization(coalesce, change) },
+                onAnalyze = viewModel::analyzeStabilization,
+                onRemoveStabilization = viewModel::removeStabilization,
+                onCompare = viewModel::setStabCompare,
+                onAddTrack = viewModel::addTrack,
+                onSelectTrack = viewModel::selectTrack,
+                onTrackQuad = viewModel::setTrackQuad,
+                onTrack = viewModel::startTracking,
+                onStop = viewModel::stopTracking,
+                onResume = viewModel::resumeTracking,
+                onReset = viewModel::resetTrack,
+                onDuplicateTrack = viewModel::duplicateTrack,
+                onDeleteTrack = viewModel::deleteTrack,
+                onSearchRadius = viewModel::setTrackSearchRadius,
+                onLink = viewModel::linkToTrack,
+                onLinkFollow = viewModel::setLinkFollow,
+                onLinkOcclusion = viewModel::setLinkOcclusion,
+                onReanchor = viewModel::reanchorLink,
+                onUnlink = viewModel::unlink,
             ),
         )
     }
@@ -885,6 +912,7 @@ private fun PortraitEditor(
             overlay = {
                 TextDragOverlay(project, state, playback, actions)
                 MaskOverlay(project, state, playback, actions)
+                TrackingOverlay(project, state, playback, actions)
             },
             saveFeedback = state.saveFeedback,
             onSaveFeedbackShown = actions.onSaveFeedbackShown,
@@ -975,6 +1003,7 @@ private fun LandscapeEditor(
                     overlay = {
                 TextDragOverlay(project, state, playback, actions)
                 MaskOverlay(project, state, playback, actions)
+                TrackingOverlay(project, state, playback, actions)
             },
             saveFeedback = state.saveFeedback,
             onSaveFeedbackShown = actions.onSaveFeedbackShown,

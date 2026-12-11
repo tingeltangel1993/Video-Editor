@@ -30,6 +30,8 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Vibration
+import androidx.compose.material.icons.rounded.GpsFixed
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.Timeline
@@ -51,6 +53,8 @@ enum class ToolCategory(val label: String, val icon: ImageVector) {
     KEYFRAMES("Keyframes", Icons.Rounded.Animation),
     COLOR("Farbe", Icons.Rounded.Palette),
     SPEED("Tempo", Icons.Rounded.Speed),
+    STABILIZE("Stabilisierung", Icons.Rounded.Vibration),
+    TRACKING("Tracking", Icons.Rounded.GpsFixed),
 }
 
 /**
