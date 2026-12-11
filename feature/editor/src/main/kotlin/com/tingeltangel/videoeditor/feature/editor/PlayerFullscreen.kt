@@ -11,7 +11,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -117,7 +117,28 @@ internal fun FullscreenPlayer(
         modifier
             .fillMaxSize()
             .background(Color.Black)
-            .testTag("player_fullscreen"),
+            .testTag("player_fullscreen")
+            // Tippen ins Bild: Bedienelemente ein/aus. Als äußerster Empfänger im letzten Durchgang:
+            // nur ein echter Tipp (ohne Bewegung), den kein Bedienelement verarbeitet hat (Schaltflächen,
+            // Schieberegler), schaltet um – unabhängig davon, wie die Berührung auf die Ebenen verteilt wird.
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)
+                    var handled = down.isConsumed
+                    var moved = false
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Final)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (change.isConsumed) handled = true
+                        if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) moved = true
+                        if (!change.pressed) break
+                    }
+                    if (!handled && !moved) {
+                        interactions++
+                        controlsVisible = !controlsVisible
+                    }
+                }
+            },
     ) {
         PreviewPane(
             project = project,
@@ -129,17 +150,11 @@ internal fun FullscreenPlayer(
             framed = false,
             modifier = Modifier.fillMaxSize(),
         )
-        // Tippen ins Bild: Bedienelemente ein/aus (liegt unter den Bedienelementen)
+        // Bildfläche (Ziel für Tipps ins Bild; ausgewertet am äußeren Rahmen)
         Box(
             Modifier
                 .fillMaxSize()
-                .testTag("player_surface")
-                .pointerInput(Unit) {
-                    detectTapGestures(onTap = {
-                        interactions++
-                        controlsVisible = !controlsVisible
-                    })
-                },
+                .testTag("player_surface"),
         )
         AnimatedVisibility(
             visible = controlsVisible,
@@ -234,8 +249,8 @@ private fun PlayerControls(project: Project, playback: PlaybackState, actions: E
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 900.dp)
-                    // Der Regler reicht bis nah an den Bildschirmrand: ohne Ausnahme würde ein Ziehen vom
-                    // linken Ende die System-Zurück-Geste auslösen und das Vollbild schließen
+                    // Der Regler reicht bis nah an den Bildschirmrand: bei Gestennavigation soll ein Ziehen
+                    // vom linken Ende den Regler bewegen, nicht die System-Zurück-Geste auslösen
                     .systemGestureExclusion()
                     .testTag("player_seek"),
             )

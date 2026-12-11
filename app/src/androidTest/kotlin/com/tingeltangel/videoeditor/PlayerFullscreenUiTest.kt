@@ -223,6 +223,10 @@ class PlayerFullscreenUiTest {
             log("Wiedergabe ab Bild 0 bis Pause: Bild $played")
             assertTrue("Wiedergabe lief ($played Bilder)", played >= 60L)
             assertTrue("Bedienelemente nach Pause sichtbar", compose.onAllNodes(hasTestTag("player_controls")).fetchSemanticsNodes().isNotEmpty())
+            // Ziehen über das Bild ist kein Tipp: Bedienelemente bleiben
+            compose.onNodeWithTag("player_surface").performTouchInput { swipe(Offset(width * 0.3f, height * 0.4f), Offset(width * 0.6f, height * 0.45f), 250) }
+            compose.waitForIdle()
+            assertTrue("Ziehen schaltet nicht um", compose.onAllNodes(hasTestTag("player_controls")).fetchSemanticsNodes().isNotEmpty())
             // Tipp ins Bild in der Pause: aus und wieder ein
             compose.onNodeWithTag("player_surface").performTouchInput { click(Offset(width / 2f, height * 0.4f)) }
             compose.waitUntil(3_000) { compose.onAllNodes(hasTestTag("player_controls")).fetchSemanticsNodes().isEmpty() }
