@@ -1,23 +1,25 @@
 # Video Editor – Projektstatus
 
-**Version:** 1.8.0 (kontextabhängige Werkzeugleiste im Stil von „Edits“, Clip-Tempo mit Tonhöhenerhalt)
+**Version:** 1.9.0 (Tempo 10–400 % überarbeitet, KI-Frame-Interpolation für Zeitlupe mit RIFE v4.6)
 **Stand:** 10.12.2026
 **Plattform:** Android 8.0+ (minSdk 26, targetSdk 35) · Kotlin 2.1 · Jetpack Compose (Material 3) · Media3 1.6 · NDK 27 (whisper.cpp, LAME)
 
 ---
 
-## Aktuelle Version 1.8.0 auf einen Blick
+## Aktuelle Version 1.9.0 auf einen Blick
 
 | | |
 |---|---|
-| **APK** | Vorab-Release **`build-112`** im Repository `tingeltangel1993/Video-Editor`, Datei **`VideoEditor-112.apk`** (Version 1.8.0) – <https://github.com/tingeltangel1993/Video-Editor/releases/download/build-112/VideoEditor-112.apk> |
-| **Gebaut von** | CI-Lauf 112, Commit `b38fe6e` |
-| **Prüfsumme** | SHA-256 `79e224551c7b8190ebb8f5395ea0ef91aac9f84ff9cd86d4e0768fdec4f17f14` (13 665 775 Byte) |
-| **Paket** | `com.tingeltangel.videoeditor`, versionCode 20, versionName 1.8.0, minSdk 26, targetSdk 35, R8-verkleinert, ca. 14 MB |
+| **APK** | Vorab-Release **`build-119`** im Repository `tingeltangel1993/Video-Editor`, Datei **`VideoEditor-119.apk`** (Version 1.9.0) – <https://github.com/tingeltangel1993/Video-Editor/releases/download/build-119/VideoEditor-119.apk> |
+| **Gebaut von** | CI-Lauf 119, Commit `9256619` |
+| **Prüfsumme** | SHA-256 `45418a42b6edc69d048db9860dec8e86a8f9b68a6dd06d11cc204f724280af26` (32 296 432 Byte) |
+| **Paket** | `com.tingeltangel.videoeditor`, versionCode 21, versionName 1.9.0, minSdk 26, targetSdk 35, R8-verkleinert, **ca. 32 MB** (vorher 14 MB: RIFE-Modell 10,6 MB und Bibliothek `libvevfi.so` mit ncnn je Architektur) |
 | **Signatur** | APK Signature Scheme v2, öffentlicher Vorschau-Schlüssel `keystore/preview.jks` (nicht für den Play Store); installiert sich als Update über alle 1.x-Versionen, Projekte bleiben erhalten |
 | **Installationsprüfung** | In jedem CI-Lauf automatisch: `apksigner verify`, `adb install -r` → „Success“, Kaltstart der `MainActivity` ohne Absturz (`Release-Pruefung-<Nr>.txt`) |
-| **Tests** | 213 Unit-Tests (JVM), 117 Screenshot-Zustände (Paparazzi), **87 von 87 Gerätetests bestanden** auf dem Emulator (Android 10, x86_64) – **nicht** auf dem Samsung Galaxy S23 Ultra (siehe „Bekannte Einschränkungen“) |
+| **Tests** | 222 Unit-Tests (JVM), 118 Screenshot-Zustände (Paparazzi), **94 von 94 Gerätetests bestanden** auf dem Emulator (Android 10, x86_64, nur CPU) – **nicht** auf dem Samsung Galaxy S23 Ultra (siehe „Bekannte Einschränkungen“) |
 
+**Version 1.8.0** (Werkzeugleiste im Edits-Stil) liegt als `VideoEditor-112.apk` im Vorab-Release `build-112`
+(SHA-256 `79e224551c7b8190ebb8f5395ea0ef91aac9f84ff9cd86d4e0768fdec4f17f14`).
 **Version 1.7.0** (Masken) liegt als `VideoEditor-104.apk` im Vorab-Release `build-104`
 (SHA-256 `ca015101a1b1779895703a0fb39b880a6933f20f2b8c7b70b975dac51b2a114d`).
 **Version 1.6.0** (Texteditor, automatische Untertitel, Exportformate) liegt als `VideoEditor-101.apk` im Vorab-Release
@@ -42,7 +44,7 @@ veröffentlicht bei Erfolg `VideoEditor-<Version>.apk` als „Latest release“.
 nur Software-Encoder). Auf echter Hardware ist die App noch nicht gemessen worden – siehe
 „Bekannte Einschränkungen“.
 
-## Funktionsübersicht (Stand 1.8.0, tatsächlich geprüft)
+## Funktionsübersicht (Stand 1.9.0, tatsächlich geprüft)
 
 ✅ = funktioniert und ist durch automatische Tests auf dem Emulator belegt · ⚠️ = funktioniert mit
 Einschränkung · ⛔ = nur als Platzhalter vorhanden (siehe unten)
@@ -68,7 +70,8 @@ Einschränkung · ⛔ = nur als Platzhalter vorhanden (siehe unten)
 | **Audio-/Videosynchronisation** | ✅ | Vorschau: Bild folgt der Audio-Uhr (gemessen 0 bis −12 ms nach 5 min Wiedergabe); Export: Ton auf das Sample genau (−12 Samples bei 44,1 kHz, über 70 s ohne Drift) | `LongProjectDeviceTest`, `ExportDeviceTest` |
 | **Export** | ⚠️ | Container und Audio-Export siehe oben; MP4, H.264 (H.265 wenn vorhanden), AAC, 1080p/4K/individuell, 16:9/9:16/1:1, 24–60 fps, Bitrate, Fortschritt, Restzeit, Abbruch, Mediathek, Vordergrund-Dienst; Abtastrate (44,1/48 kHz) und Mono/Stereo wählbar. **„Originalquelle“** übernimmt Auflösung, Seitenverhältnis, Bildrate, Codec, Videobitrate, Abtastrate, Kanäle und Audiobitrate aus der Datei des Hauptvideos (nächstbeste Einstellung mit Begründung) – der Export verwendet sie nachweislich. Auf dem Emulator nur H.264 bis 1080p | `ExportDeviceTest`, `ExportUiTest`, `ExportOriginalSourceUiTest`, `OriginalSourceTest`, `LongProjectDeviceTest` |
 | **Werkzeugleiste (Edits-Stil)** | ✅ | **Eine** Leiste an fester Position unten (quer: senkrecht am Rand bzw. als Raster in der Werkzeugspalte), die der Auswahl der Timeline folgt und animiert wechselt – die alte blendet ganz aus, bevor die neue erscheint, nie zwei gleichzeitig. **Keine Auswahl:** Medien, Importieren, Text, Untertitel, Audio, Teilen, Löschen, (Einfügen), Vorschaubild. **Video-/Bildclip:** Schnitt, Audio, Text, Effekte, Keyframes, Farbe, Maske, Tempo. **Audioclip:** Schnitt, Lautstärke, Audioeffekte, Keyframes, Tempo (keine Farbe, keine Maske). **Textclip:** Text, Schnitt, Keyframes. Bedienfelder öffnen sich über der Leiste und schließen beim erneuten Antippen; ein nicht passendes Bedienfeld schließt sich beim Auswahlwechsel automatisch. „Text“ ohne Auswahl legt einen Text am Abspielkopf an, mit Videoclip einen Text über genau diesem Clip (ab dem Abspielkopf bzw. Clipanfang, höchstens 10 s) | `ToolbarUiTest` (Tests 1–8, hoch und quer), Paparazzi |
-| **Tempo** | ⚠️ | Je Video- und Audioclip 0,25× bis 4× (Voreinstellungen und stufenloser Regler, bildgenau); der Quellausschnitt bleibt, die Länge ändert sich, spätere Clips derselben Spur rücken nach. **Tonhöhe erhalten** (Zeitdehnung WSOLA) oder abschaltbar (Varispeed, Ton höher/tiefer). Gilt in Vorschau (Bild und Ton), Wellenform, Filmstreifen, Export und Audio-Export; Teilen, Trimmen, Keyframes und Übergänge rechnen mit dem Tempo. Einschränkungen siehe unten | `SpeedTest`, `TimeStretchTest`, `SpeedDeviceTest`, `ToolbarUiTest` |
+| **Tempo** | ✅ | Je Video- und Tonclip **10 % bis 400 %**, Standard 100 % (jeder neue Clip, bestehende Projekte unverändert). Stufen 10/20/25/33/50/75/100/125/150/200/300/400 %, 100 % hervorgehoben; stufenloser Regler (1 %) und Eingabefeld; „100 %“ setzt zurück; der Wert steht im Bedienfeld und auf dem Clip in der Timeline („50 % · Name“). Länge = Quelle ÷ Tempo (50 % → doppelt, 400 % → ein Viertel), bildgenau; spätere Clips der Spur und deren verknüpfter Ton rücken nach, nichts wird überschrieben. **Tonhöhe beibehalten** je Clip (WSOLA) oder Tonhöhe ändert sich mit (Varispeed). Wirkt in Vorschau (Bild und Ton), Timeline und Export; gespeichert im Projekt | `SpeedTest`, `TimeStretchTest`, `SpeedDeviceTest`, `InterpolationDeviceTest` (Synchronität), `SpeedUiTest` |
+| **KI-Frame-Interpolation** | ⚠️ | Je Videoclip schaltbar („KI-Frame-Interpolation“ im Tempo-Bedienfeld, „KI“ auf dem Clip). Bei Zeitlupe berechnet **RIFE v4.6** (neuronales Netz für Zwischenbilder, über ncnn; GPU per Vulkan, sonst CPU) jedes fehlende Bild zur genauen Zeit zwischen zwei Quellbildern; Quellbilder bleiben unverändert, bei Szenenwechseln wird das nächste Quellbild gezeigt. Export rechnet jedes Bild in voller Qualität; die Vorschau rechnet im Hintergrund und speichert die Bilder zwischen. Auf dem Emulator gemessen: deutlich näher an der echten Bewegung als Bildwiederholung oder Überblenden; **auf dem S23 Ultra ungeprüft** (Einschränkungen siehe unten) | `InterpolationDeviceTest`, `InterpolationTimingTest`, `SpeedUiTest` |
 | **Masken** | ✅ | Werkzeug **„Maske“** in der Clip-Werkzeugleiste, sobald ein Video- oder Bildclip ausgewählt ist. **Rechteck, Quadrat, Kreis, Ellipse** direkt in der Vorschau bearbeiten: verschieben, Größe (Eckgriffe, zwei Finger), Breite/Höhe getrennt (Seitengriffe → Kreis wird Ellipse), Drehung (Griff, zwei Finger), Verzerrung (Scherung), **jeden Kontrollpunkt einzeln** (Rechteck → unregelmäßiges Viereck), Punkte einfügen/löschen, Ecke/rund; duplizieren, löschen, Reihenfolge. **Freihand:** Pinsel, Radiergummi, Pinselgröße, letzten Strich zurück, alles löschen und neu zeichnen, nachträglich weiter malen oder als Ganzes verschieben/skalieren/drehen. **Kante:** weiche Kante (Übergangsbreite) und Kantenhärte stufenlos, Deckkraft, Umkehren. Bis zu 8 Masken je Clip (Hinzufügen/Abziehen/Schnittmenge). **Keyframes** für Position, Größe, Drehung, Form (Kontrollpunkte) und weiche Kante. Echte Alpha-Maske in der GPU-Pipeline – gleiche Berechnung in Vorschau und Export, gespeichert im Projekt | `MaskTest`, `MaskDeviceTest`, `MaskUiTest`, `FileProjectRepositoryTest`, Paparazzi |
 | **Texteditor** | ✅ | Beliebig viele Textclips auf eigenen Textspuren (T1, T2 …) über allen Videospuren: anlegen, Text bearbeiten, verschieben, trimmen, teilen, löschen, Undo. Frei positionieren durch Ziehen im Vorschaubild oder per Regler; Größe, Schrift- und Hintergrundfarbe, Ausrichtung, fett/kursiv/unterstrichen, Deckkraft, Umrandung, Schatten, Zeilen- und Zeichenabstand, maximale Breite. Ein-/Ausblenden (Fade, Slide, Zoom, Schreibmaschine) und Keyframes für Position, Größe, Drehung und Deckkraft. Gleiche Darstellung in Vorschau und Export | `TextTest`, `TextDeviceTest`, `TextUiTest`, `FormatsExportDeviceTest`, Paparazzi |
 | **Schriften** | ✅ | Arial (als metrisch gleiche Arimo), Roboto, Montserrat, Open Sans, Lato, Oswald, Bebas Neue, Poppins – mitgeliefert, Auswahl mit Live-Vorschau des eigenen Texts; eigene TTF/OTF-Dateien importierbar (Dateiprüfung) | `TextDeviceTest` |
@@ -153,8 +156,66 @@ Minute, A1–A4 Töne in 4-s-Clips (A1 mit Lautstärke-Keyframes, A2 mit EQ und 
 | 1.6.0 | **Texteditor** (Textspuren, Formatierung, acht Schriften plus eigene, Animationen, Keyframes, Ziehen im Bild), **Untertitel** (eigene Spur, Bearbeitungsfenster, globaler Stil, SRT, Einbrennen), **automatische Untertitel** (whisper.cpp auf dem Gerät, Download nur nach Zustimmung), **Exportformate** MP4/MOV/MKV/WebM mit H.264/H.265/AV1/VP9 und **reiner Audio-Export** MP3/WAV |
 | 1.7.0 | **Masken**: Rechteck, Quadrat, Kreis, Ellipse und Freihand (Pinsel/Radierer) je Clip, direkt in der Vorschau bearbeitbar (Lage, Größe, Breite/Höhe, Drehung, Verzerrung, einzelne Kontrollpunkte), weiche Kante und Kantenhärte, Deckkraft, Umkehren, mehrere Masken (Hinzufügen/Abziehen/Schnittmenge), Keyframes für Position, Größe, Drehung, Form und weiche Kante; echte Alpha-Maske auf der GPU in Vorschau und Export |
 | **1.8.0** | **Kontextabhängige Werkzeugleiste** im Stil von Instagram „Edits“: eine Leiste statt zwei Menüreihen, die je nach Auswahl (keine, Video, Audio, Text) animiert an derselben Stelle wechselt; „Text“ in beiden Varianten; Schnittwerkzeuge als flache Reihe. **Tempo** je Clip (0,25×–4×) mit Tonhöhenerhalt (WSOLA) oder Varispeed, in Vorschau und Export |
+| **1.9.0** | **Tempo** überarbeitet (10–400 %, zwölf Stufen, Eingabefeld, Zurücksetzen, genaue Werte, verknüpfte Partner rücken mit) und **KI-Frame-Interpolation** für Zeitlupe (RIFE v4.6 über ncnn, Vulkan-GPU oder CPU, Szenenwechsel-Erkennung, Vorschau-Zwischenspeicher, voller Exportqualität) |
 
 ## 2. Was funktioniert
+
+### Tempo und KI-Frame-Interpolation (neu in 1.9.0)
+
+**Geschwindigkeit.** `Clip.speed` speichert genau den gewählten Wert (0,1–4; 1 = Standard).
+Die Länge auf der Timeline ist Quelle ÷ Tempo, auf die nächste Bildgrenze gerundet; den genauen
+Quellabschnitt merkt sich der Clip (`Clip.sourceSpanUs`), damit Umstellen nichts wandern lässt
+(100 % → 33 % → 100 % ergibt genau die Ausgangslänge, auch bei krummen Importlängen). Bild, Ton,
+Keyframes, Übergänge, Teilen, Trimmen, Filmstreifen und Wellenform rechnen ausschließlich über
+`Clip.sourceOffset`/`timelineOffset` – für späteres **Speed Ramping** (Tempo-Keyframes) müssen nur
+diese beiden Abbildungen durch das Integral der Tempokurve ersetzt werden. **Schnittlogik:**
+spätere Clips der Spur rücken um die Längenänderung nach (Ripple), ebenso deren verknüpfte Partner
+auf anderen Spuren (Bild + Ton bleiben synchron; ein Paar zählt nur einmal); andere Spuren und
+Überlagerungen bleiben stehen; würde etwas überlappen oder liegt eine betroffene Spur gesperrt, ändert
+sich nichts (Hinweis in der App). Vorschau-Dekoder springen bei hohem Tempo zum nächsten
+Schlüsselbild, wenn sie zurückfallen, statt alle Bilder dazwischen zu dekodieren.
+
+**Ton.** Unverändert aus 1.8.0, jetzt 10–400 %: „Tonhöhe beibehalten“ (WSOLA-Zeitdehnung) oder
+Varispeed; die KI-Interpolation hat keinen Einfluss auf den Ton.
+
+**Verwendete Technologie für Zwischenbilder.**
+
+| | |
+|---|---|
+| **Verfahren** | **RIFE v4.6** (Real-Time Intermediate Flow Estimation, Huang et al.) – ein neuronales Netz, das den Bewegungsfluss zwischen zwei Bildern *lernt* (inkl. Verdeckungen) und das Zwischenbild für beliebige Zeitpunkte t synthetisiert. Das ist **echte KI-Interpolation**: Bewegungsrichtung und -geschwindigkeit, Form bewegter Objekte, Kamerabewegung und Übergänge schätzt das trainierte Netz, nicht eine handgeschriebene Blockvergleichs- oder Optical-Flow-Formel |
+| **Klassischer optischer Fluss** | Geprüft, **nicht eingebaut**: Verfahren wie Farnebäck/DIS (z. B. über OpenCV) schätzen Bewegung je Pixel aus Helligkeitsverläufen und verzerren die Bilder; sie scheitern an Verdeckungen, sich kreuzenden Bewegungen und feinen Strukturen sichtbarer als RIFE und hätten eine zweite große Bibliothek erfordert. Auch einfaches Überblenden wird **nicht** verwendet (Doppelkonturen, siehe Messung) |
+| **Laufzeit** | ncnn 20240820 (Tencent, BSD-3, fertig gebaute Android-Bibliothek mit fester Prüfsumme) und der RIFE-Code aus rife-ncnn-vulkan (nihui, MIT), eingebunden als `libvevfi.so` (arm64-v8a und x86_64); Modell `flownet` (10,6 MB) liegt in der App und wird einmalig in den App-Speicher entpackt – **komplett auf dem Gerät, ohne Internet** |
+| **Hardwarebeschleunigung** | **GPU über Vulkan**, wenn vorhanden (auf dem S23 Ultra: Adreno 740) – die Rechenkerne werden zur Laufzeit übersetzt; Software-Vulkan (SwiftShader, llvmpipe) zählt nicht und führt zur CPU. Sonst **CPU** auf den großen Kernen (OpenMP). Die **NPU wird nicht genutzt**: ncnn hat keinen Zugang zur Hexagon-NPU; das wäre nur mit ONNX Runtime + QNN/NNAPI oder TFLite möglich (andere Modellformate, deutlich größer, in diesem Projekt nicht umgesetzt). Der GPU-Rechenweg wurde auf dem Entwicklungsrechner mit lavapipe (Software-Vulkan) gegen den CPU-Weg geprüft (max. Abweichung 3/255, Mittel 0,08 – fp16-Rundung) |
+| **Rechengröße** | Export: längste Kante bis 1920 px (GPU) bzw. 1280 px (CPU; Speicher ~1,3 GB bei 1080p auf der CPU gemessen); Vorschau 960 px (GPU) bzw. 640 px (CPU) |
+
+**Ablauf.** Für jedes Ausgabebild bestimmt das Tempo die Quellzeit; aus den echten Zeitstempeln der
+Datei (auch bei variabler Bildrate) folgt, ob sie auf einem Quellbild liegt (± 2 % → Quellbild
+unverändert) oder zwischen zwei (Anteil t → Zwischenbild). Die Zahl der Zwischenbilder ergibt sich
+so automatisch aus Tempo und Projekt-Bildrate (30-fps-Quelle in 30-fps-Projekt: 50 % → jedes zweite
+Bild neu, 25 % → drei von vier, 10 % → neun von zehn; 120-fps-Quelle bei 25 %: keine). Die beiden
+Quellbilder kommen über denselben GPU-Dekoderweg wie die Vorschau (gleiche Farben) und werden beim
+fortlaufenden Rechnen nur einmal dekodiert. **Szenenwechsel** (Helligkeitshistogramm > 0,3 und mittlere
+Differenz > 30): kein Mischbild zweier Szenen, sondern das zeitlich nächste Quellbild.
+**Export:** jedes Bild zur genauen Quellzeit neu in voller Rechengröße, unabhängig von der Vorschau.
+**Vorschau:** Standbild sofort berechnet; Wiedergabe zeigt zwischengespeicherte Zwischenbilder
+(JPEG, `cache/interpolation`, je Datei/Tempo/Bildrate/Größe, höchstens 1,5 GB, älteste zuerst
+gelöscht), fehlende rechnet ein Hintergrund-Thread (eigener GL-Kontext, niedrige Priorität)
+abschnittsweise ab der Abspielposition – bis dahin herkömmliche Zeitlupe; der Fortschritt steht im
+Tempo-Bedienfeld.
+
+**Messung auf dem Emulator** (Testvideo 640 × 360, 30 fps: Kameraschwenk, schnelle gemusterte
+Scheibe, drehender Arm, zwei sich kreuzende Quadrate; Referenz = dieselbe Szene mit 120 fps
+gerendert; 25 % → jedes Ausgabebild hat eine echte Referenz; PSNR, höher = näher an der Wahrheit):
+
+| Verfahren | ganzes Bild | bewegte Objekte |
+|---|---|---|
+| **KI (RIFE v4.6)** | **34,1 dB** | **31,0 dB** |
+| Überblenden der Nachbarbilder | 33,0 dB | 29,0 dB |
+| Wiederholung (herkömmlich, ohne KI) | 31,1 dB | 26,9 dB |
+
+Quellbilder in der KI-Ausgabe gleich der herkömmlichen Ausgabe (PSNR 40,8 / 55,6 / 42,8 dB – nur Kodierrauschen). Bildvergleich:
+`vfi_vergleich_25prozent.png` (Referenz / KI / Wiederholung / Überblenden) in den
+Geräte-Screenshots – KI ohne Doppelkonturen am Arm und an den Quadraten.
 
 ### Werkzeugleiste und Tempo (neu in 1.8.0)
 
@@ -184,7 +245,7 @@ auf schmalen Geräten), lässt sich die Leiste schieben.
   4-spaltiges Raster über dem Bedienfeld (Querformat-Projekte). Die frühere Werkzeugreihe unter der
   Timeline entfällt – Vorschau und Timeline bekommen den Platz.
 
-**Tempo.** `Clip.speed` (0,25–4) und `Clip.preservePitch` im Projektmodell; alte Projekte laden
+**Tempo.** (1.8.0; seit 1.9.0 10–400 %, siehe oben) `Clip.speed` und `Clip.preservePitch` im Projektmodell; alte Projekte laden
 mit 1×. Die Quellzeit eines Zeitpunkts ist `sourceIn + (t − start) · speed`; `SpeedEdits.setSpeed`
 lässt den Quellausschnitt gleich, setzt das Clipende bildgenau neu und schiebt spätere Clips
 derselben Spur um die Längenänderung (gesperrte Spuren: keine Änderung). Teilen, Trimmen,
@@ -771,6 +832,7 @@ UI (Compose) ──Aktion──▶ ViewModel ──ClipEdits/TimelineOps──�
 
 | Ebene | Inhalt |
 |---|---|
+| **Neu in 1.9.0 (JVM)** | `SpeedTest` (9 Tests: u. a. 50/200/400/10/25/150/33 % → richtige Länge, Stufen und Prozent-Anzeige, 100 % → 33 % → 1,37 → 10 % → … → 100 % ergibt genau die Ausgangslänge, getrimmter Clip behält seine gekürzte Quelle, verknüpfte Paare rücken genau einmal nach, verknüpfter Ton späterer Clips rückt mit, blockierender Clip → keine Änderung, KI je Videoclip), `InterpolationTimingTest` (4 Tests: Zwischenbild-Zeitpunkte bei 25 %, Anteil neuer Bilder bei 50/33/25/10 % und keine bei 60/120-fps-Quellen, variable Bildrate, Szenenwechsel-Schwellen), `TimeStretchTest` zusätzlich 400 %, 33 % und 10 % |
 | **Neu in 1.8.0 (JVM)** | `SpeedTest` (5 Tests: 2× halbiert die Länge, langsamer schiebt spätere Clips, Bildraster und Grenzen 0,25–4×, Teilen/Trimmen/Keyframes folgen dem Tempo, Beschriftung und gesperrte Spuren), `TimeStretchTest` (4 Tests: Tonhöhe bleibt bei 2×, 0,5×, 1,5× und 0,75× – gemessene Grundfrequenz unverändert, Pegel ±1 dB, Anfang nicht ausgeblendet; Varispeed verdoppelt die Tonhöhe; Zeitlage ±45 ms ohne Drift; Quellschlüssel und Planpositionen) |
 | **Neu in 1.7.0 (JVM)** | `MaskTest` (12 Tests: Rechteck → Viereck über einzelne Ecken, Scherung und Umkehrabbildung, Kreis rund (< 0,1 %) und Kreis → Ellipse, Standardformen, Punkte einfügen/löschen/rund, Pinsel/Radierer/Strich zurück/löschen/neu, Striche folgen der Maske, Kantenkurve und Grenzen, Animation aller Masken-Eigenschaften inkl. Form-Keyframes und Punkt einfügen, Duplizieren mit Keyframes und Löschen mit Aufräumen, Kopieren/Einfügen von Form-Keyframes, gesperrte Spur/Ton/Look-Einfügen), `FileProjectRepositoryTest.masksStrokesAndMaskKeyframesRoundTrip` |
 | **Neu in 1.6.0 (JVM)** | `TextTest` (12 Tests: Textclips anlegen/ändern, Stilgrenzen, Fade/Slide/Zoom/Schreibmaschine, Lage und Keyframes, Untertitel aus Segmenten mit Zeilenumbrüchen und Ersetzen im Bereich, Teilen an der Wortgrenze, Zusammenfügen, Verschieben, Zeiten setzen, globaler/eigener Stil, SRT schreiben und lesen inkl. Umlaute und mehrzeilig, Spurreihenfolge S1/T/V/A), `ExportTest`/`OriginalSourceTest` (Container–Codec-Tabelle, Audio-Export-Einstellungen, Größenschätzung, Dateiendungen), `MatroskaTest` (3 Tests: EBML-Struktur, NAL-Umwandlung und avcC/hvcC/av1C, WAV-Köpfe 16/24/32f), `FileProjectRepositoryTest.textsSubtitlesAndTheirStylesRoundTrip` |
@@ -781,6 +843,21 @@ UI (Compose) ──Aktion──▶ ViewModel ──ClipEdits/TimelineOps──�
 | **Gerätetests (Emulator, Android 10)** | Mit echten, per ffmpeg erzeugten Dateien in allen 7 Formaten (`app/src/androidTest/assets/media`). Siehe unten. |
 
 **Gerätetests im Detail**
+
+- **Neu in 1.9.0:**
+  - `InterpolationDeviceTest` (Exporte gegen die 120-fps-Referenz, Testmedien aus
+    `tools/testmedia/make_interpolation_media.py`):
+    - 25 % mit/ohne KI (Tests 12, 14, 15): Werte siehe Tabelle oben; Export 4,8 s (144 Bilder) mit KI 18,8 s (108 Zwischenbilder, Ø 128 ms je Bild, höchstens 689 MB Prozessspeicher), ohne KI 2,1 s; ohne KI je Quellbild viermal dasselbe Bild, mit KI jedes Bild neu.
+    - Szenenwechsel: die Bilder zwischen alter und neuer Szene sind Quellbilder (PSNR 42,5 / 57,5 / 67,4 dB zum nächsten Quellbild), kein Mischbild.
+    - 50 %, 20 %, 10 % (Test 13): richtige Länge und Bildzahl, keine wiederholten Bilder (50 %: 24 Bilder/811 ms, 20 %: 30 Bilder/1003 ms, 10 %: 60 Bilder/2005 ms; am bewegten Objekt ändert sich jedes Bild, die ersten Bilder zusätzlich direkt aus dem Renderer geprüft, weil der Software-Encoder des Emulators die ersten P-Bilder glättet).
+    - Synchronität (Test 11): Blitz und 1-kHz-Ton im Testvideo bei 50 %, 200 %, 50 % mit KI und 10 % im Export: Blitz/Ton bei 966/1000 ms (50 %, erwartet 1000), 266/272 ms (200 %, erwartet 250), 966/1000 ms (50 % mit KI), 4833/4810 ms (10 %, erwartet 5000; ein Quellbild = 333 ms) – Bild und Ton jeweils innerhalb eines Ausgabe- bzw. Quellbilds.
+    - Längerer Clip (Test 16): 3-s-Clip bei 25 % (12,1 s, 363 Bilder, 640 × 360) mit KI 55,1 s, ohne 3,8 s; Prozessspeicher 648 → höchstens 708 MB, kein Absturz.
+    - Vorschau: Hintergrund füllt den Zwischenspeicher (25 Bilder in 3,5 s; Standbild an der Scheibe 35,4 dB mit KI gegen 23,7 dB ohne).
+  - `SpeedUiTest` (per Touch, Tests 1–10, 12, 15): neu importierte Clips stehen auf 100 % (Anzeige „Standard“),
+    Stufen 50/200/400/10 % mit Länge und nachrückendem Folgeclip im gespeicherten Projekt, eigener Wert 137 % im
+    Eingabefeld, Tonhöhe beibehalten aus/an, KI an bei 50 % (Status „RIFE …“), zweiter Clip auf 200 % direkt dahinter
+    ohne Überlappung, App neu gestartet → Werte unverändert, KI aus, „100 %“ setzt zurück. Bildschirmfotos `105_…`–`109_…`.
+  - Weiterhin grün: `SpeedDeviceTest` (2× Bild und Ton), `ToolbarUiTest` (Tempo über die Leiste).
 
 - **Neu in 1.8.0:**
   - `ToolbarUiTest` (per Touch, Tests 1–8 der Anforderung): (1) Projekt ohne Auswahl → nur die
@@ -1193,15 +1270,37 @@ Store-Veröffentlichung ist er durch einen geheimen Schlüssel zu ersetzen.
 
 ## 6. Bekannte Einschränkungen
 
+- **KI-Frame-Interpolation nicht auf dem Samsung Galaxy S23 Ultra geprüft (Test 17 offen):** Alle
+  Messungen stammen vom Emulator **ohne GPU** – RIFE lief dort auf 2 CPU-Kernen (im Mittel 120–130 ms je Zwischenbild, überwiegend bei 640 × 360).
+  Auf dem S23 Ultra soll die Adreno-740-GPU über Vulkan rechnen; dieser Weg ist nur auf dem
+  Entwicklungsrechner mit Software-Vulkan auf Gleichheit geprüft, **Geschwindigkeit, Speicher und
+  Wärme auf dem Gerät sind nicht gemessen**. Schlägt Vulkan dort fehl, rechnet die App auf der CPU
+  (langsam, aber gleiches Ergebnis).
+- **KI-Interpolation – Grenzen:** RIFE ist kein Zaubermittel: sehr schnelle Bewegung (deutlich mehr als
+  etwa ein Zehntel der Bildbreite zwischen zwei Quellbildern), starke Bewegungsunschärfe, dünne
+  Strukturen (Haare, Gitter), sich kreuzende oder verdeckende Bewegungen können Verzerrungen und
+  „schwimmende“ Kanten zeigen – das Testvideo deckt Schwenk, schnelle Scheibe, Arm und kreuzende
+  Quadrate ab, nicht echte Personen oder Haare. Die Szenenwechsel-Erkennung ist eine Schwelle
+  (Histogramm/Differenz): sehr harte Blenden gelten als Schnitt (dann Quellbild statt Zwischenbild),
+  ein Schnitt zwischen sehr ähnlichen Motiven kann unerkannt bleiben. Keine NPU; kein TTA-/UHD-Modus
+  von RIFE (doppelte Rechenzeit). Quellen über der Rechengröße (z. B. 4K) werden bei aktiver
+  KI-Interpolation für den ganzen Clip in der Rechengröße (1920 bzw. 1280 px) ausgegeben und
+  hochskaliert. Export mit KI dauert ein Vielfaches (Emulator, 640 × 360: 4,8 s Video 18,8 s statt 2,1 s; 12 s Video 55 s statt 4 s).
+- **Vorschau mit KI:** Während der Wiedergabe zeigt die Vorschau Zwischenbilder erst, wenn der
+  Hintergrund sie berechnet hat (Fortschritt im Bedienfeld); davor die herkömmliche Zeitlupe. Der
+  Zwischenspeicher belegt bis zu 1,5 GB im Cache.
+- **APK-Größe:** ca. 32 MB statt 14 MB (Modell und ncnn).
 - **Werkzeugleiste und Tempo (1.8.0) nicht auf dem Samsung Galaxy S23 Ultra geprüft:** Bedienung,
   Animation und Platzverhältnisse wurden auf dem Emulator (1080 × 2400, 411 dp breit – so breit wie
   das S23 Ultra) und in Paparazzi-Screenshots (hoch und quer) geprüft, nicht auf dem Gerät selbst.
-- **Tempo – Grenzen:** 0,25× bis 4×, konstant je Clip (keine Tempo-Rampen/Keyframes). Die
+- **Tempo – Grenzen:** 10 % bis 400 %, konstant je Clip (keine Tempo-Rampen/Keyframes; die Architektur ist vorbereitet). Die
   Zeitdehnung (WSOLA) verschmiert kurze Anschläge um bis zu etwa 43 ms, bei Musik mit harten
   Transienten hörbar; es gibt keine Drift. Die Tonfassung für ein neues Tempo wird einmal berechnet
   (Fortschritt in der Statusanzeige) – bis sie fertig ist, ist der Clip in der Vorschau stumm; der
-  Export wartet darauf. Nachrücken nur auf derselben Spur (verknüpfter Ton auf seiner Spur, andere
-  Spuren bleiben stehen). Standbilder und Texte haben kein Tempo.
+  Export wartet darauf. Bei 10 % mit „Tonhöhe beibehalten“ klingt Ton deutlich verwaschen
+  (zehnfache Dehnung). Nachrücken: eigene Spur und Spuren verknüpfter Partner; andere Spuren bleiben
+  stehen. Standbilder und Texte haben kein Tempo. Die Länge ist auf Bilder gerundet; bei sehr kurzen
+  Clips weicht die wirkliche Dauer daher um bis zu ein halbes Bild vom rechnerischen Wert ab.
 - **Sporadische Testfehler (Emulator):** In den Zwischenläufen 105–111 schlugen vereinzelt ältere,
   zeitkritische Tests fehl, die im nächsten Lauf ohne Änderung wieder bestanden (`SfxLibraryUiTest`
   beim zweiten Anhören, `ColorUiTest` GPU-Vorschau sofort, `HomeImportUiTest` Vorschaubild nach
@@ -1328,7 +1427,7 @@ Store-Veröffentlichung ist er durch einen geheimen Schlüssel zu ersetzen.
 - **Nur auf dem Emulator geprüft.** Alle Messungen stammen aus dem Android-10-Emulator mit
   Software-Grafik (SwiftShader) und Software-Encodern. Echte Geräte (Hardware-Dekoder/-Encoder,
   GPU-Treiber verschiedener Hersteller, Android 8/9 und 11–15) sind nicht getestet.
-- **Nicht vorhanden** (Platzhalter siehe oben): Text/Titel/Untertitel, Clip-Tempo, Clip ersetzen,
+- **Nicht vorhanden** (Platzhalter siehe oben): Clip ersetzen,
   Proxy-Medien, Aufnahme/Voiceover, Bildstabilisierung, Projekt duplizieren.
 - **Oberfläche bei langen Projekten:** Während der Wiedergabe wird der Editor in jedem Bild neu
   zusammengesetzt (Positionsanzeige). Mit 900 Clips bleibt das auf dem Emulator flüssig genug
