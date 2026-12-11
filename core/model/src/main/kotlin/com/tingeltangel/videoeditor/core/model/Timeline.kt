@@ -173,10 +173,16 @@ data class Clip(
     /**
      * Tempo (Video und Ton): 1 = 100 % (Standard), 2 = doppelt so schnell (halbe Länge auf der
      * Timeline), 0,5 = halb so schnell. Die Quelle wird mit dieser Rate durchlaufen – siehe
-     * [sourceOffset]. Gespeichert wird das genaue Verhältnis Quellabschnitt / Timeline-Länge
-     * (siehe [SpeedEdits.setSpeed]), damit wiederholtes Umstellen nichts verschiebt.
+     * [sourceOffset]. Gespeichert wird genau der gewählte Wert (z. B. 2,0 für 200 %).
      */
     val speed: Float = 1f,
+    /**
+     * Genauer Quellabschnitt beim letzten Tempowechsel (die Länge auf der Timeline ist auf Bilder
+     * gerundet, Länge × Tempo weicht daher um Bruchteile eines Bilds ab). So führt 100 % → 33 % →
+     * 100 % wieder genau zur Ausgangslänge. Nur gültig, solange er zur Länge passt (nach Trimmen
+     * oder Teilen nicht mehr) – siehe [SpeedEdits.setSpeed].
+     */
+    val sourceSpanUs: Long? = null,
     /** Ton: bei geändertem Tempo Tonhöhe erhalten (Time-Stretch) statt mitzuändern. */
     val preservePitch: Boolean = true,
     /**

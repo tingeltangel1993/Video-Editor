@@ -156,6 +156,20 @@ class InterpolationDeviceTest {
         return Bitmap.createBitmap(out, a.width, a.height, Bitmap.Config.ARGB_8888)
     }
 
+    /** Mittlere Abweichung im Rechteck. */
+    private fun madRegion(a: Bitmap, b: Bitmap, x0: Int, y0: Int, x1: Int, y1: Int): Double {
+        val pa = pixels(a)
+        val pb = pixels(b)
+        var sum = 0L
+        var n = 0
+        for (y in max(0, y0) until min(a.height, y1)) for (x in max(0, x0) until min(a.width, x1)) {
+            val i = y * a.width + x
+            for (s in intArrayOf(16, 8, 0)) sum += abs(((pa[i] shr s) and 0xFF) - ((pb[i] shr s) and 0xFF))
+            n += 3
+        }
+        return sum / max(1, n).toDouble()
+    }
+
     /** Bewegte Bereiche der Testszene zur Zeit [t] (Sekunden): Name → (x0, y0, x1, y1). */
     private fun regions(t: Double): Map<String, IntArray> {
         val cx = (60 + 180 * t).toInt()
@@ -302,7 +316,16 @@ class InterpolationDeviceTest {
             val n = frameCount(uri)
             val all = frames(uri, (0 until n).toList())
             val steps = (0 until n - 1).map { mad(all.getValue(it), all.getValue(it + 1)) }
-            val repeats = steps.count { it < REPEAT }
+            // Wiederholung erkennen am bewegten Objekt (Scheibe), nicht am ganzen Bild: bei 20 % ändert
+            // sich der langsam geschwenkte Hintergrund je Bild kaum
+            val diskSteps = (0 until n - 1).map { k ->
+                val t = (200_000 + (k * fps.frameDurationUs * speed).toLong()) / 1e6
+                val r = regions(t).getValue("Scheibe").map { it / 2 }
+                madRegion(all.getValue(k), all.getValue(k + 1), r[0], r[1], r[2], r[3])
+            }
+            if (speed == 0.2f) for (k in 0..2) TestMedia.saveBitmap(all.getValue(k), "vfi_20prozent_bild_$k")
+            log("${(speed * 100).toInt()} %: Änderung an der Scheibe je Bild ${diskSteps.joinToString { "%.2f".format(it) }}")
+            val repeats = diskSteps.count { it < REPEAT_OBJECT }
             log("${(speed * 100).toInt()} %: ${n} Bilder (${durationMs(uri)} ms, erwartet ${expectedUs / 1000} ms), Export $ms ms, wiederholte Bilder $repeats, Bildänderung je Bild ${steps.joinToString { "%.2f".format(it) }}")
             assertEquals((expectedUs / fps.frameDurationUs).toDouble(), n.toDouble(), 1.0)
             assertEquals("keine wiederholten Bilder bei ${speed * 100} %", 0, repeats)
@@ -509,6 +532,9 @@ class InterpolationDeviceTest {
     private companion object {
         /** Mittlere Bildänderung darunter: dasselbe Bild noch einmal (nur Kodierrauschen, gemessen 0,001–0,04). */
         const val REPEAT = 0.1
+
+        /** Dasselbe am bewegten Objekt: dort ändert sich jedes neue Bild deutlich. */
+        const val REPEAT_OBJECT = 0.3
     }
 
     // endregion

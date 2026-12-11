@@ -38,10 +38,10 @@ object SpeedEdits {
 
     /**
      * Setzt das Tempo der Clips [clipIds] (der Aufrufer erweitert um verknüpfte Partner) auf
-     * [speed]. [preservePitch] bzw. [interpolate] = null lassen die Einstellung unverändert. Die
-     * neue Länge wird auf Bildgrenzen gerundet; gespeichert wird das genaue Verhältnis von
-     * Quellabschnitt zu Länge, damit die Quelle exakt bleibt (100 % → 33 % → 100 % ergibt wieder
-     * die Ausgangslänge). Null, wenn nichts geändert wurde, eine Spur gesperrt ist oder Clips sich
+     * [speed]. [preservePitch] bzw. [interpolate] = null lassen die Einstellung unverändert. Das
+     * Tempo wird genau so gespeichert; die neue Länge wird auf Bildgrenzen gerundet, der genaue
+     * Quellabschnitt gemerkt ([Clip.sourceSpanUs]) – 100 % → 33 % → 100 % ergibt wieder genau die
+     * Ausgangslänge. Null, wenn nichts geändert wurde, eine Spur gesperrt ist oder Clips sich
      * überlappen würden.
      */
     fun setSpeed(
@@ -70,15 +70,23 @@ object SpeedEdits {
                 val updated = if (sameSpeed && !(target == 1f && clip.speed != 1f)) {
                     clip.copy(preservePitch = pitch, interpolateFrames = interp)
                 } else {
-                    val span = clip.sourceDurationUs
-                    // Stufe auf 6 Stellen (0,1f ist binär nicht exakt 0,1)
-                    val ratio = Math.round(target * 1e6) / 1e6
-                    // Ende auf die nächste Bildgrenze (wie alle Schnittkanten), mindestens ein Bild
-                    val end = Timecode.snapToFrame(clip.startUs + Math.round(span / ratio) + frame / 2, frameRate)
-                    val duration = max(frame, end - clip.startUs)
-                    // Genaues Verhältnis speichern (Quelle bleibt exakt); 100 % bleibt exakt 1
-                    val exact = if (target == 1f) 1f else (span.toDouble() / duration).toFloat()
-                    clip.copy(durationUs = duration, speed = exact, preservePitch = pitch, interpolateFrames = interp).clampFades()
+                    val span = exactSpan(clip, frame)
+                    val duration = if (target == 1f) {
+                        // Zurück auf 100 %: genau der ursprüngliche Abschnitt (auch eine krumme Länge wie beim Import)
+                        span
+                    } else {
+                        // Stufe auf 6 Stellen (0,1f ist binär nicht exakt 0,1); Ende auf die nächste Bildgrenze
+                        val ratio = Math.round(target * 1e6) / 1e6
+                        val end = Timecode.snapToFrame(clip.startUs + Math.round(span / ratio) + frame / 2, frameRate)
+                        max(frame, end - clip.startUs)
+                    }
+                    clip.copy(
+                        durationUs = duration,
+                        speed = target,
+                        sourceSpanUs = if (target == 1f) null else span,
+                        preservePitch = pitch,
+                        interpolateFrames = interp,
+                    ).clampFades()
                 }
                 if (updated != clip) changes += Change(track.id, clip, updated)
             }
@@ -149,6 +157,18 @@ object SpeedEdits {
             track.copy(clips = clips)
         }
         return timeline.copy(tracks = tracks)
+    }
+
+    /**
+     * Genauer Quellabschnitt eines Clips: der beim letzten Tempowechsel gemerkte, solange er zur
+     * aktuellen Länge passt (Abweichung höchstens die Rundung auf ein Bild), sonst Länge × Tempo.
+     */
+    fun exactSpan(clip: Clip, frameUs: Long): Long {
+        val current = clip.sourceDurationUs
+        val remembered = clip.sourceSpanUs ?: return current
+        // Rundung auf die nächste Bildgrenze: höchstens ein halbes Bild Timeline = Tempo × ½ Bild Quelle
+        val tolerance = Math.ceil(clip.speed * frameUs / 2.0).toLong() + 2
+        return if (abs(remembered - current) <= tolerance) remembered else current
     }
 
     /** Schaltet die KI-Zwischenbilder der Videoclips [clipIds] ein oder aus. Null, wenn nichts zu ändern ist. */

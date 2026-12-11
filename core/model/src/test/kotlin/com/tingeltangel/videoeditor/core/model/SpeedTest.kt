@@ -59,9 +59,10 @@ class SpeedTest {
         val t = SpeedEdits.setSpeed(timeline(), setOf("a"), 1.37f, fps)!!
         val a = t.findClip("a")!!
         assertEquals(Timecode.snapToFrame(a.endUs, fps), a.endUs)
-        // Gespeichert wird das genaue Verhältnis (Quelle bleibt exakt 6 s)
-        assertEquals(1.37f, a.speed, 5e-3f)
-        assertEquals(6_000_000.0, a.sourceDurationUs.toDouble(), 2.0)
+        // Gespeichert wird genau der gewählte Wert; der genaue Quellabschnitt (6 s) bleibt gemerkt
+        assertEquals(1.37f, a.speed, 0f)
+        assertEquals(6_000_000L, a.sourceSpanUs)
+        assertTrue(kotlin.math.abs(a.sourceDurationUs - 6_000_000L) <= fps.frameDurationUs * 1.37 / 2 + 1)
         val fast = SpeedEdits.setSpeed(timeline(), setOf("a"), 20f, fps)!!.findClip("a")!!
         assertEquals(SpeedEdits.MAX_SPEED, fast.speed, 0f)
         val slow = SpeedEdits.setSpeed(timeline(), setOf("a"), 0.01f, fps)!!.findClip("a")!!
@@ -128,18 +129,20 @@ class SpeedTest {
 
     @Test
     fun repeatedChangesKeepTheSourceExact() {
-        // Krumme Länge (7 Bilder mehr als 6 s) und viele Wechsel: zurück auf 100 % = Ausgangslänge
+        // Krumme Länge (wie beim Import, nicht auf Bildgrenzen) und viele Wechsel: zurück auf 100 % = Ausgangslänge
         val start = TimelineOps.updateTrack(timeline(), "V1") { tr -> tr.copy(clips = tr.clips.map { if (it.id == "a") it.copy(durationUs = 6_233_333) else it.copy(startUs = 6_233_333) }) }
         var t = start
         for (speed in listOf(1f / 3f, 1.37f, 0.1f, 3f, 0.75f, 0.2f, 4f, 1.25f)) {
             t = SpeedEdits.setSpeed(t, setOf("a"), speed, fps) ?: t
             val a = t.findClip("a")!!
-            assertEquals("Quelle bei $speed", 6_233_333.0, a.sourceDurationUs.toDouble(), 3.0)
+            assertEquals("Tempo genau wie gewählt", speed.toDouble(), a.speed.toDouble(), 0.0)
+            assertEquals("Quellabschnitt bleibt gemerkt bei $speed", 6_233_333L, a.sourceSpanUs)
+            assertTrue("Quelle bei $speed", kotlin.math.abs(a.sourceDurationUs - 6_233_333L) <= fps.frameDurationUs * speed / 2 + 2)
             assertEquals("Bildgrenze bei $speed", Timecode.snapToFrame(a.endUs, fps), a.endUs)
         }
         t = SpeedEdits.setSpeed(t, setOf("a"), 1f, fps)!!
         assertEquals(1f, t.findClip("a")!!.speed, 0f)
-        assertEquals(Timecode.snapToFrame(6_233_333 + fps.frameDurationUs / 2, fps), t.findClip("a")!!.durationUs)
+        assertEquals("genau die Ausgangslänge", 6_233_333L, t.findClip("a")!!.durationUs)
         assertEquals(t.findClip("a")!!.endUs, t.findClip("b")!!.startUs)
     }
 
@@ -177,6 +180,12 @@ class SpeedTest {
         }
         // Zweites Paar zusätzlich mit eigenem Tempo: beide Änderungen addieren sich korrekt
         val both = SpeedEdits.setSpeed(SpeedEdits.setSpeed(t, setOf("a", "ta"), 0.5f, fps)!!, setOf("b", "tb"), 2f, fps)!!
+        // Getrimmter Clip: der gemerkte Abschnitt gilt nicht mehr, die gekürzte Quelle bleibt
+        val limits = ClipEdits.SourceLimits { 20_000_000L }
+        val slow = SpeedEdits.setSpeed(t, setOf("a"), 0.5f, fps)!!
+        val trimmed = ClipEdits.trimToPosition(slow, setOf("a"), TrimEdge.END, 8_000_000L, fps, limits)!!
+        val back = SpeedEdits.setSpeed(trimmed, setOf("a"), 1f, fps)!!.findClip("a")!!
+        assertEquals("getrimmte Quelle (8 s × 50 %)", 4_000_000L, back.durationUs)
         assertEquals(12_000_000L, both.findClip("b")!!.startUs)
         assertEquals(1_500_000L, both.findClip("b")!!.durationUs)
         assertEquals(both.findClip("b")!!.startUs, both.findClip("tb")!!.startUs)
