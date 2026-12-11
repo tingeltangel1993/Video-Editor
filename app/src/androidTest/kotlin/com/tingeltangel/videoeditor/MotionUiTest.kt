@@ -119,7 +119,7 @@ class MotionUiTest {
             open()
             // Stabilisierung: Stärke 50 % startet die Analyse im Hintergrund
             compose.tapTimeline("V1", 0.6)
-            compose.onNodeWithTag("toolbar_stabilize").performClick()
+            chip("toolbar_stabilize")
             compose.waitFor(hasTestTag("stabilize_panel"))
             chip("stab_preset_50")
             compose.waitUntil(180_000) { stored().timeline.findClip("v")?.stabilization?.analysis != null }
@@ -139,7 +139,7 @@ class MotionUiTest {
 
             // Motion Tracking: Fläche anlegen, Ecken bei 1 s auf die Fassade ziehen
             seek(1.0)
-            compose.onNodeWithTag("toolbar_tracking").performClick()
+            chip("toolbar_tracking")
             compose.waitFor(hasTestTag("tracking_panel"))
             chip("track_add_planar")
             compose.waitUntil(5_000) { stored().timeline.findClip("v")!!.motionTracks.size == 1 }
@@ -187,7 +187,7 @@ class MotionUiTest {
             // Logo wählen und an das Tracking koppeln
             seek(1.0)
             compose.tapTimeline("V2", 1.2)
-            compose.onNodeWithTag("toolbar_tracking").performClick()
+            chip("toolbar_tracking")
             compose.waitFor(hasTestTag("link_title"))
             chip("link_to_${tracked.id}")
             compose.waitUntil(5_000) { stored().timeline.findClip("logo")!!.trackLink != null }

@@ -201,10 +201,10 @@ object StabilizationSolver {
         // Angepasste Glättung: bei plötzlichen Bewegungen kürzeres Fenster (folgt statt nachzuziehen)
         val localSigma = DoubleArray(n) { sigma / (1 + 4 * sudden[it]) }
         val smooth = Path(
-            smoothChannel(raw.tx, segmentStart, localSigma),
-            smoothChannel(raw.ty, segmentStart, localSigma),
-            smoothChannel(raw.angle, segmentStart, localSigma),
-            smoothChannel(raw.logScale, segmentStart, localSigma),
+            protectIntent(raw.tx, segmentStart, localSigma, fps, 0.003),
+            protectIntent(raw.ty, segmentStart, localSigma, fps, 0.003),
+            protectIntent(raw.angle, segmentStart, localSigma, fps, 0.003),
+            protectIntent(raw.logScale, segmentStart, localSigma, fps, 0.003),
         )
         val st = s.strength.toDouble()
         fun target(k: Int): Mat3 {
@@ -239,6 +239,34 @@ object StabilizationSolver {
         }
         val finalZoom = if (s.autoCrop) max(zoom, s.zoom.toDouble()) else s.zoom.toDouble()
         return Solution(corrections, max(1.0, finalZoom), needed, limited, kinds, times, a.startUs, aspect)
+    }
+
+    /**
+     * Starke Glättung, die gewollte Bewegungen nicht „abkürzt“: Der geglättete Pfad darf sich von
+     * der Absicht (Glättung über höchstens 0,25 s – entfernt Zittern ab etwa 2 Hz) nur um ein Maß
+     * entfernen, das dem örtlichen Zittern entspricht (dreifache Streuung des schnellen Rests,
+     * mindestens [floor]).
+     * So beruhigt eine lange Glättung langsames Wanken, folgt aber einem Schwenk, einer Rollbewegung
+     * oder einem Anflug, statt ihn am Anfang zu bremsen und am Ende nachzuziehen.
+     */
+    private fun protectIntent(values: DoubleArray, segmentStart: IntArray, sigma: DoubleArray, fps: Double, floor: Double): DoubleArray {
+        val n = values.size
+        val strong = smoothChannel(values, segmentStart, sigma)
+        val intent = smoothChannel(values, segmentStart, DoubleArray(n) { min(sigma[it], 0.25 * fps) })
+        val w = max(1, (0.5 * fps).roundToInt())
+        // Örtliche Stärke des Zitterns: schneller Rest um eine sehr kurze Glättung (0,08 s) –
+        // gewollte Bewegungen tragen dazu kaum bei, auch nicht an Anfang und Ende
+        val quick = smoothChannel(values, segmentStart, DoubleArray(n) { max(0.6, 0.08 * fps) })
+        val sq = DoubleArray(n + 1)
+        for (k in 0 until n) sq[k + 1] = sq[k] + (values[k] - quick[k]) * (values[k] - quick[k])
+        val clamped = DoubleArray(n) { k ->
+            val a = max(0, k - w); val b = min(n, k + w + 1)
+            val rms = sqrt((sq[b] - sq[a]) / (b - a))
+            val limit = max(floor, 3.0 * rms)
+            intent[k] + (strong[k] - intent[k]).coerceIn(-limit, limit)
+        }
+        // Übergänge der Begrenzung weich (kein Knick im Pfad)
+        return smoothChannel(clamped, segmentStart, DoubleArray(n) { max(0.5, 0.1 * fps) })
     }
 
     /** Variabel breiter Gauß je Abschnitt; Ränder linear fortgesetzt (Trends bleiben am Rand erhalten). */

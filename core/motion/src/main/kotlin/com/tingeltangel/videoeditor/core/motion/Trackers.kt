@@ -303,7 +303,7 @@ class SurfaceTracker(
 
         /** Mindestanteil, der beim Punkt- bzw. Objekt-Tracking noch zum gespeicherten Aussehen passt. */
         const val MIN_POINT_MATCH = 0.5f
-        const val MIN_OBJECT_MATCH = 0.4f
+        const val MIN_OBJECT_MATCH = 0.6f
         const val APPEARANCE_POINT_RADIUS = 12.0
         const val APPEARANCE_REFRESH = 20
 
