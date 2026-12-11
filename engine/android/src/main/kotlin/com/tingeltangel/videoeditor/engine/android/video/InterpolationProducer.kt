@@ -37,6 +37,7 @@ class InterpolationProducer(
     private val slots = arrayOfNulls<ByteBuffer>(2)
     private val slotIndex = intArrayOf(-1, -1)
     private var cutPair = -1L
+    private var renders = 0
 
     /** Rechengröße für eine größte Kante [maxEdge] (gerade Maße, Seitenverhältnis wie die Quelle). */
     fun size(maxEdge: Int): Pair<Int, Int> {
@@ -66,7 +67,11 @@ class InterpolationProducer(
                 val a = frame(choice.first, keep = choice.second) ?: return null
                 val b = frame(choice.second, keep = choice.first) ?: return null
                 val pairKey = choice.first.toLong() shl 32 or choice.second.toLong()
-                val cut = pairKey == cutPair || interpolator.compare(a, b, w, h)?.let { InterpolationTiming.isSceneCut(it) } == true
+                val difference = if (pairKey == cutPair) null else interpolator.compare(a, b, w, h)
+                val cut = pairKey == cutPair || difference?.let { InterpolationTiming.isSceneCut(it) } == true
+                if (renders++ < LOGGED_RENDERS) {
+                    Log.i("Interpolation", "${asset.name} ${w}×$h: $choice, Quellen ${pts[choice.first]}/${pts[choice.second]} µs, Unterschied $difference, Schnitt $cut")
+                }
                 if (cut) {
                     if (cutPair != pairKey) interpolator.countSceneCut()
                     cutPair = pairKey
@@ -135,5 +140,8 @@ class InterpolationProducer(
 
     private companion object {
         const val DECODE_ATTEMPTS = 8
+
+        /** Die ersten Zwischenbilder jeder Quelle protokollieren (Fehlersuche). */
+        const val LOGGED_RENDERS = 4
     }
 }

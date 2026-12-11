@@ -308,6 +308,7 @@ class InterpolationDeviceTest {
         assertTrue(FrameInterpolator.shared(context).ensureLoaded())
         for ((speed, span) in listOf(0.5f to 400_000L, 0.2f to 200_000L, 0.1f to 200_000L)) {
             val fallbacksBefore = FrameInterpolator.shared(context).status.value.sourceFallbacks
+            val cutsBefore = FrameInterpolator.shared(context).status.value.sceneCutFallbacks
             val p = project(video, 200_000, 200_000 + span, speed, interpolate = true, name = "KI $speed")
             val expectedUs = Math.round(span / speed.toDouble())
             assertEquals(expectedUs.toDouble(), p.timeline.findClip("v")!!.durationUs.toDouble(), fps.frameDurationUs.toDouble())
@@ -329,6 +330,7 @@ class InterpolationDeviceTest {
             val repeats = diskSteps.count { it < REPEAT_OBJECT }
             log("${(speed * 100).toInt()} %: ${n} Bilder (${durationMs(uri)} ms, erwartet ${expectedUs / 1000} ms), Export $ms ms, wiederholte Bilder $repeats, Bildänderung je Bild ${steps.joinToString { "%.2f".format(it) }}")
             assertEquals((expectedUs / fps.frameDurationUs).toDouble(), n.toDouble(), 1.0)
+            assertEquals("kein Szenenwechsel erkannt", cutsBefore, FrameInterpolator.shared(context).status.value.sceneCutFallbacks)
             assertEquals("jedes Bild aus der Interpolation (kein Rückfall auf den Dekoder)", fallbacksBefore, FrameInterpolator.shared(context).status.value.sourceFallbacks)
             assertEquals("keine wiederholten Bilder bei ${speed * 100} %", 0, repeats)
             all.values.forEach { it.recycle() }
