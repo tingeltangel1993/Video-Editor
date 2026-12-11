@@ -2178,7 +2178,8 @@ class EditorViewModel(
         applyTimeline(result)
         _uiState.update { it.copy(selectedTrackId = track.id) }
         if (playheadFrame() !in clip.startUs until clip.endUs) seekTo(clip.startUs)
-        message("${mode.label}: Bereich im Bild auf das Ziel ziehen, dann „Vorwärts“ oder „Rückwärts“ verfolgen")
+        // Kein Hinweis-Banner: es läge über dem Vorschaubild, in dem der Bereich gleich gezogen wird
+        // (der Hinweis steht im Bedienfeld)
     }
 
     /**

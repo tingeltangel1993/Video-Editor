@@ -320,7 +320,8 @@ private fun ColumnScope.TrackSection(clip: Clip, state: EditorUiState, status: M
         LabeledSlider("Suchbereich", track.searchRadius * 100, 1f..20f, pct(track.searchRadius * 100), "Suchbereich", "track_radius") { v -> motion.onSearchRadius(v / 100f) }
     }
     Hint(
-        "Bereich im Bild verschieben bzw. an den Ecken ziehen. Geht das Ziel verloren: dort Bereich korrigieren und „Fortsetzen“. " +
+        (if (track.frameCount == 0) "Jetzt den ${track.mode.label.lowercase(Locale.GERMANY)}-Bereich im Vorschaubild aufs Ziel ziehen, dann „Vorwärts“ oder „Rückwärts“. " else "") +
+            "Bereich im Bild verschieben bzw. an den Ecken ziehen. Geht das Ziel verloren: dort Bereich korrigieren und „Fortsetzen“. " +
             "Ergebnisse werden mit dem Projekt gespeichert und können von beliebig vielen Texten und Grafiken genutzt werden.",
     )
 }
