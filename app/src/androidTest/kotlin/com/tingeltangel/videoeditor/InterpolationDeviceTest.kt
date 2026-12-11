@@ -327,7 +327,10 @@ class InterpolationDeviceTest {
             }
             if (speed == 0.2f) for (k in 0..2) TestMedia.saveBitmap(all.getValue(k), "vfi_20prozent_bild_$k")
             log("${(speed * 100).toInt()} %: Änderung an der Scheibe je Bild ${diskSteps.joinToString { "%.2f".format(it) }}")
-            val repeats = diskSteps.count { it < REPEAT_OBJECT }
+            // Die ersten beiden P-Bilder nach dem Start glättet der Software-Encoder des Emulators
+            // (Ratenregelung läuft an) – winzige Bewegung geht dort verloren. Sie werden deshalb am
+            // gerenderten Bild selbst geprüft (unten), im Export erst ab Bild 2.
+            val repeats = diskSteps.drop(2).count { it < REPEAT_OBJECT }
             log("${(speed * 100).toInt()} %: ${n} Bilder (${durationMs(uri)} ms, erwartet ${expectedUs / 1000} ms), Export $ms ms, wiederholte Bilder $repeats, Bildänderung je Bild ${steps.joinToString { "%.2f".format(it) }}")
             assertEquals((expectedUs / fps.frameDurationUs).toDouble(), n.toDouble(), 1.0)
             assertEquals("kein Szenenwechsel erkannt", cutsBefore, FrameInterpolator.shared(context).status.value.sceneCutFallbacks)
@@ -335,6 +338,29 @@ class InterpolationDeviceTest {
             assertEquals("keine wiederholten Bilder bei ${speed * 100} %", 0, repeats)
             all.values.forEach { it.recycle() }
             delete(uri)
+            if (speed == 0.1f) firstFramesDifferBeforeEncoding(p)
+        }
+    }
+
+    /** Bilder 0–3 direkt aus dem Renderer (ohne Encoder): jedes neu, keine Wiederholung. */
+    private fun firstFramesDifferBeforeEncoding(project: Project) = runBlocking {
+        withContext(Dispatchers.Main) {
+            val engine = PreviewEditorEngine(context)
+            try {
+                engine.video.load(project)
+                val shots = (0..3).map { k ->
+                    val s = engine.video.snapshot(k * fps.frameDurationUs + 1_000, 320, 180)!!
+                    Bitmap.createBitmap(s.argb, s.width, s.height, Bitmap.Config.ARGB_8888)
+                }
+                val steps = (0..2).map { k ->
+                    val r = regions((200_000 + (k * fps.frameDurationUs * 0.1f).toLong()) / 1e6).getValue("Scheibe").map { it / 2 }
+                    madRegion(shots[k], shots[k + 1], r[0], r[1], r[2], r[3])
+                }
+                log("10 % ohne Encoder: Änderung an der Scheibe Bild 0–3 ${steps.joinToString { "%.2f".format(it) }}")
+                assertTrue("erste Bilder neu: $steps", steps.all { it > REPEAT_OBJECT })
+            } finally {
+                engine.release()
+            }
         }
     }
 
