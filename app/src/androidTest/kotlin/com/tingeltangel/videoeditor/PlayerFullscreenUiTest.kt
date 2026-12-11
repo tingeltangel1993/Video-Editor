@@ -188,11 +188,12 @@ class PlayerFullscreenUiTest {
             compose.waitForIdle()
             assertEquals(0L, frame())
 
-            // Schieberegler: Mitte ≈ 3 s (Wischen beginnt im Regler, nicht genau auf seiner Kante:
-            // dort ginge die Berührung an das Bild darunter und würde die Bedienelemente umschalten)
+            // Schieberegler: Mitte ≈ 3 s. Das Wischen beginnt am linken Ende des Reglers, nah am
+            // Bildschirmrand – dort darf die System-Zurück-Geste das Vollbild nicht schließen.
             compose.onNodeWithTag("player_seek").performTouchInput { swipe(centerLeft + Offset(2f, 0f), center, 300) }
             compose.waitForIdle()
             Thread.sleep(300)
+            assertTrue("Vollbild bleibt beim Ziehen am Regler offen", compose.onAllNodes(hasTestTag("player_fullscreen")).fetchSemanticsNodes().isNotEmpty())
             val mid = frame()
             log("Schieberegler Mitte → Bild $mid (${compose.text("player_timecode")})")
             assertTrue("Mitte ≈ 3 s ($mid)", mid in 75L..105L)

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
@@ -233,6 +234,9 @@ private fun PlayerControls(project: Project, playback: PlaybackState, actions: E
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 900.dp)
+                    // Der Regler reicht bis nah an den Bildschirmrand: ohne Ausnahme würde ein Ziehen vom
+                    // linken Ende die System-Zurück-Geste auslösen und das Vollbild schließen
+                    .systemGestureExclusion()
                     .testTag("player_seek"),
             )
             Row(
