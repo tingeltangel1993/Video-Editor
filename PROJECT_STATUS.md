@@ -1,8 +1,8 @@
 # Video Editor – Projektstatus
 
 **Version:** 1.9.0 (Tempo 10–400 % überarbeitet, KI-Frame-Interpolation für Zeitlupe mit RIFE v4.6)
-**Stand:** 10.12.2026
-**Plattform:** Android 8.0+ (minSdk 26, targetSdk 35) · Kotlin 2.1 · Jetpack Compose (Material 3) · Media3 1.6 · NDK 27 (whisper.cpp, LAME)
+**Stand:** 11.12.2026
+**Plattform:** Android 8.0+ (minSdk 26, targetSdk 35) · Kotlin 2.1 · Jetpack Compose (Material 3) · Media3 1.6 · NDK 27 (whisper.cpp, LAME, ncnn + RIFE)
 
 ---
 
