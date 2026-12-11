@@ -374,6 +374,16 @@ class ScreenshotTest {
     @Test
     fun editor_toolbar_landscape_16x9_none() = editorSnap(LANDSCAPE, "editor_toolbar_landscape_16x9_none", SampleData.editorState().copy(selectedClipIds = emptySet()))
 
+    // Stabilisierung und Motion Tracking (1.11.0)
+    @Test
+    fun editor_stabilize_panel() = editorSnap(PORTRAIT, "editor_stabilize_panel", SampleData.stabilizeState())
+
+    @Test
+    fun editor_tracking_panel() = editorSnap(PORTRAIT, "editor_tracking_panel", SampleData.trackingState())
+
+    @Test
+    fun editor_tracking_landscape() = editorSnap(LANDSCAPE, "editor_tracking_landscape", SampleData.trackingState())
+
     @Test
     fun editor_speed_landscape() = editorSnap(LANDSCAPE, "editor_speed_landscape", vertical(SampleData.speedState()))
 
@@ -1177,6 +1187,49 @@ private object SampleData {
             base.project!!.timeline, base.selectedClipIds, speed, base.project!!.settings.frameRate, interpolate = interpolate,
         ) ?: base.project!!.timeline
         return base.copy(project = base.project!!.copy(timeline = timeline))
+    }
+
+    /** Stabilisierung 75 % mit gemessener (zittriger) Kamerabewegung, Bedienfeld offen. */
+    fun stabilizeState(): EditorUiState {
+        val base = editorState(category = ToolCategory.STABILIZE)
+        val clip = base.motionClip!!
+        val n = 120
+        val steps = FloatArray(n * 4)
+        for (k in 1 until n) {
+            val t = k / 30.0
+            steps[k * 4] = (0.003 + 0.012 * kotlin.math.cos(2 * Math.PI * 6.3 * t)).toFloat()
+            steps[k * 4 + 1] = (0.009 * kotlin.math.sin(2 * Math.PI * 5.1 * t)).toFloat()
+            steps[k * 4 + 2] = (0.004 * kotlin.math.sin(2 * Math.PI * 7.7 * t)).toFloat()
+        }
+        val analysis = com.tingeltangel.videoeditor.core.model.MotionAnalysis(
+            clip.assetId, clip.sourceInUs, clip.sourceInUs + clip.sourceDurationUs + 1_000_000, 16f / 9f, 480,
+            com.tingeltangel.videoeditor.core.model.Packed.ints(IntArray(n) { Math.round(it * (clip.sourceDurationUs + 1_000_000) / (n - 1.0)).toInt() }),
+            com.tingeltangel.videoeditor.core.model.Packed.floats(steps),
+        )
+        val timeline = com.tingeltangel.videoeditor.core.model.MotionEdits.setStabilization(base.project!!.timeline, clip.id) {
+            it.copy(strength = 0.75f, analysis = analysis)
+        }!!
+        return base.copy(project = base.project!!.copy(timeline = timeline))
+    }
+
+    /** Zwei Tracking-Ergebnisse (Fläche verfolgt, Punkt noch nicht) im Bedienfeld „Tracking“. */
+    fun trackingState(): EditorUiState {
+        val base = editorState(category = ToolCategory.TRACKING)
+        val clip = base.motionClip!!
+        val q0 = floatArrayOf(0.32f, 0.28f, 0.62f, 0.33f, 0.6f, 0.7f, 0.33f, 0.66f)
+        val frames = (0..60).associate { k ->
+            val us = clip.sourceInUs + k * 66_666L
+            val d = k / 60f
+            us to (FloatArray(8) { i -> q0[i] + if (i % 2 == 0) -0.08f * d + (if (i == 2 || i == 4) -0.03f * d else 0f) else 0.01f * d } to com.tingeltangel.videoeditor.core.model.MotionTrack.FLAG_TRACKED)
+        }
+        val planar = com.tingeltangel.videoeditor.core.model.TrackEdits.merge(
+            com.tingeltangel.videoeditor.core.model.MotionTrack("t1", "Fläche 1", com.tingeltangel.videoeditor.core.model.TrackingMode.PLANAR, clip.sourceInUs, q0.toList()), frames,
+        )
+        val point = com.tingeltangel.videoeditor.core.model.MotionTrack("t2", "Punkt 1", com.tingeltangel.videoeditor.core.model.TrackingMode.POINT, clip.sourceInUs,
+            com.tingeltangel.videoeditor.core.model.TrackEdits.defaultQuad(com.tingeltangel.videoeditor.core.model.TrackingMode.POINT, 16f / 9f, 0.75f, 0.3f).toList())
+        var timeline = com.tingeltangel.videoeditor.core.model.MotionEdits.addTrack(base.project!!.timeline, clip.id, planar)!!
+        timeline = com.tingeltangel.videoeditor.core.model.MotionEdits.addTrack(timeline, clip.id, point)!!
+        return base.copy(project = base.project!!.copy(timeline = timeline), selectedTrackId = "t1")
     }
 
     /** Masken: verzerrtes Rechteck (Ecke verschoben) und abgezogene Ellipse bzw. Freihandmaske. */

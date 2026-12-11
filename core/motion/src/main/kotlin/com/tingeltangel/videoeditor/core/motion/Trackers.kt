@@ -75,11 +75,42 @@ class SurfaceTracker(
     private var fy = FloatArray(0)
     private var sinceDetect = 0
     private val template: PlanarTemplate? = if (kind == TrackerKind.PLANAR) PlanarTemplate.create(reference ?: start, referenceQuad ?: startQuad) else null
+
+    /**
+     * Punkt/Objekt: Aussehen des Ziels zur Prüfung, ob noch das Richtige verfolgt wird (Verdeckung,
+     * Verwechslung mit einem Vordergrund). Beim Objekt wird es bei sicherer Verfolgung regelmäßig
+     * erneuert (Aussehen ändert sich, z. B. eine Person dreht sich).
+     */
+    private var appearance: PlanarTemplate? = null
+    private var appearanceQuad: DoubleArray = startQuad.copyOf()
+    private var sinceAppearance = 0
+
+    private fun appearanceQuadFor(q: DoubleArray): DoubleArray = if (kind == TrackerKind.POINT) {
+        val c = Quads.center(q)
+        val r = max(APPEARANCE_POINT_RADIUS, Quads.size(q) / 2)
+        doubleArrayOf(c[0] - r, c[1] - r, c[0] + r, c[1] - r, c[0] + r, c[1] + r, c[0] - r, c[1] + r)
+    } else q.copyOf()
+
+    private fun captureAppearance(img: Pyramid, q: DoubleArray) {
+        appearanceQuad = appearanceQuadFor(q)
+        appearance = PlanarTemplate.create(img, appearanceQuad, maxSamples = 1500, maxLevels = 1)
+        sinceAppearance = 0
+    }
+
+    /** Anteil des Ziels, der noch wie gespeichert aussieht (1 ohne Vorlage). */
+    private fun appearanceScore(cur: Pyramid, q: DoubleArray): Float {
+        val tpl = appearance ?: return 1f
+        val h = Mat3.quadToQuad(appearanceQuad, appearanceQuadFor(q)) ?: return 0f
+        return tpl.score(cur, h).toFloat()
+    }
     /** Planar: Homographie Referenz-Viereck → aktuelles Bild. */
     private val refQuad = (referenceQuad ?: startQuad).copyOf()
     private var targetFeatures = 0
 
-    init { detect(start) }
+    init {
+        detect(start)
+        if (kind != TrackerKind.PLANAR) captureAppearance(start, startQuad)
+    }
 
     private fun detect(img: Pyramid) {
         val base = img.images[0]
@@ -115,6 +146,7 @@ class SurfaceTracker(
         if (result.ok) {
             quad = result.quad
             sinceDetect++
+            if (kind == TrackerKind.OBJECT && ++sinceAppearance >= APPEARANCE_REFRESH && result.quality >= 0.75f) captureAppearance(cur, quad)
             val refresh = when (kind) {
                 TrackerKind.POINT -> fx.size < 4 || sinceDetect >= 8
                 TrackerKind.OBJECT -> fx.size < targetFeatures / 2 || sinceDetect >= 10
@@ -158,8 +190,9 @@ class SurfaceTracker(
         val sub = OpticalFlow.Result(flow.x.copyOf(n), flow.y.copyOf(n), flow.ok.copyOf(n), flow.error.copyOf(n))
         keep(sub, agree.copyOf(n))
         val q = DoubleArray(8) { if (it % 2 == 0) quad[it] + mdx else quad[it] + mdy }
-        val quality = count / (n + 1f)
-        return Step(q, insideImage(cur, q), quality, count)
+        // Sieht die Stelle noch aus wie am Anfang? Sonst verdeckt oder verwechselt → verloren
+        val quality = appearanceScore(cur, q)
+        return Step(q, insideImage(cur, q) && quality >= MIN_POINT_MATCH, quality, count)
     }
 
     private fun stepObject(prev: Pyramid, cur: Pyramid): Step {
@@ -172,13 +205,34 @@ class SurfaceTracker(
         val dx = FloatArray(idx.size) { flow.x[idx[it]] }
         val dy = FloatArray(idx.size) { flow.y[idx[it]] }
         val fit = Estimation.fit(MotionModel.SIMILARITY, sx, sy, dx, dy, threshold = max(1.5, Quads.size(quad) / 40)) ?: return Step(quad, false, 0f, idx.size)
-        val q = Quads.map(fit.model, quad) ?: return Step(quad, false, 0f, idx.size)
+        var q = Quads.map(fit.model, quad) ?: return Step(quad, false, 0f, idx.size)
         val mask = BooleanArray(fx.size)
         idx.forEachIndexed { k, i -> mask[i] = fit.inliers[k] }
         keep(flow, mask)
         val ratio = fit.inlierCount / fx.size.coerceAtLeast(1).toFloat()
-        val ok = fit.inlierCount >= 4 && ratio >= 0.25f && insideImage(cur, q) && Quads.isConvex(q)
-        return Step(q, ok, ratio, fit.inlierCount)
+        // Pixelgenau am gespeicherten Aussehen ausrichten (robust: verdeckte Teile zählen nicht),
+        // als Ähnlichkeit übernommen – Merkmale eines Vordergrunds können die Lage so nicht wegziehen
+        refineObject(cur, q)?.let { q = it }
+        val match = appearanceScore(cur, q)
+        val ok = fit.inlierCount >= 4 && ratio >= 0.25f && insideImage(cur, q) && Quads.isConvex(q) && match >= MIN_OBJECT_MATCH
+        return Step(q, ok, match, fit.inlierCount)
+    }
+
+    private fun refineObject(cur: Pyramid, q: DoubleArray): DoubleArray? {
+        val tpl = appearance ?: return null
+        val h0 = Mat3.quadToQuad(appearanceQuad, q) ?: return null
+        val before = tpl.score(cur, h0)
+        val refined = tpl.align(cur, h0, iterations = 8)
+        if (!refined.homography.isFinite || refined.ncc < before - 0.01) return null
+        val target = Quads.map(refined.homography, appearanceQuad) ?: return null
+        val sx = FloatArray(4) { appearanceQuad[it * 2].toFloat() }
+        val sy = FloatArray(4) { appearanceQuad[it * 2 + 1].toFloat() }
+        val dx = FloatArray(4) { target[it * 2].toFloat() }
+        val dy = FloatArray(4) { target[it * 2 + 1].toFloat() }
+        val sim = Estimation.solve(MotionModel.SIMILARITY, sx, sy, dx, dy, intArrayOf(0, 1, 2, 3)) ?: return null
+        val back = Mat3.quadToQuad(appearanceQuad, q)?.inverse() ?: return null
+        // Gleiche Abbildung auf das Objekt-Viereck anwenden (Vorlage = Viereck zum Zeitpunkt der Aufnahme)
+        return Quads.map(sim * back, q)
     }
 
     private fun stepPlanar(prev: Pyramid, cur: Pyramid): Step {
@@ -246,6 +300,12 @@ class SurfaceTracker(
     companion object {
         /** Mindestanteil der Fläche, der zur Referenzansicht passen muss (siehe [PlanarTemplate.score]). */
         const val MIN_PLANAR_NCC = 0.5f
+
+        /** Mindestanteil, der beim Punkt- bzw. Objekt-Tracking noch zum gespeicherten Aussehen passt. */
+        const val MIN_POINT_MATCH = 0.5f
+        const val MIN_OBJECT_MATCH = 0.4f
+        const val APPEARANCE_POINT_RADIUS = 12.0
+        const val APPEARANCE_REFRESH = 20
 
         private fun median(v: List<Float>): Float {
             val s = v.sorted()

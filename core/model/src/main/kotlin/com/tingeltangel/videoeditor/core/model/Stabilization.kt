@@ -284,21 +284,27 @@ object StabilizationSolver {
     private fun classify(raw: Path, segmentStart: IntArray, fps: Double, kinds: Array<MotionKind>, sudden: DoubleArray) {
         val n = raw.tx.size
         if (n < 3) return
-        val s = DoubleArray(n) { 0.5 * fps }
-        val ix = smoothChannel(raw.tx, segmentStart, s)
-        val iy = smoothChannel(raw.ty, segmentStart, s)
-        val ia = smoothChannel(raw.angle, segmentStart, s)
-        // Geschwindigkeit der Absicht (Bildhöhen bzw. Grad je Sekunde)
+        // Absicht: über 0,25 s geglättet; Zittern: was eine sehr kurze Glättung (0,08 s) entfernt
+        val intent = DoubleArray(n) { 0.25 * fps }
+        val short = DoubleArray(n) { max(0.6, 0.08 * fps) }
+        val ix = smoothChannel(raw.tx, segmentStart, intent)
+        val iy = smoothChannel(raw.ty, segmentStart, intent)
+        val ia = smoothChannel(raw.angle, segmentStart, intent)
+        val iz = smoothChannel(raw.logScale, segmentStart, intent)
+        val sx = smoothChannel(raw.tx, segmentStart, short)
+        val sy = smoothChannel(raw.ty, segmentStart, short)
+        val sa = smoothChannel(raw.angle, segmentStart, short)
         val speed = DoubleArray(n)
         val turn = DoubleArray(n)
+        val zoomRate = DoubleArray(n)
         for (k in 1 until n) {
             speed[k] = sqrt((ix[k] - ix[k - 1]) * (ix[k] - ix[k - 1]) + (iy[k] - iy[k - 1]) * (iy[k] - iy[k - 1])) * fps
             turn[k] = abs(ia[k] - ia[k - 1]) * fps * 180 / PI
+            zoomRate[k] = abs(iz[k] - iz[k - 1]) * fps
         }
-        speed[0] = speed.getOrElse(1) { 0.0 }; turn[0] = turn.getOrElse(1) { 0.0 }
-        // Rest (Zittern) je Bild, über ~0,3 s gemittelt
-        val resid = DoubleArray(n) { k ->
-            val dx = raw.tx[k] - ix[k]; val dy = raw.ty[k] - iy[k]; val da = (raw.angle[k] - ia[k]) * 0.5
+        speed[0] = speed[1]; turn[0] = turn[1]; zoomRate[0] = zoomRate[1]
+        val hf = DoubleArray(n) { k ->
+            val dx = raw.tx[k] - sx[k]; val dy = raw.ty[k] - sy[k]; val da = (raw.angle[k] - sa[k]) * 0.5
             sqrt(dx * dx + dy * dy + da * da)
         }
         val w = max(1, (0.15 * fps).roundToInt())
@@ -311,22 +317,22 @@ object StabilizationSolver {
         val threshold = max(1.5, 8 * typical)
         for (k in 0 until n) {
             var r = 0.0; var c = 0
-            for (j in max(0, k - w)..min(n - 1, k + w)) { r += resid[j]; c++ }
-            r /= c
+            for (j in max(0, k - w)..min(n - 1, k + w)) { r += hf[j] * hf[j]; c++ }
+            r = sqrt(r / c)
             var suddenness = 0.0
             for (j in max(0, k - w)..min(n - 1, k + w)) suddenness = max(suddenness, ((rawSpeed[j] - threshold) / threshold).coerceIn(0.0, 1.0) * 0.7 + if (rawSpeed[j] > threshold) 0.3 else 0.0)
             sudden[k] = suddenness
             kinds[k] = when {
                 suddenness > 0.3 -> MotionKind.SUDDEN
-                r > 0.004 && r * fps > 0.25 * speed[k] -> MotionKind.SHAKE
+                // Zittern: schneller Rest deutlich (> ~0,4 Pixel bei 360 Zeilen) und nicht klein gegen die gewollte Bewegung
+                r > 0.0012 && r * fps > 0.3 * speed[k] -> MotionKind.SHAKE
                 turn[k] > 3.0 -> MotionKind.PAN
                 speed[k] > 0.04 && horizontal(ix, iy, k) -> MotionKind.PAN
-                speed[k] > 0.03 -> MotionKind.TRAVEL
-                r > 0.0015 -> MotionKind.SHAKE
+                speed[k] > 0.03 || zoomRate[k] > 0.02 -> MotionKind.TRAVEL
+                r > 0.0012 -> MotionKind.SHAKE
                 else -> MotionKind.STEADY
             }
         }
-        // Weiche Übergänge der Anpassung
         val sm = smoothChannel(sudden, segmentStart, DoubleArray(n) { 0.2 * fps })
         for (k in 0 until n) sudden[k] = max(sudden[k], sm[k])
     }
