@@ -145,6 +145,9 @@ class EditorActions(
     val onEnterFullscreen: (Boolean) -> Unit = {},
     val onExitFullscreen: () -> Unit = {},
     val onPortraitShown: () -> Unit = {},
+    /** Vollbild-Wiedergabe des bearbeiteten Videos öffnen bzw. schließen. */
+    val onOpenPlayer: () -> Unit = {},
+    val onClosePlayer: () -> Unit = {},
     // SFX-Bibliothek
     val onToggleSfxPreview: (String) -> Unit = {},
     val onAddSfx: (effectId: String, trackId: String, atUs: Long) -> Unit = { _, _, _ -> },
@@ -344,6 +347,8 @@ fun EditorScreen(
     BackHandler(enabled = state.openEffectId != null) { viewModel.closeEffect() }
     // Zuletzt angemeldet = Vorrang: im Vorschau-Editor fragt Zurück bei offenen Änderungen nach
     BackHandler(enabled = state.studio != null) { viewModel.requestStudioClose() }
+    // Zuletzt angemeldet = Vorrang: Zurück schließt zuerst die Vollbild-Wiedergabe (der Editor darunter ruht)
+    BackHandler(enabled = state.playerFullscreen) { viewModel.closePlayer() }
 
     val actions = remember(viewModel) {
         EditorActions(
@@ -360,6 +365,8 @@ fun EditorScreen(
             onEnterFullscreen = viewModel::enterFullscreen,
             onExitFullscreen = viewModel::exitFullscreen,
             onPortraitShown = viewModel::onPortraitShown,
+            onOpenPlayer = viewModel::openPlayer,
+            onClosePlayer = viewModel::closePlayer,
             onToggleSfxPreview = viewModel::toggleSfxPreview,
             onAddSfx = { id, track, at -> viewModel.addSfx(id, track, at) },
             onSfxDropMissed = viewModel::sfxDropMissed,
@@ -637,6 +644,10 @@ fun EditorScreen(
         immersive = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE && state.landscapeFullscreen && state.project != null,
         forceLandscape = state.forceLandscape,
     )
+    PlayerSystemUi(
+        active = state.playerFullscreen && state.project != null,
+        aspectRatio = state.project?.settings?.resolution?.aspectRatio ?: 1f,
+    )
 
     Box(Modifier.fillMaxSize()) {
         EditorContent(
@@ -792,10 +803,16 @@ fun EditorContent(
         LocalSfxFeeds provides sfx,
         LocalSfxDrag provides sfxDrag,
     ) {
+        val playerProject = state.project?.takeIf { state.playerFullscreen }
         Box(Modifier.fillMaxSize()) {
-            EditorScaffold(state, playback, actions, snackbarHostState, media)
-            // Gezogener Soundeffekt folgt dem Finger über alle Bereiche hinweg
-            SfxDragOverlay(sfxDrag, state.project?.settings?.frameRate)
+            if (playerProject != null) {
+                // Vollbild-Wiedergabe: die GPU-Bildfläche wandert hierher (movableContentOf), der Editor ruht
+                FullscreenPlayer(playerProject, playback, media, actions)
+            } else {
+                EditorScaffold(state, playback, actions, snackbarHostState, media)
+                // Gezogener Soundeffekt folgt dem Finger über alle Bereiche hinweg
+                SfxDragOverlay(sfxDrag, state.project?.settings?.frameRate)
+            }
         }
     }
 }
@@ -916,6 +933,7 @@ private fun PortraitEditor(
             },
             saveFeedback = state.saveFeedback,
             onSaveFeedbackShown = actions.onSaveFeedbackShown,
+            onFullscreen = actions.onOpenPlayer,
             modifier = Modifier
                 .fillMaxWidth()
                 // Einzelspur: Spur möglichst groß, die Vorschau darüber bleibt erkennbar
@@ -1007,6 +1025,7 @@ private fun LandscapeEditor(
             },
             saveFeedback = state.saveFeedback,
             onSaveFeedbackShown = actions.onSaveFeedbackShown,
+            onFullscreen = actions.onOpenPlayer,
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f),

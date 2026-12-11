@@ -162,6 +162,7 @@ internal fun LandscapeFullscreenEditor(
                 },
                 saveFeedback = state.saveFeedback,
                 onSaveFeedbackShown = actions.onSaveFeedbackShown,
+                onFullscreen = actions.onOpenPlayer,
                 padding = EditorLayout.PREVIEW_PADDING.dp,
                 modifier = Modifier
                     .fillMaxWidth()

@@ -151,6 +151,8 @@ data class EditorUiState(
     val landscapeFullscreen: Boolean = true,
     /** Vollbild-Schnittmodus von Hand aus dem Hochformat gestartet: Querformat wird erzwungen. */
     val forceLandscape: Boolean = false,
+    /** Vollbild-Wiedergabe des bearbeiteten Videos (nur Ansicht, kein Teil des Projekts). */
+    val playerFullscreen: Boolean = false,
     val engineName: String = "",
     /** Tippen fügt Clips zur Auswahl hinzu bzw. entfernt sie, statt die Auswahl zu ersetzen. */
     val multiSelect: Boolean = false,
@@ -1452,7 +1454,7 @@ class EditorViewModel(
         if (studio == null) {
             studioReference = null
             val clip = state.motionClip
-            if (state.stabCompare != StabCompare.AFTER && state.activeCategory == ToolCategory.STABILIZE && clip?.stabilization != null) {
+            if (state.stabCompare != StabCompare.AFTER && state.activeCategory == ToolCategory.STABILIZE && !state.playerFullscreen && clip?.stabilization != null) {
                 // Vorher: derselbe Stand ohne Stabilisierung dieses Clips
                 val before = MotionEdits.update(project.timeline, clip.id) { it.copy(stabilization = null) }?.let { project.copy(timeline = it) } ?: project
                 if (state.stabCompare == StabCompare.BEFORE) return before
@@ -1483,6 +1485,23 @@ class EditorViewModel(
 
     /** Vollbild verlassen: normale Ansicht, erzwungenes Querformat wird aufgehoben. */
     fun exitFullscreen() = _uiState.update { it.copy(landscapeFullscreen = false, forceLandscape = false) }
+
+    /**
+     * Vollbild-Wiedergabe öffnen: immer das fertige Ergebnis (ein Vorher/Nachher-Vergleich der
+     * Stabilisierung gilt dort nicht). Position und Wiedergabe laufen unverändert weiter.
+     */
+    fun openPlayer() {
+        if (_uiState.value.project == null || _uiState.value.studio != null) return
+        _uiState.update { it.copy(playerFullscreen = true) }
+        syncVideo()
+    }
+
+    /** Vollbild-Wiedergabe schließen; der Abspielkopf bleibt, wo er war. */
+    fun closePlayer() {
+        if (!_uiState.value.playerFullscreen) return
+        _uiState.update { it.copy(playerFullscreen = false) }
+        syncVideo()
+    }
 
     /** Gerät im Hochformat: beim nächsten Drehen wieder automatisch im Vollbild-Schnittmodus. */
     fun onPortraitShown() = _uiState.update { if (it.landscapeFullscreen) it else it.copy(landscapeFullscreen = true) }

@@ -382,6 +382,9 @@ class ScreenshotTest {
     fun editor_tracking_panel() = editorSnap(PORTRAIT, "editor_tracking_panel", SampleData.trackingState())
 
     @Test
+    fun editor_player_fullscreen() = editorSnap(LANDSCAPE, "editor_player_fullscreen", SampleData.editorState().copy(playerFullscreen = true))
+
+    @Test
     fun editor_tracking_landscape() = editorSnap(LANDSCAPE, "editor_tracking_landscape", SampleData.trackingState())
 
     @Test

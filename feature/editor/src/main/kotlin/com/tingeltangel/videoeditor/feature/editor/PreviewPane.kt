@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.GridOn
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Movie
@@ -39,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -84,6 +86,10 @@ fun PreviewPane(
     /** „Speichern“ von Hand: Aufnahme-Animation über dem Bild. */
     saveFeedback: SaveFeedback? = null,
     onSaveFeedbackShown: (Long) -> Unit = {},
+    /** Vollbild-Wiedergabe öffnen (Schaltfläche oben rechts im Bild); null = keine Schaltfläche. */
+    onFullscreen: (() -> Unit)? = null,
+    /** false: randlos auf Schwarz (Vollbild-Wiedergabe) statt mit Rahmen auf dem Viewer-Hintergrund. */
+    framed: Boolean = true,
 ) {
     val ratio = project.settings.resolution.aspectRatio
     val layers = project.timeline.videoLayersAt(playback.positionUs)
@@ -91,7 +97,7 @@ fun PreviewPane(
 
     BoxWithConstraints(
         modifier = modifier
-            .background(VeColors.ViewerBackground)
+            .background(if (framed) VeColors.ViewerBackground else Color.Black)
             .padding(padding),
         contentAlignment = Alignment.Center,
     ) {
@@ -107,7 +113,7 @@ fun PreviewPane(
             modifier = Modifier
                 .size(frameWidth, frameHeight)
                 .background(Color.Black)
-                .border(1.dp, VeColors.Outline)
+                .then(if (framed) Modifier.border(1.dp, VeColors.Outline) else Modifier)
                 .testTag("viewer_frame"),
         ) {
             val videoStats by LocalVideoStats.current.collectAsState()
@@ -160,6 +166,27 @@ fun PreviewPane(
                     .padding(horizontal = 5.dp, vertical = 2.dp),
             )
             overlay?.invoke(this)
+            if (onFullscreen != null && frameWidth >= 96.dp && frameHeight >= 54.dp) {
+                // Über den Bearbeitungs-Ebenen, damit der Tipp nicht vom Text-/Masken-/Tracking-Ziehen geschluckt wird
+                IconButton(
+                    onClick = onFullscreen,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(4.dp)
+                        .size(34.dp)
+                        .testTag("viewer_fullscreen"),
+                ) {
+                    Box(
+                        Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.55f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Rounded.Fullscreen, contentDescription = "Vorschau im Vollbild", tint = Color.White, modifier = Modifier.size(22.dp))
+                    }
+                }
+            }
             // Über allem, ohne Berührungen abzufangen
             SaveFeedbackOverlay(saveFeedback, onSaveFeedbackShown, Modifier.matchParentSize())
         }
