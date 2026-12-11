@@ -34,7 +34,7 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.2.12479018" "cmake;3.22.1" > /dev/null
 
       - name: Unit-Tests und APKs bauen
-        run: ./gradlew --no-daemon --stacktrace --continue :core:model:test :core:data:test :engine:api:test assembleDebug assembleRelease assembleDebugAndroidTest
+        run: ./gradlew --no-daemon --stacktrace --continue :core:model:test :core:motion:test :core:data:test :engine:api:test assembleDebug assembleRelease assembleDebugAndroidTest
 
       - name: APKs einsammeln
         run: |

@@ -26,6 +26,7 @@ include(":app")
 
 // Kern: reines Datenmodell, Persistenz, Designsystem
 include(":core:model")
+include(":core:motion")
 include(":core:data")
 include(":core:designsystem")
 
