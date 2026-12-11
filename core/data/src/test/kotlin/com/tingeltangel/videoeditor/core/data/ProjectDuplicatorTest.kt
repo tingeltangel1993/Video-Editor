@@ -101,7 +101,9 @@ class ProjectDuplicatorTest {
         repo.saveProject(changedCopy)
         assertEquals(original, repo.getProject(original.id))
         assertEquals(original.timeline, FileProjectRepository(dir).getProject(original.id)!!.timeline)
-        val changedOriginal = original.copy(name = "Urlaub neu", timeline = SpeedEdits.setSpeed(original.timeline, setOf(clipId), 2f, FrameRate.FPS_25)!!).revised()
+        val linked = original.timeline.findClip(clipId)!!.linkId
+        val withPartner = original.timeline.tracks.flatMap { it.clips }.filter { it.id == clipId || (linked != null && it.linkId == linked) }.mapTo(HashSet()) { it.id }
+        val changedOriginal = original.copy(name = "Urlaub neu", timeline = SpeedEdits.setSpeed(original.timeline, withPartner, 2f, FrameRate.FPS_25)!!).revised()
         repo.saveProject(changedOriginal)
         assertEquals(changedCopy, repo.getProject(copy.id))
         // Löschen des Originals lässt die Kopie stehen
