@@ -188,9 +188,8 @@ class PlayerFullscreenUiTest {
             compose.waitForIdle()
             assertEquals(0L, frame())
 
-            // Schieberegler: Mitte ≈ 3 s. Das Wischen beginnt am linken Ende des Reglers, nah am
-            // Bildschirmrand – dort darf die System-Zurück-Geste das Vollbild nicht schließen.
-            compose.onNodeWithTag("player_seek").performTouchInput { swipe(centerLeft + Offset(2f, 0f), center, 300) }
+            // Schieberegler: am Griff (linkes Ende) packen und zur Mitte ziehen ≈ 3 s
+            compose.onNodeWithTag("player_seek").performTouchInput { swipe(centerLeft + Offset(40f, 0f), center, 400) }
             compose.waitForIdle()
             Thread.sleep(300)
             fun present(tag: String) = compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
@@ -201,6 +200,14 @@ class PlayerFullscreenUiTest {
             val mid = frame()
             log("Schieberegler Mitte → Bild $mid (${compose.text("player_timecode")})")
             assertTrue("Mitte ≈ 3 s ($mid)", mid in 75L..105L)
+            // Tipp auf den Regler bei drei Vierteln ≈ 4,5 s
+            compose.onNodeWithTag("player_seek").performTouchInput { click(Offset(width * 0.75f, height / 2f)) }
+            compose.waitForIdle()
+            Thread.sleep(300)
+            val threeQuarter = frame()
+            log("Tipp auf 3/4 → Bild $threeQuarter")
+            assertTrue("3/4 ≈ 4,5 s ($threeQuarter)", threeQuarter in 120L..150L)
+            assertTrue("Tipp auf den Regler schaltet nicht um", compose.onAllNodes(hasTestTag("player_controls")).fetchSemanticsNodes().isNotEmpty())
 
             // Wiedergabe ab dem Anfang: Bedienelemente blenden sich nach 3 s aus; Tipp ins Bild zeigt sie
             // wieder, dann Pause. (Während der Wiedergabe wird Compose nie „idle“: rohe Tipps, und die
