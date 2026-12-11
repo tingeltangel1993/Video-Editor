@@ -171,12 +171,14 @@ class SfxLibraryUiTest {
             // Auf einem ausgelasteten Emulator kann der kurze Ton schon zu Ende sein, bevor „Pause“
             // getippt wird – dann erneut abspielen
             var paused = false
-            for (attempt in 0 until 3) {
+            for (attempt in 0 until 4) {
                 compose.onNodeWithContentDescription("Ton lang anhören").performClick()
-                compose.waitFor(hasContentDescription("Ton lang pausieren"))
-                paused = runCatching { compose.onNodeWithContentDescription("Ton lang pausieren").performClick() }.isSuccess
+                // Während des Abspielens wird die Oberfläche laufend neu gezeichnet; wird „pausieren“
+                // nicht rechtzeitig gesehen (Ton schon zu Ende), nächster Versuch statt Abbruch
+                val seen = runCatching { compose.waitFor(hasContentDescription("Ton lang pausieren"), 6_000) }.isSuccess
+                paused = seen && runCatching { compose.onNodeWithContentDescription("Ton lang pausieren").performClick() }.isSuccess
                 if (paused) break
-                compose.waitFor(hasContentDescription("Ton lang anhören"))
+                runCatching { compose.waitFor(hasContentDescription("Ton lang anhören"), 10_000) }
             }
             assertTrue("pausiert", paused)
             compose.waitFor(hasContentDescription("Ton lang anhören"))
