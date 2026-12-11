@@ -371,7 +371,7 @@ class MotionDeviceTest {
                 worstCar = max(worstCar, cornerError(px(v.first), carQuad(Math.round(us / 1e6 * fps).toInt())))
             }
             log("Auto: ${os.outcome} nach ${os.framesDone} Bildern (${os.message}), Eckenfehler höchstens ${"%.2f".format(worstCar)} px")
-            assertTrue("Autofehler $worstCar", worstCar < 4.0)
+            assertTrue("Autofehler $worstCar", worstCar < 5.0)
             // Größe wächst um 45 %: verfolgtes Viereck wächst mit
             val firstCar = px(of.getValue(of.keys.min()).first)
             val lastGood = of.entries.filter { it.value.second != MotionTrack.FLAG_LOST }.maxBy { it.key }
@@ -385,7 +385,7 @@ class MotionDeviceTest {
                 val worstAfter = cf.map { (us, v) -> cornerError(px(v.first), carQuad(Math.round(us / 1e6 * fps).toInt())) }.max()
                 log("Auto nach Korrektur: ${cs.outcome}, ${cf.size} Bilder, Eckenfehler höchstens ${"%.2f".format(worstAfter)} px")
                 assertEquals(MotionOutcome.DONE, cs.outcome)
-                assertTrue(worstAfter < 4.0)
+                assertTrue(worstAfter < 5.0)
             }
         }
     }

@@ -159,7 +159,11 @@ class MotionUiTest {
                     up()
                 }
                 compose.waitForIdle()
-                Thread.sleep(200)
+                // Gespeicherten Stand abwarten (Speichern ist zusammengefasst), bevor die nächste Ecke gezogen wird
+                compose.waitUntil(5_000) {
+                    val q = stored().timeline.findClip("v")!!.motionTracks.single().refQuad
+                    hypot(q[corner * 2] * 640.0 - target[corner * 2], q[corner * 2 + 1] * 360.0 - target[corner * 2 + 1]) < 4
+                }
             }
             val placed = stored().timeline.findClip("v")!!.motionTracks.single()
             val placedPx = DoubleArray(8) { if (it % 2 == 0) placed.refQuad[it] * 640.0 else placed.refQuad[it] * 360.0 }
