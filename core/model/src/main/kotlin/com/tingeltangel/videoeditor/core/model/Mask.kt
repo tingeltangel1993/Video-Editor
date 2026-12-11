@@ -84,6 +84,16 @@ data class ClipMask(
     val hardness: Float = 0f,
     /** Deckkraft der Maske 0 … 1 (wie stark sie wirkt). */
     val opacity: Float = 1f,
+    /**
+     * Verdeckungsmaske (Vordergrund): schneidet nicht den eigenen Clip aus, sondern verdeckt an
+     * diesen Clip gekoppelte Texte und Grafiken ([TrackLink.occlusion]) – etwa ein Gebäude, hinter
+     * dem ein Schriftzug verschwindet.
+     */
+    val occluder: Boolean = false,
+    /** Maske folgt diesem Tracking-Ergebnis des eigenen Clips (null = nicht). */
+    val trackId: String? = null,
+    /** Quellzeit, zu der die Maske so liegt, wie sie gezeichnet ist (Bezug für [trackId]). */
+    val trackAnchorUs: Long = 0L,
 ) {
     /** Form, wie sie gerade aussieht: ein gestreckter Kreis ist eine Ellipse usw. */
     val displayShape: MaskShape
@@ -406,7 +416,10 @@ fun Clip.maskAt(mask: ClipMask, sourceUs: Long): ClipMask {
     return if (m === mask) mask else m.clamped()
 }
 
-fun Clip.masksAt(sourceUs: Long): List<ClipMask> = look.masks.map { maskAt(it, sourceUs) }
+fun Clip.masksAt(sourceUs: Long): List<ClipMask> = look.masks.map { m ->
+    val animated = maskAt(m, sourceUs)
+    if (m.trackId != null) MaskTracking.follow(this, animated, sourceUs) else animated
+}
 
 // endregion
 

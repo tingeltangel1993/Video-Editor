@@ -160,6 +160,8 @@ data class TextFrame(
     val text: String,
     val style: TextStyle,
     val transform: ClipTransform,
+    /** Clip, aus dem der Text stammt (Tracking-Kopplung). */
+    val clipId: String? = null,
 )
 
 object TextRendering {
@@ -218,7 +220,7 @@ object TextRendering {
             for (track in project.timeline.tracks.asReversed()) {
                 if (track.type != type || !track.isVisible) continue
                 val clip = track.clipAt(timelineUs) ?: continue
-                frameAt(clip, timelineUs, project.timeline.subtitleStyle)?.let { result += it }
+                frameAt(clip, timelineUs, project.timeline.subtitleStyle)?.let { result += it.copy(clipId = clip.id) }
             }
         }
         return result

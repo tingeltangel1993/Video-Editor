@@ -190,6 +190,12 @@ data class Clip(
      * statt Quellbilder mehrfach zu zeigen. Ändert weder Tempo noch Ton.
      */
     val interpolateFrames: Boolean = false,
+    /** Bild: digitale Stabilisierung (Einstellungen und gemessene Kamerabewegung), null = aus. */
+    val stabilization: Stabilization? = null,
+    /** Video: Motion-Tracking-Ergebnisse dieses Clips (mehrere möglich). */
+    val motionTracks: List<MotionTrack> = emptyList(),
+    /** Text/Bild/Video: an ein Tracking-Ergebnis gekoppelt (folgt dessen Bewegung). */
+    val trackLink: TrackLink? = null,
 ) {
     val endUs: Long get() = startUs + durationUs
 
