@@ -181,15 +181,16 @@ class PlayerFullscreenUiTest {
             Thread.sleep(300)
             assertTrue("− gehalten zurück", frame() < held - 4)
             // Am Anfang nicht unter Bild 0
-            compose.onNodeWithTag("player_seek").performTouchInput { swipe(centerLeft + Offset(40f, 0f), centerLeft, 200) }
+            compose.onNodeWithTag("player_seek").performTouchInput { swipe(centerLeft + Offset(40f, 0f), centerLeft + Offset(2f, 0f), 200) }
             compose.waitForIdle()
             awaitFrame(0L)
             compose.onNodeWithTag("player_step_back").performClick()
             compose.waitForIdle()
             assertEquals(0L, frame())
 
-            // Schieberegler: Mitte ≈ 3 s
-            compose.onNodeWithTag("player_seek").performTouchInput { swipe(centerLeft, center, 300) }
+            // Schieberegler: Mitte ≈ 3 s (Wischen beginnt im Regler, nicht genau auf seiner Kante:
+            // dort ginge die Berührung an das Bild darunter und würde die Bedienelemente umschalten)
+            compose.onNodeWithTag("player_seek").performTouchInput { swipe(centerLeft + Offset(2f, 0f), center, 300) }
             compose.waitForIdle()
             Thread.sleep(300)
             val mid = frame()
@@ -199,7 +200,7 @@ class PlayerFullscreenUiTest {
             // Wiedergabe ab dem Anfang: Bedienelemente blenden sich nach 3 s aus; Tipp ins Bild zeigt sie
             // wieder, dann Pause. (Während der Wiedergabe wird Compose nie „idle“: rohe Tipps, und die
             // Wartezeit sowohl auf der Test-Uhr als auch real – je nachdem, welche die App gerade nutzt.)
-            compose.onNodeWithTag("player_seek").performTouchInput { swipe(centerLeft + Offset(40f, 0f), centerLeft, 200) }
+            compose.onNodeWithTag("player_seek").performTouchInput { swipe(centerLeft + Offset(40f, 0f), centerLeft + Offset(2f, 0f), 200) }
             awaitFrame(0L)
             val playBounds = compose.onNodeWithTag("player_play", useUnmergedTree = true).fetchSemanticsNode().boundsInWindow
             compose.onNodeWithTag("player_play").performClick()
