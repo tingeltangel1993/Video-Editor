@@ -1,23 +1,25 @@
 # Video Editor – Projektstatus
 
-**Version:** 1.10.0 (Projekte duplizieren, Speichern-Animation im Kamera-Stil; Absturzfix KI-Interpolation)
+**Version:** 1.11.0 (Digitaler Bildstabilisator, Motion Tracking mit Punkt-, Objekt- und Planar Tracking, perspektivische Kopplung von Texten und Grafiken, Verdeckung)
 **Stand:** 11.12.2026
 **Plattform:** Android 8.0+ (minSdk 26, targetSdk 35) · Kotlin 2.1 · Jetpack Compose (Material 3) · Media3 1.6 · NDK 27 (whisper.cpp, LAME, ncnn + RIFE)
 
 ---
 
-## Aktuelle Version 1.10.0 auf einen Blick
+## Aktuelle Version 1.11.0 auf einen Blick
 
 | | |
 |---|---|
-| **APK** | Vorab-Release **`build-125`** im Repository `tingeltangel1993/Video-Editor`, Datei **`VideoEditor-125.apk`** (Version 1.10.0) – <https://github.com/tingeltangel1993/Video-Editor/releases/download/build-125/VideoEditor-125.apk> |
-| **Gebaut von** | CI-Lauf 125, Commit `81d44c0` |
-| **Prüfsumme** | SHA-256 `168041ab6a1fbb64d92e5409a3895987ab69c90c7a05252fd314ad13afe628d8` (32 341 224 Byte) |
-| **Paket** | `com.tingeltangel.videoeditor`, versionCode 22, versionName 1.10.0, minSdk 26, targetSdk 35, R8-verkleinert, ca. 32 MB |
+| **APK** | Vorab-Release **`build-132`** im Repository `tingeltangel1993/Video-Editor`, Datei **`VideoEditor-132.apk`** (Version 1.11.0) – <https://github.com/tingeltangel1993/Video-Editor/releases/download/build-132/VideoEditor-132.apk> |
+| **Gebaut von** | CI-Lauf 132, Commit `5b80a13` |
+| **Prüfsumme** | SHA-256 `84d487b826ecbc74746ca4151591333a0bdf10e4f6bbc3d4918a81fec6cf7981` (32417068 Byte) |
+| **Paket** | `com.tingeltangel.videoeditor`, versionCode 23, versionName 1.11.0, minSdk 26, targetSdk 35, R8-verkleinert, ca. 32 MB |
 | **Signatur** | APK Signature Scheme v2, öffentlicher Vorschau-Schlüssel `keystore/preview.jks` (nicht für den Play Store); installiert sich als Update über alle 1.x-Versionen, Projekte bleiben erhalten |
 | **Installationsprüfung** | In jedem CI-Lauf automatisch: `apksigner verify`, `adb install -r` → „Success“, Kaltstart der `MainActivity` ohne Absturz (`Release-Pruefung-<Nr>.txt`) |
-| **Tests** | 226 Unit-Tests (JVM), 120 Screenshot-Zustände (Paparazzi), **97 von 97 Gerätetests bestanden** auf dem Emulator (Android 10, x86_64, nur CPU) – **nicht** auf dem Samsung Galaxy S23 Ultra (siehe „Bekannte Einschränkungen“) |
+| **Tests** | 244 Unit-Tests (JVM), 123 Screenshot-Zustände (Paparazzi), **105 von 105 Gerätetests bestanden** auf dem Emulator (Android 10, x86_64, nur CPU, Software-Grafik) – **nicht** auf dem Samsung Galaxy S23 Ultra (siehe „Bekannte Einschränkungen“) |
 
+**Version 1.10.0** (Projekte duplizieren, Speichern-Animation) liegt als `VideoEditor-125.apk` im Vorab-Release `build-125`
+(SHA-256 `168041ab6a1fbb64d92e5409a3895987ab69c90c7a05252fd314ad13afe628d8`).
 **Version 1.9.0** (Tempo, KI-Frame-Interpolation) liegt als `VideoEditor-119.apk` im Vorab-Release `build-119`
 (SHA-256 `45418a42b6edc69d048db9860dec8e86a8f9b68a6dd06d11cc204f724280af26`). **Bitte nicht mehr verwenden,
 wenn KI-Zeitlupe genutzt wird:** In 1.9.0 konnte die App beim erneuten Öffnen eines Projekts mit
@@ -48,13 +50,16 @@ veröffentlicht bei Erfolg `VideoEditor-<Version>.apk` als „Latest release“.
 nur Software-Encoder). Auf echter Hardware ist die App noch nicht gemessen worden – siehe
 „Bekannte Einschränkungen“.
 
-## Funktionsübersicht (Stand 1.10.0, tatsächlich geprüft)
+## Funktionsübersicht (Stand 1.11.0, tatsächlich geprüft)
 
 ✅ = funktioniert und ist durch automatische Tests auf dem Emulator belegt · ⚠️ = funktioniert mit
 Einschränkung · ⛔ = nur als Platzhalter vorhanden (siehe unten)
 
 | Bereich | Status | Was funktioniert | Belegt durch |
 |---|---|---|---|
+| **Bildstabilisierung** | ✅ | Bewegungsanalyse im Hintergrund (Shi-Tomasi-Merkmale, pyramidales Lucas-Kanade, robuste Ähnlichkeit per RANSAC), zeitliche Glättung des Kamerapfads mit Schutz gewollter Bewegungen, Erkennung von Verwacklung/Schwenk/Fahrt/plötzlicher Bewegung; Stärke 0/25/50/75/100 % und frei, Glättung, horizontal/vertikal/Rotation einzeln, automatischer gleichbleibender Bildausschnitt mit Zuschnitt-Grenze, manueller Zoom, Vorher/Nachher; Vorschau = Export | `StabilizationTest`, `MotionAnalysisTest`, `MotionDeviceTest`, `MotionUiTest`, Paparazzi |
+| **Motion Tracking** | ✅ | Punkt, Objekt (Lage, Größe, Drehung) und Fläche (Planar, Homographie mit pixelgenauer Ausrichtung gegen Drift); vorwärts/rückwärts, Pause, Fortsetzen, Zurücksetzen, Bereich im Vorschaubild setzen und korrigieren, Verlust wird erkannt; mehrere Ergebnisse je Clip, im Projekt gespeichert | `MotionAnalysisTest`, `TrackingTest`, `MotionDeviceTest`, `MotionUiTest` |
+| **An Tracking koppeln** | ✅ | Texte, Bilder und Videos folgen einem Tracking: nur Position, Position/Größe/Drehung oder volle Perspektive (Homographie je Bild, perspektivisch korrekt auf der GPU); Verdeckungsmasken des Clips (manuell, mit Keyframes, auch einem Tracking folgend) lassen Elemente hinter dem Vordergrund verschwinden; jederzeit lösen/ändern | `TrackingTest`, `MotionDeviceTest`, `MotionUiTest` |
 | **Multitrack-Timeline** | ✅ | 4 Video- und 4 Audiospuren als Standard, beliebig erweiterbar, Spuren löschen/sperren/stumm/solo/ausblenden; Lineal, Playhead, Filmstreifen, Wellenformen, Zwei-Finger-Zoom, Scrollen, „Einpassen“ (jetzt auch für Projekte über 2 h) | `TimelineUiTest`, `MultitrackEngineDeviceTest`, `LongProjectUiTest` |
 | **Mehrere Videospuren** | ✅ | Überlagerung auf beliebig vielen Spuren mit Transparenz, Transformation und Effekten; obere Spur liegt oben | `VideoEffectsDeviceTest`, `ExportDeviceTest` (3 Videospuren) |
 | **Mehrere Audiospuren** | ✅ | Echte gleichzeitige Wiedergabe aller Spuren über einen Mixer, Lautstärke/Panorama/stumm/solo je Spur | `MultitrackEngineDeviceTest`, `LongProjectDeviceTest` (4 Spuren, 10 min) |
@@ -163,6 +168,109 @@ Minute, A1–A4 Töne in 4-s-Clips (A1 mit Lautstärke-Keyframes, A2 mit EQ und 
 | **1.9.0** | **Tempo** überarbeitet (10–400 %, zwölf Stufen, Eingabefeld, Zurücksetzen, genaue Werte, verknüpfte Partner rücken mit) und **KI-Frame-Interpolation** für Zeitlupe (RIFE v4.6 über ncnn, Vulkan-GPU oder CPU, Szenenwechsel-Erkennung, Vorschau-Zwischenspeicher, voller Exportqualität) |
 
 ## 2. Was funktioniert
+
+### Bildstabilisierung und Motion Tracking (neu in 1.11.0)
+
+**Untersuchung der Architektur.** Vorschau und Export laufen durch denselben GPU-Weg
+(`TimelineRenderer` → `VideoCompositor`): Quelle in eine Ebene, Farbe, Effekte, Masken, dann
+Komposition mit Lage/Größe/Drehung; Texte als Texturen darüber. Für die Analyse gibt es seit der
+KI-Zeitlupe einen Hintergrund-Thread mit eigenem GL-Kontext und Hardware-Dekoder. OpenCV o. Ä. ist nicht
+eingebunden (Größe, NDK-Build); die Bildanalyse ist deshalb eigener Code im neuen Modul
+`core:motion` (reines Kotlin, ohne Android – auf dem Entwicklungsrechner gegen Testbilder geprüft),
+die Anwendung im Bild geschieht in den Shadern. Kein Verfahren wird nur vorgetäuscht: Jede
+Stabilisierung und jede Tracking-Bewegung entsteht aus der Messung der Bilder.
+
+**Bewegungsanalyse (`core:motion`).** Graubild-Pyramide (4 Stufen, Binomialfilter, Scharr-Gradienten),
+Shi-Tomasi-Merkmale (gleichmäßig über ein Raster verteilt), pyramidaler Lucas-Kanade-Fluss mit
+Vorwärts-Rückwärts-Prüfung, robuste Schätzung per RANSAC (Verschiebung, Ähnlichkeit, Homographie
+nach normierter DLT) mit Kleinste-Quadrate-Nachrechnung, direkte Flächenausrichtung (inverses
+kompositionelles Lucas-Kanade mit 8 Parametern, Helligkeits-/Kontrastausgleich, Tukey-Gewichte gegen
+Verdeckung). Analysiert wird in reduzierter Größe (Stabilisierung 480, Tracking 640 Pixel lange Kante;
+Dekodieren und Verkleinern auf der GPU), die Ergebnisse gelten in normierten Koordinaten für jede
+Auflösung. Die Analyse läuft im Hintergrund (eigener Thread, niedrige Priorität), unabhängig von der
+Wiedergabe; die App bleibt bedienbar.
+
+**Stabilisierung.** Je Bild wird die Kamerabewegung zum Vorbild als Ähnlichkeit gemessen (Verschiebung,
+Drehung, Zoom); bewegte Objekte fallen als Ausreißer heraus. Daraus entsteht der Kamerapfad, der
+zeitlich geglättet wird (Gauß, Fensterlänge über „Glättung“ 0,15–2,75 s). Gewollte Bewegungen werden
+geschützt: Der geglättete Pfad darf sich von der „Absicht“ (Glättung über 0,25 s, entfernt Zittern ab
+etwa 2 Hz) nur um das örtliche Zittern-Maß entfernen – ein Schwenk, eine Rollbewegung oder ein Anflug
+wird so nicht abgebremst. Bei plötzlichen Bewegungen (einzelner Ruck weit über dem Üblichen) wird das
+Fenster dort verkürzt. Die Bewegungsarten (Verwacklung, Schwenk, gleichmäßige Fahrt, plötzliche
+Bewegung, ruhig) werden erkannt und im Bedienfeld angezeigt. Szenenwechsel/nicht messbare Bilder
+teilen den Pfad.
+- **Einstellungen je Clip** (`Clip.stabilization`, im Projekt gespeichert): Stärke (Stufen 0/25/50/75/100 %
+  und Regler), Bewegungs-Glättung, horizontal, vertikal, Rotation einzeln, automatischer Bildausschnitt,
+  Zuschnitt-Grenze (0–50 %), manueller Zoom (100–200 %), Vorher/Nachher/Geteilt in der Vorschau.
+- **Bildausschnitt:** ein Zoom für den ganzen Clip (keine Zoomsprünge), gerade so groß, dass in keinem
+  Bild Ränder sichtbar werden. Reicht die Zuschnitt-Grenze nicht, wird die Korrektur nur dort, zeitlich
+  weich, abgeschwächt (keine Sprünge) – die Anzeige nennt dann den eigentlich nötigen Zoom.
+- **Vorschau und Export:** Die Korrektur wird beim Einlesen der Quelle im Shader angewendet (vor Farbe,
+  Effekten, Masken und Transformation – andere Effekte bleiben unverändert und wirken auf das
+  stabilisierte Bild). Vorschau und Export rechnen dieselbe Funktion (`StabilizationSolver.sourceMatrix`)
+  in voller Auflösung; die Vorschau-Qualität beeinflusst den Export nicht.
+- **Zwischenspeicher:** Die Messung (4 Werte je Bild, kompakt gepackt) steht im Projekt; geteilte Clips
+  und weitere Clips desselben Videos übernehmen sie ohne neue Analyse. Wird ein Clip über den
+  gemessenen Bereich hinaus verlängert, meldet das Bedienfeld „bitte neu analysieren“.
+
+**Motion Tracking.** Bedienfeld „Tracking“ (Werkzeugleiste eines Videoclips): Punkt, Objekt oder Fläche
+anlegen, Bereich im Vorschaubild auf das Ziel ziehen (Ecken bzw. ganze Fläche), dann vorwärts oder
+rückwärts verfolgen; Pause, Fortsetzen (ab dem Abspielkopf), Zurücksetzen, Kopie, Löschen, Suchbereich
+(Punkt). Die Vorschau läuft während der Analyse mit und zeigt den verfolgten Bereich (grün = verfolgt,
+orange = von Hand gesetzt, rot = verloren; Fläche mit Perspektivraster). Mehrere Ergebnisse je Clip.
+- **Punkt:** Merkmale im Suchbereich, robuste Verschiebung; das Aussehen der Stelle wird geprüft.
+- **Objekt:** Merkmale im Rechteck, robuste Ähnlichkeit (Lage, Größe, Drehung), pixelgenaue Ausrichtung
+  am gespeicherten Aussehen (regelmäßig erneuert), Verlust bei zu geringer Übereinstimmung.
+- **Fläche (Planar):** Merkmale in der Fläche, Homographie per RANSAC von Bild zu Bild, danach direkte
+  Ausrichtung gegen die Referenzansicht der Fläche (gegen Drift) – erkennt perspektivische Veränderung,
+  Größe, Drehung; teilweise Verdeckung wird überbrückt, vollständige als Verlust gemeldet.
+- **Korrektur:** Geht das Ziel verloren (oder sitzt der Bereich schief), Bereich an dem Bild verschieben –
+  das wird als manueller Schlüssel gespeichert – und „Fortsetzen“. Rückwärts wird abschnittsweise
+  vorwärts dekodiert und dann rückwärts verfolgt.
+- **Daten:** je verfolgtem Bild das Viereck in normierten Quellkoordinaten (`MotionTrack`, gepackt,
+  binäre Suche), Bezug Quellzeit – Trimmen, Teilen und Tempo verschieben nichts. Ein Lauf ist ein
+  Rückgängig-Schritt.
+
+**An Tracking koppeln.** Bei Texten, Bildern und Videos: Bedienfeld „Tracking“ → „An Tracking koppeln“ →
+Ergebnis wählen. Das Element behält seine Lage im aktuellen Bild (Anker) und folgt ab dort der Bewegung:
+„Nur Position“, „Position, Größe, Drehung“ oder „Perspektive (Fläche)“. Bei Perspektive wird je Bild die
+Homographie zwischen den Vierecken der Fläche (Ankerbild → aktuelles Bild) berechnet und mit der Lage
+des getrackten Clips (Transformation, Keyframes, Stabilisierung) verkettet; die GPU zeichnet das
+Element als Viereck mit homogenen Koordinaten, also perspektivisch korrekt (keine bloße Skalierung oder
+Drehung). Die eigenen Keyframes des Elements wirken weiter (in der Ebene der Fläche). Kopplung lösen,
+Art wechseln, Anker neu setzen jederzeit; verschiedene Elemente können verschiedene Ergebnisse nutzen.
+
+**Vordergrund und Verdeckung.** Masken eines Clips können als **Verdeckungsmaske** markiert werden
+(Bedienfeld „Maske“ → „Kante“): Sie schneiden den Clip selbst nicht aus, sondern verdecken die daran
+gekoppelten Elemente (Schalter „Hinter Vordergrund verschwinden“). Alle Maskenwerkzeuge gelten:
+Formen, Freihand, weiche Kante, Deckkraft, Keyframes; zusätzlich kann jede Maske **einem Tracking
+folgen** (perspektivisch mitgeführt). Eine automatische Vordergrund-Hintergrund-Trennung (Segmentierung)
+gibt es nicht (siehe Einschränkungen).
+
+**Gemessene Qualität (Emulator, Testvideos mit bekannter Bewegung, `tools/testmedia/make_motion_media.py`):**
+
+| Prüfung | Ergebnis |
+|---|---|
+| Messung der Kamerabewegung (leichtes/starkes Zittern) | Fehler höchstens 0,10 px bzw. 0,08 px (bei 360 Zeilen), 0,013° |
+| Starkes Zittern, Stärke 0/25/50/75/100 % | Zittern 12,4 → 9,7 → 6,7 → 3,5 → 0,1 px; Zoom 100 → 118 %; keine schwarzen Ränder |
+| Leichtes Zittern, Stärke 100 % | 2,8 → 0,03 px, Zoom 104 % |
+| Gewollte Bewegungen bei 100 % | seitliche Fahrt 97 % erhalten, Rollbewegung 80 % erhalten |
+| Export = Vorschau (Stabilisierung) | mittlere Abweichung 2,4–2,8 von 255 (nur Kodierung) |
+| Planar Tracking Fassade (Drohnenflug, Gieren −20° → +20°, Annäherung, Turm verdeckt zeitweise) | 119 Bilder, Eckenfehler Median 0,5 px, höchstens 3,1 px (640 × 360); rückwärts höchstens 0,7 px |
+| Punkt-Tracking | höchstens 1,2 px; bei Verdeckung durch den Turm „verloren“ gemeldet |
+| Objekt-Tracking (Auto wird größer und dreht sich) | bis zur Verdeckung höchstens 4,4 px, Größe ×1,25 (wahr ×1,29), dann „verloren“; nach Korrektur fortgesetzt bis zum Ende (0,3 px) |
+| Logo perspektivisch an der Fassade | Übereinstimmung mit der wahren Lage 99,6–100 % (IoU) |
+| Verdeckung durch den Turm | 0 Logo-Pixel im Turm (ohne Verdeckung 3 326) |
+| Zwei Trackings in einem Clip | beide Elemente auf 1–3 px genau |
+| Export = Vorschau (Tracking) | Logo zu 98 % deckungsgleich |
+| Speichern und Laden | 0 abweichende Pixel |
+| Per Touch: Fläche im Vorschaubild auf die Fassade gezogen und verfolgt | Ecken exakt gesetzt, 90 Bilder verfolgt, Abweichung höchstens 0,45 px |
+
+**Leistung (Emulator, 2 CPU-Kerne, keine GPU-Beschleunigung):** Stabilisierungsanalyse 29–33 ms je
+Bild (480 Pixel), Planar Tracking 86–99 ms je Bild, Punkt/Objekt 31–35 ms je Bild (640 Pixel) –
+Dekodieren, GPU-Verkleinern, Auslesen und Analyse zusammen. Auf dem Entwicklungsrechner (JVM) rechnet
+die reine Analyse ~10 ms je Bild. **Auf dem Samsung Galaxy S23 Ultra ist nichts gemessen** (siehe
+Einschränkungen).
 
 ### Projekte duplizieren und Speichern-Animation (neu in 1.10.0)
 
@@ -898,18 +1006,30 @@ UI (Compose) ──Aktion──▶ ViewModel ──ClipEdits/TimelineOps──�
 
 | Ebene | Inhalt |
 |---|---|
+| **Neu in 1.11.0 (JVM)** | `MotionAnalysisTest` (8 Tests, synthetische Szene mit bekannter Homographie: Lucas-Kanade Subpixel- und große Verschiebung, Homographie trotz 33 % Ausreißern, Kamerabewegung als Ähnlichkeit, bewegtes Objekt ignoriert, Planar Tracking eines Fassadenflugs ohne Drift (< 0,1 px), teilweise/vollständige Verdeckung, Objekt mit Größe und Drehung, Punkt), `StabilizationTest` (5 Tests: Zittern weg, Schwenk bleibt, Stärke/Achsen/Rotation, Zuschnitt-Grenze ohne Sprünge, Szenenwechsel und Bewegungsarten, Abtastmatrix), `TrackingTest` (5 Tests: gepackte Daten, Interpolation, verlorene Bilder, Korrektur; gekoppeltes Element folgt der Perspektive, auch bei vergrößertem/verschobenem/getrimmtem Clip; Maske folgt Tracking; Homographie-Hilfen) |
 | **Neu in 1.10.0 (JVM)** | `ProjectDuplicatorTest` (3 Tests: Projekt mit zwei Video-/Tonpaaren, 50 % mit KI, LUT, Glow, Übergang, Keyframes, Spur-Lautstärke/-Panorama/-Effekten und Ansicht → Kopie mit neuer ID und eigenem Namen, Timeline/Medien/Einstellungen/Ansicht gleich, eigene Datei, nach dem Neueinlesen vollständig, Änderungen in beide Richtungen unabhängig, Löschen des Originals lässt die Kopie stehen; mehrere Kopien „(Kopie)“, „(Kopie 2)“, „(Kopie 3)“, Kopie der Kopie „(Kopie 4)“, alle nach dem Neueinlesen da; Fehlerfälle unbekanntes Projekt, zu wenig Speicher (keine Datei), fehlende Mediendatei, Clips ohne Medium, schreibgeschützter Ordner), `ProjectStartTest.copyNamesCountUpAndStayWithinTheLimit` |
 | **Neu in 1.9.0 (JVM)** | `SpeedTest` (9 Tests: u. a. 50/200/400/10/25/150/33 % → richtige Länge, Stufen und Prozent-Anzeige, 100 % → 33 % → 1,37 → 10 % → … → 100 % ergibt genau die Ausgangslänge, getrimmter Clip behält seine gekürzte Quelle, verknüpfte Paare rücken genau einmal nach, verknüpfter Ton späterer Clips rückt mit, blockierender Clip → keine Änderung, KI je Videoclip), `InterpolationTimingTest` (4 Tests: Zwischenbild-Zeitpunkte bei 25 %, Anteil neuer Bilder bei 50/33/25/10 % und keine bei 60/120-fps-Quellen, variable Bildrate, Szenenwechsel-Schwellen), `TimeStretchTest` zusätzlich 400 %, 33 % und 10 % |
 | **Neu in 1.8.0 (JVM)** | `SpeedTest` (5 Tests: 2× halbiert die Länge, langsamer schiebt spätere Clips, Bildraster und Grenzen 0,25–4×, Teilen/Trimmen/Keyframes folgen dem Tempo, Beschriftung und gesperrte Spuren), `TimeStretchTest` (4 Tests: Tonhöhe bleibt bei 2×, 0,5×, 1,5× und 0,75× – gemessene Grundfrequenz unverändert, Pegel ±1 dB, Anfang nicht ausgeblendet; Varispeed verdoppelt die Tonhöhe; Zeitlage ±45 ms ohne Drift; Quellschlüssel und Planpositionen) |
 | **Neu in 1.7.0 (JVM)** | `MaskTest` (12 Tests: Rechteck → Viereck über einzelne Ecken, Scherung und Umkehrabbildung, Kreis rund (< 0,1 %) und Kreis → Ellipse, Standardformen, Punkte einfügen/löschen/rund, Pinsel/Radierer/Strich zurück/löschen/neu, Striche folgen der Maske, Kantenkurve und Grenzen, Animation aller Masken-Eigenschaften inkl. Form-Keyframes und Punkt einfügen, Duplizieren mit Keyframes und Löschen mit Aufräumen, Kopieren/Einfügen von Form-Keyframes, gesperrte Spur/Ton/Look-Einfügen), `FileProjectRepositoryTest.masksStrokesAndMaskKeyframesRoundTrip` |
 | **Neu in 1.6.0 (JVM)** | `TextTest` (12 Tests: Textclips anlegen/ändern, Stilgrenzen, Fade/Slide/Zoom/Schreibmaschine, Lage und Keyframes, Untertitel aus Segmenten mit Zeilenumbrüchen und Ersetzen im Bereich, Teilen an der Wortgrenze, Zusammenfügen, Verschieben, Zeiten setzen, globaler/eigener Stil, SRT schreiben und lesen inkl. Umlaute und mehrzeilig, Spurreihenfolge S1/T/V/A), `ExportTest`/`OriginalSourceTest` (Container–Codec-Tabelle, Audio-Export-Einstellungen, Größenschätzung, Dateiendungen), `MatroskaTest` (3 Tests: EBML-Struktur, NAL-Umwandlung und avcC/hvcC/av1C, WAV-Köpfe 16/24/32f), `FileProjectRepositoryTest.textsSubtitlesAndTheirStylesRoundTrip` |
 | **Unit-Tests (JVM)** | **Originalquelle** (`OriginalSourceTest`, 7 Tests: Hauptvideo nach Anteil, eindeutig/nicht eindeutig, exakte Übernahme, nächstbeste Werte mit Begründung (8K/120 fps/AV1/HDR/32 kHz/5.1/Opus), ganzzahlige Bildraten, Codecwechsel mit umgerechneter Bitrate, unbekannte Werte ohne Absturz, stufenweiser Rückfall bei Encoder-Grenzen), **Sicheres Speichern** (`FileProjectRepositoryTest`: Sicherungskopie, beschädigte und fehlende Projektdatei → Sicherung, vollständiger Projektstand mit Look, LUT, Übergang, Keyframes, Spuren und Ansicht), **Vorschau-Editor** (`LookStudioTest`, 5 Tests: Original ohne Farbe/Effekte mit gleicher Transformation, „Nur Clip“ auch bei verdecktem Clip und ausgeblendeter Spur, Abbrechen stellt Look und Keyframes wieder her, Vorschauposition und Clipreihenfolge, Aufteilung für 16:9/9:16 hoch und quer, kleines Handy, Tablet), **Export** (`ExportTest`, 6 Tests: Bildgrößen für 1080p/4K × 16:9/9:16/1:1 und individuell (gerade Kanten), Prüfung von Bildrate, Bitrate, Größe und Seitenverhältnis, Videobitrate nach Qualität und Codec, Dateigröße, Bildanzahl und Bildzeitpunkte für alle Bildraten (gleich den Bildanfängen der Vorschau, auch 29,97 fps), Restzeit, Dateinamen, Vorgaben aus dem Projekt), **Keyframes** (`KeyframesTest`, 11 Tests: alle vier Verläufe (Endpunkte, Mittelwerte, monoton), Interpolation mit Halten vor/nach den Keyframes und Verlauf je Abschnitt, „Video wächst von 40 % auf 100 %“ linear und mit Ease In/Out, „Musik beginnt laut und wird leiser“, alle Eigenschaften samt Begrenzung, Effektintensität skaliert den Blur-Radius, nicht animiert = fester Wert, nur passende Clips, gesperrte Spur; Setzen ersetzt innerhalb eines halben Bildes, Setzen mit aktuellem Wert verändert das Bild nicht; Verschieben einzeln/gemeinsam/begrenzt/auf einen anderen Keyframe; Löschen, Verlauf, Wert; Kopieren und Einfügen mit Abständen, in Bild und Ton und in einen anderen Clip mit gleichem Effekttyp; Keyframes bleiben beim Trimmen am Inhalt, Teilen ohne Sprung, Effekt entfernen entfernt seine Keyframes; Übernahme alter Lautstärke-Keyframes), **Mixer** (`AudioMixerTest.easedVolumeKeyframesAreSampleExactAndIndependentOfBlockSize`: Ease-In/Out-Lautstärke in 256er-, 2048er- und 333er-Blöcken **bitgleich**, Pegel folgt der Kurve auf 0,05 dB), **Übergänge** (`TransitionsTest`, 5 Tests: Schnittübergang mittig auf dem Schnitt und am folgenden Clip gespeichert, Quellzeiten mit Handles, Begrenzung und Einstellen der Dauer, Art wechseln behält die Dauer, Fades nur am passenden Rand, Randübergänge überschneiden sich nie, Übergang über die Spur darunter, Teilen behält Übergänge außen, auseinandergeschobene Clips → Randübergang, Entfernen, „auf alle Schnitte“), **Farb-Pipeline** (`ColorPipelineTest`, 9 Tests: neutral = unverändert und ohne Shader-Stufen, Belichtung verdoppelt lineares Licht, Temperatur/Tönung, Kontrast/Helligkeit/Schatten/Lichter, Sättigung −100 = grau, Farbton 120° = Rot → Grün, Farbräder (Lift hebt Schwarz, Weiß bleibt), Kurven inkl. Invertieren, LUT mit Intensität und fehlender LUT, Rundung wie eine RGBA8-Fläche), **Bild-Modell** (`VideoLookTest`, 6 Tests: Begrenzung, nur Videoclips, Effektliste/Reihenfolge, Transformation übersteht Teilen, monotone Kurven und Punktbearbeitung, .cube 3D/1D/Rundreise/Fehlerfälle, Werks-LUTs), **Effekte** (`EffectsTest`, 13 Tests, Messsignale mit Goertzel/RMS: gemessener EQ-Frequenzgang = gezeichnete Kurve (± 0,3 dB), Low Cut/High Shelf, flacher EQ bitgenau neutral; Compressor-Kennlinie und Make-up; Limiter überschreitet nie die Obergrenze und klirrt kaum (< −30 dB); Gate schließt/öffnet; Noise Reduction senkt Rauschen > 12 dB und erhält einen Ton (± 1,5 dB); Hall mit Pre-Delay und Abklingen; Delay-Zeit, Feedback und Ping-Pong; Distortion erzeugt Oberwellen; Stereobreite 0 % = mono, 200 % = vierfache Seitenenergie; De-Esser senkt 7 kHz > 6 dB, 200 Hz unverändert; Reihenfolge und Bypass in der Kette, Zustand bleibt bei Parameteränderung, Latenzsumme), **Mixer mit Effekten** (`MixerEffectsTest`, 6 Tests: Spur-EQ wirkt nur auf seine Spur, Master-Compressor und Pegelreduktions-Meldung, Master-Limiter hält −1 dBFS, Latenzausgleich (Clipstart trotz 584 Samples Effektlatenz), Reihenfolge Distortion/Gate, Hall klingt nach dem Clipende aus und wird beim Sprung gelöscht), **Effekt-Modell** (`AudioEffectsTest`, 5 Tests) und **Presets** (`PresetRepositoryTest`: eigene Presets überstehen den Neustart, gleicher Name ersetzt, Effektketten werden mit dem Projekt gespeichert), **Audio-DSP** (`AudioMixerTest`, `ResamplerTest`, 15 Tests: Summe der Spuren, Clip-/Spur-/Master-Verstärkung, stumm/solo/Master stumm, Panorama, samplegenauer Clipstart, Quell-In, Fades, Keyframes, Limiter und Übersteuerung, Glättung von Reglersprüngen, Ein-/Ausblendung ohne Knacken, Pegelanzeige; Resampling 44,1 → 48 kHz mit < 0,3 % Abweichung, Anti-Aliasing > 40 dB, stückweise = am Stück, Kanalabbildung), **Audio-Modell** (`AudioMixTest`, 8 Tests: dB, Panorama-Gesetz, Fade-Kurve, Keyframe-Interpolation und -Verankerung beim Trimmen, Teilen, Fade-Begrenzung, alle Audio-Bearbeitungen), **Schnittfunktionen** (`ClipEditsTest`, 24 Tests: Gruppenverschiebung, Spurwechsel mit Ausweichen, Kollision, Nudge, Trim an Bildgrenzen, Quell- und Nachbargrenzen, Quellende, Mindestlänge, Standbilder, Trim zum Abspielkopf, Teilen mit Quellkontinuität, Ripple-Löschen, Kopieren/Einfügen mit Verknüpfung und Ausweichen, Duplizieren, Verknüpfen, Sperren), Timeline-Operationen, **Multitrack** (Standardspuren, Spuren hinzufügen/löschen, eindeutige IDs, Überlagerung auf verschiedenen Spuren, Kollision auf derselben Spur, Typ- und Sperrprüfung, verknüpfter Ton weicht aus, stumm/solo), Timecode, Formaterkennung, Medienbeschreibungen, alte Projektdateien, Repository |
-| **Screenshots (Paparazzi)** | 120 Bildschirmzustände, darunter (neu in 1.10.0) die Speichern-Animation im Editor (hoch, während des Speicherns; quer, bestätigt); (1.8.0) die Werkzeugleiste ohne Auswahl, mit Video-, Audio- und Textclip, die Schnitt-Reihe, das Tempo-Bedienfeld (hoch und quer) sowie die senkrechte Leiste im Querformat (9:16 mit Audioclip, 16:9 ohne Auswahl); (1.7.0) Masken-Bedienfeld mit verzerrtem Rechteck und abgezogener Ellipse (Form, Kante), Freihand mit Pinsel, Maske im Querformat und ohne Maske; (1.6.0) Text-Bedienfeld mit Stil, Animation und quer, ausgewählter Untertitel, Untertitel-Fenster, globaler Untertitelstil, Dialog „Automatische Untertitel“, Export mit Dateiformaten und „Nur Audio“ (hoch und quer); ferner das Export-Fenster mit übernommener Originalquelle (exakt und mit Anpassungen), Hinweis und Liste fehlender Medien, Speicherfehler im Vollbild-Schnittmodus, „Weiter bearbeiten“ auf der Startseite und die Medienquellen-Auswahl; ferner der Vorschau-Editor (Korrektur, Vergleich, LUT mit 9:16-Projekt, Effekte, Rückfrage; Pixel 6 hoch und quer, kleines Handy, Tablet quer, 9:16 quer); ferner die Startseite mit Vorschaubildern und Platzhaltern (hoch und quer), die Pop-ups „Neues Projekt erstellen“, „Projekt umbenennen“ und „Medien übernehmen“, der Import-Fortschritt und der Projektbrowser mit Vorschaubildern; ferner darunter die SFX-Bibliothek (Liste mit Wellenformen und laufender Wiedergabe, Suche mit Kategorie, Löschen mit Projekthinweis, leer, quer), der SFX-Reiter im Editor (hoch und im Querformat-Schnittmodus) und die Startseite mit SFX-Kachel; ferner darunter der Querformat-Schnittmodus mit 9:16- und 16:9-Projekt auf kleinem Handy (Nexus 5), Pixel 6 und Tablet (Pixel C), mit Audio-Bedienfeld, Einzelspur quer (9:16, 16:9) und hoch (kleines Handy), die bisherige Querformat-Ansicht und der Editor auf dem Tablet hochkant; außerdem darunter Export (Einstellungen, individuell mit H.265, Fortschritt, fertig, Fehler), darunter Keyframe-Editor (Skalierung aktiv mit Kurve, Lautstärke aktiv, quer), darunter Übergangsbibliothek und -bearbeitung (hoch und quer) mit Marken in der Timeline, darunter Farbe (Korrektur, Farbräder, Kurven, LUT, quer) und Effekte (Liste, Transform), darunter Effektkette, EQ-Editor (hoch und quer), Compressor-Editor und Master-Kette, darunter Audio-Bereich Clip und Mixer (hoch und quer), darunter Einzelspur-Ansicht Video (hoch) und Audio (quer), darunter Mehrfachauswahl mit Trim-Griffen, darunter Multitrack-Editor hoch/quer mit Filmstreifen, Wellenformen und Überlagerung sowie Platzhalter-Zustand |
+| **Screenshots (Paparazzi)** | 123 Bildschirmzustände, darunter (neu in 1.11.0) die Bedienfelder „Stabilisierung“ und „Tracking“ (hoch und quer, mit Flächen-Tracking und Perspektivraster in der Vorschau); (1.10.0) die Speichern-Animation im Editor (hoch, während des Speicherns; quer, bestätigt); (1.8.0) die Werkzeugleiste ohne Auswahl, mit Video-, Audio- und Textclip, die Schnitt-Reihe, das Tempo-Bedienfeld (hoch und quer) sowie die senkrechte Leiste im Querformat (9:16 mit Audioclip, 16:9 ohne Auswahl); (1.7.0) Masken-Bedienfeld mit verzerrtem Rechteck und abgezogener Ellipse (Form, Kante), Freihand mit Pinsel, Maske im Querformat und ohne Maske; (1.6.0) Text-Bedienfeld mit Stil, Animation und quer, ausgewählter Untertitel, Untertitel-Fenster, globaler Untertitelstil, Dialog „Automatische Untertitel“, Export mit Dateiformaten und „Nur Audio“ (hoch und quer); ferner das Export-Fenster mit übernommener Originalquelle (exakt und mit Anpassungen), Hinweis und Liste fehlender Medien, Speicherfehler im Vollbild-Schnittmodus, „Weiter bearbeiten“ auf der Startseite und die Medienquellen-Auswahl; ferner der Vorschau-Editor (Korrektur, Vergleich, LUT mit 9:16-Projekt, Effekte, Rückfrage; Pixel 6 hoch und quer, kleines Handy, Tablet quer, 9:16 quer); ferner die Startseite mit Vorschaubildern und Platzhaltern (hoch und quer), die Pop-ups „Neues Projekt erstellen“, „Projekt umbenennen“ und „Medien übernehmen“, der Import-Fortschritt und der Projektbrowser mit Vorschaubildern; ferner darunter die SFX-Bibliothek (Liste mit Wellenformen und laufender Wiedergabe, Suche mit Kategorie, Löschen mit Projekthinweis, leer, quer), der SFX-Reiter im Editor (hoch und im Querformat-Schnittmodus) und die Startseite mit SFX-Kachel; ferner darunter der Querformat-Schnittmodus mit 9:16- und 16:9-Projekt auf kleinem Handy (Nexus 5), Pixel 6 und Tablet (Pixel C), mit Audio-Bedienfeld, Einzelspur quer (9:16, 16:9) und hoch (kleines Handy), die bisherige Querformat-Ansicht und der Editor auf dem Tablet hochkant; außerdem darunter Export (Einstellungen, individuell mit H.265, Fortschritt, fertig, Fehler), darunter Keyframe-Editor (Skalierung aktiv mit Kurve, Lautstärke aktiv, quer), darunter Übergangsbibliothek und -bearbeitung (hoch und quer) mit Marken in der Timeline, darunter Farbe (Korrektur, Farbräder, Kurven, LUT, quer) und Effekte (Liste, Transform), darunter Effektkette, EQ-Editor (hoch und quer), Compressor-Editor und Master-Kette, darunter Audio-Bereich Clip und Mixer (hoch und quer), darunter Einzelspur-Ansicht Video (hoch) und Audio (quer), darunter Mehrfachauswahl mit Trim-Griffen, darunter Multitrack-Editor hoch/quer mit Filmstreifen, Wellenformen und Überlagerung sowie Platzhalter-Zustand |
 | **Hinweis Screenshots** | Beim Qualitätscheck 1.1.0 fiel auf, dass die Paparazzi-Screenshots seit etwa Build 31 nicht mehr gerendert wurden: Ein Kompilierfehler im Testcode wurde durch `continue-on-error` in der CI verschluckt, die „51 Screenshot-Zustände“ in 1.0.0 waren also nicht aktuell geprüft. Behoben in Build 73; der Schritt bricht den CI-Lauf jetzt bei Fehlern ab. |
 | **Hinweis Stabilität (1.5.0)** | Beim Qualitätscheck fielen zwei Ursachen sporadischer Fehler auf und wurden behoben: (1) Der CI-Emulator lief ohne Angabe teils mit nur 16 MB Java-Heap („growth limit 16777216“) – der 1080p-Exporttest brach dann zufällig mit OutOfMemoryError ab; der Emulator bekommt jetzt `vm.heapSize=512` (wie echte Handys). (2) Speicherstand, Meldungen, Importfortschritt und Exportstand wurden aus Hintergrund-Threads in den Oberflächenzustand geschrieben – in der App unkritisch, unter dem Compose-Testframework aber Ursache von „CalledFromWrongThreadException“; sie gehen jetzt über den Hauptthread. Danach Build 94 mit 60 von 60 Gerätetests. **1.6.0:** In Lauf 100 kam der 16-MB-Heap trotz `vm.heapSize` wieder vor (2 Export-Tests mit OutOfMemoryError). Die CI liest jetzt nach dem Start `dalvik.vm.heapgrowthlimit`/`heapsize` aus und setzt sie bei zu kleinem Wert per root neu (Lauf 101: 74 von 74). |
 | **Gerätetests (Emulator, Android 10)** | Mit echten, per ffmpeg erzeugten Dateien in allen 7 Formaten (`app/src/androidTest/assets/media`). Siehe unten. |
 
 **Gerätetests im Detail**
+
+- **Neu in 1.11.0** (`MotionDeviceTest`, `MotionUiTest`, Testvideos mit Grundwahrheit):
+  - Messung gegen die bekannte Kamerabewegung, stabilisiertes Bild Bild für Bild nachgemessen (Stärken
+    0–100 %), Ecken auf schwarze Ränder geprüft, gewollte Fahrt/Rollbewegung erhalten, Export = Vorschau.
+  - Fassade vorwärts und rückwärts gegen die wahre Homographie, Punkt und Auto bis zur Verdeckung,
+    Verlust gemeldet, manuelle Korrektur und Fortsetzen; magentafarbenes Logo perspektivisch an der
+    Fassade (IoU je Bild), Verdeckung durch Verdeckungsmaske mit Keyframes, Export = Vorschau,
+    Speichern/Laden pixelgleich; zwei Trackings für zwei Elemente.
+  - Per Touch: Stabilisierung 50 % (Analyse im Hintergrund), Vorher/Nachher, Fläche anlegen, vier Ecken
+    im Vorschaubild auf die Fassade ziehen, vorwärts verfolgen (Genauigkeit gegen die Grundwahrheit),
+    Logo koppeln, Art wechseln, lösen, erneut koppeln; danach alles im gespeicherten Projekt.
 
 - **Neu in 1.10.0** (`DuplicateAndSaveFeedbackUiTest`, per Touch, Build 125):
   - Duplizieren (Tests 1–8 der Anforderung): Projekt mit zwei Videoclips samt Ton, Trim, 50 % mit KI,
@@ -1331,7 +1451,7 @@ liefert. Außerdem überdeckte die zunächst verwendete `SurfaceView` die Kopfze
 
 Jeder Push auf `main` startet `.github/workflows/android.yml`:
 
-1. Unit-Tests (`core:model`, `core:data`, `engine:api`), `assembleDebug`, `assembleRelease`, Test-APK
+1. Unit-Tests (`core:model`, `core:motion`, `core:data`, `engine:api`), `assembleDebug`, `assembleRelease`, Test-APK
 2. Paparazzi-Screenshots (`Screenshots-<Nr>.zip`)
 3. Android-Emulator (API 29, Pixel 6) starten, Gerätetests ausführen
 4. Release-APK prüfen: Signatur, Installation und Start auf dem Emulator
@@ -1356,6 +1476,28 @@ Store-Veröffentlichung ist er durch einen geheimen Schlüssel zu ersetzen.
 **Lokal:** `./gradlew assembleRelease`; Gerätetests mit `./gradlew connectedDebugAndroidTest`.
 
 ## 6. Bekannte Einschränkungen
+
+- **Stabilisierung und Motion Tracking nur auf dem Emulator geprüft**, nicht auf dem Samsung Galaxy S23
+  Ultra: weder Geschwindigkeit noch Wärme noch echte Handy-/Drohnenaufnahmen (getestet wurde mit
+  synthetischen Videos bekannter Bewegung). Die Analyse rechnet auf der CPU (Kotlin, ein Thread);
+  dekodiert und verkleinert wird per Hardware-Dekoder und GPU. Eine GPU-/NPU-Beschleunigung der
+  Analyse selbst gibt es nicht. Erwartung (nicht gemessen): deutlich schneller als der Emulator.
+- **Stabilisierung:** 2D-Korrektur (Verschiebung, Drehung, Zoom) – keine Entzerrung von Rolling-Shutter
+  („Wackelpudding“) und keine 3D-Stabilisierung/Parallaxe; starke Bewegungsunschärfe im Bild bleibt
+  sichtbar. Die Zuschnitt-Grenze kann die Korrektur bei sehr starkem Wackeln abschwächen. Sehr lange
+  Clips werden vollständig analysiert (Dauer etwa Bildzahl × Zeit je Bild).
+- **Tracking:** Bei vollständiger Verdeckung, sehr schneller Bewegung (mehr als etwa ein Viertel des
+  Bereichs je Bild), starker Unschärfe oder sich wiederholenden Mustern wird „verloren“ gemeldet – dann
+  von Hand korrigieren und fortsetzen; eine automatische Wiederaufnahme gibt es nicht. Objekte, die sich
+  stark verformen (Person dreht sich ganz um), verliert das Objekt-Tracking eher. Das Planar Tracking
+  setzt eine ebene Fläche voraus; bei sehr großen Blickwinkeländerungen (über ~40°) steigt der Fehler
+  (gemessen bis 3,1 px bei 640 Pixeln Breite). Tracking-Zeiten bis ~35 min Quellzeit (int32-µs).
+- **Kopplung:** Wird ein getrackter Clip geteilt, bleibt die Kopplung beim ersten Teil (das Element steht
+  danach still). Das Verschieben eines gekoppelten Texts im Vorschaubild verschiebt seine Lage im
+  Ankerbild. Eine mitgeführte Maske wird am Ankerbild bearbeitet.
+- **Verdeckung:** Vorder- und Hintergrund werden über Masken getrennt (manuell, mit Keyframes, einem
+  Tracking folgend). Eine **automatische Vordergrund-Hintergrund-Trennung** (Segmentierung,
+  Tiefenschätzung) ist nicht umgesetzt – dafür wäre ein eigenes KI-Modell nötig.
 
 - **Duplizieren und Speichern-Animation nur auf dem Emulator geprüft**, nicht auf dem Samsung Galaxy
   S23 Ultra (Bildschirmgröße 6,8″, 120 Hz – die Animation ist zeitbasiert und sollte dort flüssiger
