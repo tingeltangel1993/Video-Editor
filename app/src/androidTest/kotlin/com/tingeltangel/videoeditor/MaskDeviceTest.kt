@@ -385,13 +385,12 @@ class MaskDeviceTest {
             val p = project().copy(timeline = t)
             engine.render(p, 0)
             val frames = 20
-            fun measure(): Double {
+            // Bestwert aus zwei Durchgängen: der geteilte CI-Rechner schwankt (gleiche Läufe 278 bzw. 416 ms)
+            val runs = List(2) {
                 val started = System.nanoTime()
                 for (i in 1..frames) engine.render(p, i * 100_000L)
-                return (System.nanoTime() - started) / 1e6 / frames
+                (System.nanoTime() - started) / 1e6 / frames
             }
-            // Bestwert aus zwei Durchgängen: der geteilte CI-Rechner schwankt (gleiche Läufe 278 bzw. 416 ms)
-            val runs = listOf(measure(), measure())
             val ms = runs.min()
             log("Animierte Masken 640×360: ${"%.1f".format(ms)} ms je Bild (Durchgänge ${runs.joinToString { "%.1f".format(it) }}, inkl. Auslesen) – Emulator, Software-Grafik")
             assertTrue(ms < 400)
