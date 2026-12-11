@@ -3,6 +3,7 @@ package com.tingeltangel.videoeditor.engine.android.video
 import android.content.Context
 import android.opengl.GLES30
 import android.opengl.GLUtils
+import android.util.Log
 import com.tingeltangel.videoeditor.core.model.Clip
 import com.tingeltangel.videoeditor.core.model.FrameRate
 import com.tingeltangel.videoeditor.core.model.MediaAsset
@@ -69,10 +70,16 @@ class InterpolatedFrameSource(
             val key = "x$sourceUs/${w}x$h"
             if (showingOwn && shownKey == key) return true.also { settled = true }
             val buf = buffer(w, h)
-            val result = producer.render(InterpolationTiming.choose(producer.pts, sourceUs), w, h, buf)
-                ?: return fallback(sourceUs, budgetMs)
+            val choice = InterpolationTiming.choose(producer.pts, sourceUs)
+            val result = producer.render(choice, w, h, buf)
+            if (result == null) {
+                Log.w(TAG, "Export: Bild bei $sourceUs µs ($choice) nicht erzeugt – Quellbild des Dekoders")
+                interpolator.countFallback()
+                return fallback(sourceUs, budgetMs)
+            }
             upload(buf, w, h, key)
-            return true.also { settled = result != null }
+            settled = true
+            return true
         }
         // Vorschau: Raster aus Tempo und Bildrate, damit Bilder wiederverwendbar sind
         val step = InterpolationTiming.gridStepUs(c.speed, frameRate)
@@ -145,6 +152,8 @@ class InterpolatedFrameSource(
     }
 
     companion object {
+        private const val TAG = "Interpolation"
+
         /** Ab diesem Dekodierbudget gilt ein Aufruf als Standbild (Wiedergabe: 30 ms, Standbild: 400 ms). */
         const val STILL_BUDGET_MS = 100L
     }

@@ -105,9 +105,10 @@ class InterpolationProducer(
     }
 
     private fun decode(ptsUs: Long): Boolean {
-        repeat(DECODE_ATTEMPTS) {
-            decoder.prepare(ptsUs, TimelineRenderer.EXACT_BUDGET_MS)
+        repeat(DECODE_ATTEMPTS) { attempt ->
+            val ready = decoder.prepare(ptsUs, TimelineRenderer.EXACT_BUDGET_MS)
             if (decoder.isAt(ptsUs)) return true
+            Log.w("Interpolation", "Quellbild $ptsUs µs, Versuch ${attempt + 1}: Dekoder bei ${decoder.debugPosition()} (bereit $ready)")
         }
         Log.w("Interpolation", "Quellbild bei $ptsUs µs nicht dekodierbar (${asset.name})")
         return false

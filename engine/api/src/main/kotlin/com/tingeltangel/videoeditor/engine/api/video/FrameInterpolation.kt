@@ -110,6 +110,8 @@ data class InterpolationStatus(
     val averageMs: Float = 0f,
     /** Davon wegen Szenenwechsel durch das nächste Quellbild ersetzt. */
     val sceneCutFallbacks: Long = 0,
+    /** Bilder, für die die Quelle nicht gelesen werden konnte (dann herkömmliches Quellbild). */
+    val sourceFallbacks: Long = 0,
 )
 
 /** Berechnet die Vorschau-Zwischenbilder im Hintergrund, sobald ein Clip sie braucht. */

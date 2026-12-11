@@ -121,6 +121,8 @@ class FrameInterpolator private constructor(private val context: Context) {
 
     fun countSceneCut() = _status.update { it.copy(sceneCutFallbacks = it.sceneCutFallbacks + 1) }
 
+    fun countFallback() = _status.update { it.copy(sourceFallbacks = it.sourceFallbacks + 1) }
+
     internal fun publishPreviewProgress(progress: Map<String, Float>) = _status.update { it.copy(previewProgress = progress) }
 
     companion object {
