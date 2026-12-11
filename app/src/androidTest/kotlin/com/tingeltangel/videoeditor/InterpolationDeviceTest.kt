@@ -567,12 +567,6 @@ class InterpolationDeviceTest {
         const val REPEAT_OBJECT = 0.3
     }
 
-    // endregion
-}
-
-/** Zugriff auf die Test-Assets (androidTest/assets). */
-private object InstrumentationAssets {
-    fun open(path: String) = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().context.assets.open(path)
 
     /**
      * Fehler aus 1.9.0: Endete der Thread, auf dem die KI-Interpolation zuerst lief (z. B. der
@@ -606,4 +600,11 @@ private object InstrumentationAssets {
         }
     }
 
+
+    // endregion
+}
+
+/** Zugriff auf die Test-Assets (androidTest/assets). */
+private object InstrumentationAssets {
+    fun open(path: String) = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().context.assets.open(path)
 }
