@@ -93,7 +93,10 @@ object SpeedEdits {
             trackOf[clip.id] = track.id
             clip.linkId?.let { byLink.getOrPut(it) { ArrayList() } += clip }
         }
-        val shift = HashMap<String, Long>()
+        // Je Spur: an welcher Stelle wie viel Zeit eingefügt (+) bzw. entfernt (−) wird. Bild und
+        // verknüpfter Ton ergeben dieselbe Einfügung – sie zählt je Spur nur einmal.
+        class Insert(val delta: Long, val own: Boolean)
+        val inserts = HashMap<String, HashMap<Long, Insert>>()
         val changedIds = changes.associateBy { it.clip.id }
         for (change in changes) {
             val delta = change.delta
@@ -113,10 +116,20 @@ object SpeedEdits {
                 }
             }
             for (trackId in rippled) {
-                val track = timeline.track(trackId) ?: continue
-                for (c in track.clips) {
-                    if (c.startUs >= cut && c.id != change.clip.id) shift[c.id] = (shift[c.id] ?: 0L) + delta
-                }
+                val own = trackId == change.trackId
+                val atCut = inserts.getOrPut(trackId) { HashMap() }
+                val existing = atCut[cut]
+                // Die Änderung eines Clips auf der Spur selbst hat Vorrang vor einer mitgezogenen
+                if (existing == null || (own && !existing.own)) atCut[cut] = Insert(delta, own)
+            }
+        }
+        val shift = HashMap<String, Long>()
+        for (track in timeline.tracks) {
+            val atCut = inserts[track.id] ?: continue
+            for (c in track.clips) {
+                var s = 0L
+                for ((cut, insert) in atCut) if (c.startUs >= cut) s += insert.delta
+                if (s != 0L) shift[c.id] = s
             }
         }
 

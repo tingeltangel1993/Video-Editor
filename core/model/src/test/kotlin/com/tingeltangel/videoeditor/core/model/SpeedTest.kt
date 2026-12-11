@@ -164,6 +164,26 @@ class SpeedTest {
     }
 
     @Test
+    fun linkedPairFollowedByLinkedPairShiftsOnce() {
+        // Wie nach einem Import: V1/A1 je zwei verknüpfte Paare a+ta (0–6 s) und b+tb (6–9 s)
+        var t = timeline()
+        t = TimelineOps.updateTrack(t, "V1") { tr -> tr.copy(clips = tr.clips.map { if (it.id == "b") it.copy(linkId = "Lb") else it }) }
+        t = TimelineOps.updateTrack(t, "A1") { tr -> tr.copy(clips = tr.clips + t.findClip("ta")!!.copy(id = "tb", startUs = 6_000_000, durationUs = 3_000_000, linkId = "Lb")) }
+        for ((speed, aEnd) in listOf(0.5f to 12_000_000L, 2f to 3_000_000L, 0.1f to 60_000_000L)) {
+            val r = SpeedEdits.setSpeed(t, setOf("a", "ta"), speed, fps)!!
+            assertEquals("a bei $speed", aEnd, r.findClip("a")!!.endUs)
+            assertEquals("b genau einmal verschoben bei $speed", aEnd, r.findClip("b")!!.startUs)
+            assertEquals("tb synchron bei $speed", aEnd, r.findClip("tb")!!.startUs)
+        }
+        // Zweites Paar zusätzlich mit eigenem Tempo: beide Änderungen addieren sich korrekt
+        val both = SpeedEdits.setSpeed(SpeedEdits.setSpeed(t, setOf("a", "ta"), 0.5f, fps)!!, setOf("b", "tb"), 2f, fps)!!
+        assertEquals(12_000_000L, both.findClip("b")!!.startUs)
+        assertEquals(1_500_000L, both.findClip("b")!!.durationUs)
+        assertEquals(both.findClip("b")!!.startUs, both.findClip("tb")!!.startUs)
+        assertEquals(both.findClip("b")!!.durationUs, both.findClip("tb")!!.durationUs)
+    }
+
+    @Test
     fun interpolationIsPerVideoClipAndKeptWithTheSpeed() {
         var t = SpeedEdits.setInterpolation(timeline(), setOf("a", "ta"), true)!!
         assertTrue(t.findClip("a")!!.interpolateFrames)

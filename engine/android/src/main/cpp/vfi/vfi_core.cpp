@@ -67,6 +67,8 @@ bool vfi_uses_gpu(const VfiEngine* engine) { return engine && engine->gpu; }
 int vfi_interpolate(VfiEngine* engine, const uint8_t* rgba0, const uint8_t* rgba1, int w, int h, int stride,
                     float t, uint8_t* out, int outStride, bool flipOut) {
     if (!engine || !engine->rife || w <= 0 || h <= 0) return -1;
+    // OpenMP-Threads nach der Rechnung sofort schlafen lassen (kein Aktiv-Warten neben Vorschau und Dekodern)
+    ncnn::set_kmp_blocktime(0);
     std::vector<uint8_t> a((size_t)w * h * 3), b((size_t)w * h * 3);
     for (int y = 0; y < h; y++) {
         const uint8_t* p0 = rgba0 + (size_t)y * stride;

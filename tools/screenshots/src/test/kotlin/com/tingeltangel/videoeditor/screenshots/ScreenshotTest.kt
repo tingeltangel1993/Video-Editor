@@ -377,6 +377,18 @@ class ScreenshotTest {
     fun editor_speed_landscape() = editorSnap(LANDSCAPE, "editor_speed_landscape", vertical(SampleData.speedState()))
 
     @Test
+    fun editor_speed_slowmo_ai() {
+        // 25 % mit KI-Zwischenbildern; Vorschau-Berechnung bei 45 %
+        val state = SampleData.speedState(speed = 0.25f, interpolate = true)
+        val status = kotlinx.coroutines.flow.MutableStateFlow(
+            com.tingeltangel.videoeditor.engine.api.video.InterpolationStatus(available = true, previewProgress = mapOf(state.speedClip!!.id to 0.45f)),
+        )
+        snap(PORTRAIT, "editor_speed_slowmo_ai") {
+            EditorContent(state, SampleData.playback, com.tingeltangel.videoeditor.feature.editor.EditorActions(interpolationStatus = status), SnackbarHostState(), MediaSamples.timelineMedia(SampleData.multitrack))
+        }
+    }
+
+    @Test
     fun editor_landscape_9x16() = editorSnap(LANDSCAPE, "editor_landscape_9x16", vertical(SampleData.editorState()))
 
     @Test
@@ -1137,11 +1149,11 @@ private object SampleData {
         return base.copy(selectedClipIds = setOf(voice.id))
     }
 
-    /** Video mit verknüpftem Ton auf 2× (Tonhöhe erhalten), Bedienfeld „Tempo“ offen. */
-    fun speedState(): EditorUiState {
+    /** Video mit verknüpftem Ton auf [speed] (Tonhöhe erhalten), Bedienfeld „Tempo“ offen. */
+    fun speedState(speed: Float = 2f, interpolate: Boolean = false): EditorUiState {
         val base = editorState(category = ToolCategory.SPEED)
         val timeline = com.tingeltangel.videoeditor.core.model.SpeedEdits.setSpeed(
-            base.project!!.timeline, base.selectedClipIds, 2f, base.project!!.settings.frameRate,
+            base.project!!.timeline, base.selectedClipIds, speed, base.project!!.settings.frameRate, interpolate = interpolate,
         ) ?: base.project!!.timeline
         return base.copy(project = base.project!!.copy(timeline = timeline))
     }

@@ -6,8 +6,8 @@
   Ab 1,5 s ein Szenenwechsel (andere Szene). Gerendert aus derselben Szene wie die Referenz.
 - motion_gt_<k>.jpg: Referenzbilder derselben Szene bei 120 fps (Bild k = k/120 s) – genau die
   Zeitpunkte, die bei 25 % Tempo in einem 30-fps-Projekt zwischen zwei Quellbildern liegen.
-- sync_30.mp4: 320×180, 30 fps, 2 s, schwarz mit weißem Blitzbild bei 0,5 s und 1,5 s und einem
-  1-kHz-Ton (40 ms) genau dann – für Tempo- und Synchronitätsprüfungen im Export.
+- sync_30.mp4: 320×180, 30 fps, 2 s, schwarz mit weißem Blitz ab 0,5 s und 1,5 s (je drei Bilder,
+  damit er auch bei 400 % nicht übersprungen wird) und einem 1-kHz-Ton (40 ms) genau dann – für Tempo- und Synchronitätsprüfungen im Export.
 
 Benötigt numpy, Pillow und ffmpeg.
 """
@@ -79,7 +79,7 @@ for k in (5, 6, 7, 61, 62, 63, 129, 130, 131):
 
 with tempfile.TemporaryDirectory() as tmp:
     for i in range(60):
-        v = 255 if i in (15, 45) else 0
+        v = 255 if i in (15, 16, 17, 45, 46, 47) else 0
         Image.fromarray(np.full((180, 320, 3), v, np.uint8)).save(os.path.join(tmp, "%04d.png" % i))
     tone = os.path.join(tmp, "beep.wav")
     sr = 48000

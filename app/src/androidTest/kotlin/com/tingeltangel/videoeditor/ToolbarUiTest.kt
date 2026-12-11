@@ -232,8 +232,8 @@ class ToolbarUiTest {
             compose.tapTimeline("V1", 1.0)
             compose.onNodeWithTag("toolbar_speed").performClick()
             compose.waitFor(hasTestTag("speed_panel"))
-            compose.onNodeWithTag("speed_preset_200").performClick()
-            waitStored("2×") { t -> t.findClip("video")!!.speed == 2f && t.findClip("videoton")!!.speed == 2f && t.findClip("video")!!.durationUs < 1_600_000 }
+            compose.onNodeWithTag("speed_preset_200").performScrollTo().performClick()
+            waitStored("2×") { t -> kotlin.math.abs(t.findClip("video")!!.speed - 2f) < 0.01f && kotlin.math.abs(t.findClip("videoton")!!.speed - 2f) < 0.01f && t.findClip("video")!!.durationUs < 1_600_000 }
             assertEquals("Bild rückt nach", stored().findClip("video")!!.endUs, stored().findClip("blau")!!.startUs)
             runCatching { compose.onNodeWithTag("speed_preserve_pitch").performScrollTo() }
             compose.onNodeWithTag("speed_preserve_pitch").performClick()

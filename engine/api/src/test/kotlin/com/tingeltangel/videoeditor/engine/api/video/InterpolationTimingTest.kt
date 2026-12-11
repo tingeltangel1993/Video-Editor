@@ -66,6 +66,7 @@ class InterpolationTimingTest {
         assertFalse("aus", InterpolationTiming.isActive(video.copy(interpolateFrames = false)))
         assertFalse("Ton", InterpolationTiming.isActive(video.copy(type = MediaType.AUDIO)))
         assertTrue(InterpolationTiming.isSceneCut(FrameDifference(1.07f, 50.5f)))
+        assertTrue("Schnitt im Testvideo", InterpolationTiming.isSceneCut(FrameDifference(0.552f, 36.2f)))
         assertFalse("schnelle Bewegung", InterpolationTiming.isSceneCut(FrameDifference(0.02f, 24.3f)))
         assertFalse("Blende", InterpolationTiming.isSceneCut(FrameDifference(0.97f, 28.2f)))
     }

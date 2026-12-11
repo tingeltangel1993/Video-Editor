@@ -21,11 +21,12 @@ object InterpolationTiming {
     /**
      * Szenenwechsel zwischen zwei Quellbildern (Helligkeits-Histogramm und mittlere Differenz,
      * beide Werte von [FrameDifference]): dort gibt es keine Bewegung zum Interpolieren – statt eines
-     * fehlerhaften Mischbilds wird das zeitlich nächste Quellbild gezeigt. Werte aus Messungen:
-     * Schnitt zwischen zwei Motiven ≈ 1,07 / 50; schnelle Bewegung mit Kameraschwenk ≈ 0,02 / 24;
-     * Helligkeitsblende ≈ 0,97 / 28 (bleibt interpoliert).
+     * fehlerhaften Mischbilds wird das zeitlich nächste Quellbild gezeigt. Gemessene Werte
+     * (Histogramm / Differenz): Schnitt zwischen zwei Motiven 1,07 / 50 und 0,55 / 36 (Testvideo);
+     * schnelle Bewegung mit Kameraschwenk 0,02 / 24; Helligkeitsblende 0,97 / 28 (bleibt
+     * interpoliert). Bewegung ändert das Histogramm kaum, ein Schnitt deutlich – daher beide Werte.
      */
-    fun isSceneCut(difference: FrameDifference): Boolean = difference.histogram > 0.6f && difference.mad > 35f
+    fun isSceneCut(difference: FrameDifference): Boolean = difference.histogram > 0.3f && difference.mad > 30f
 
     /** Ist für diesen Clip die Interpolation wirksam? Nur Video, nur Zeitlupe (unter 100 %). */
     fun isActive(clip: Clip): Boolean = clip.type == MediaType.VIDEO && clip.interpolateFrames && clip.speed < 0.999f
