@@ -2,9 +2,13 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
+#include <thread>
 #include <vector>
 
 #include "cpu.h"
@@ -26,7 +30,46 @@ static bool isSoftwareRenderer(const char* name) {
            n.find("lavapipe") != std::string::npos;
 }
 
+/*
+ * OpenMP (statisch in dieser Bibliothek) beendet sich vollständig, sobald der letzte Thread endet,
+ * der es benutzt hat – etwa der Hintergrund-Thread eines geschlossenen Editors. Die erneute
+ * Initialisierung auf einem neuen Thread bricht dann in der Affinitätsprüfung ab (SIGABRT in
+ * __kmp_create_affinity_none_places). Deshalb wird OpenMP einmal auf einem eigenen, dauerhaft
+ * wartenden Thread initialisiert: Er bleibt als OpenMP-Wurzel registriert, die Laufzeit bleibt
+ * bestehen, und alle weiteren Threads nutzen sie nur noch.
+ */
+static void keepOpenMpAlive(int threads) {
+#if defined(_OPENMP)
+    static std::once_flag once;
+    std::call_once(once, [threads] {
+        std::mutex m;
+        std::condition_variable cv;
+        bool ready = false;
+        std::thread([&m, &cv, &ready, threads] {
+            volatile int sum = 0;
+#pragma omp parallel num_threads(threads)
+            {
+#pragma omp atomic
+                sum += 1;
+            }
+            {
+                std::lock_guard<std::mutex> lock(m);
+                ready = true;
+                cv.notify_one();
+            }
+            // Ab hier keine Verweise mehr auf m/cv/ready; nur noch warten
+            for (;;) std::this_thread::sleep_for(std::chrono::hours(24));
+        }).detach();
+        std::unique_lock<std::mutex> lock(m);
+        cv.wait(lock, [&ready] { return ready; });
+    });
+#else
+    (void)threads;
+#endif
+}
+
 VfiEngine* vfi_create(const char* modelDir, bool preferGpu, int threads, std::string& info) {
+    keepOpenMpAlive(threads > 0 ? threads : std::max(1, ncnn::get_big_cpu_count()));
     int gpuId = -1;
     if (preferGpu) {
         if (!g_gpuInstance) {

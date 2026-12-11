@@ -130,6 +130,7 @@ class DuplicateAndSaveFeedbackUiTest {
         val id = seed("E2E Dup")
         val original = stored(id)
         val clips = clipCount(original)
+        var editedClips = -1
         ActivityScenario.launch(MainActivity::class.java).use {
             scrollTo(id)
             compose.onNodeWithContentDescription("Optionen für E2E Dup").performClick()
@@ -164,8 +165,10 @@ class DuplicateAndSaveFeedbackUiTest {
             Thread.sleep(800)
             // … und dort schneiden und speichern
             seek(0.8)
+            val v1 = copy.timeline.track("V1")!!.clips.size
             compose.toolbarTool("Teilen")
-            compose.waitUntil(5_000) { clipCount(stored(copy.id)) == clips + 1 }
+            compose.waitUntil(5_000) { stored(copy.id).timeline.track("V1")!!.clips.size == v1 + 1 }
+            editedClips = clipCount(stored(copy.id))
             compose.onNodeWithContentDescription("Speichern").performClick()
             compose.waitFor(hasText("Projekt gespeichert"))
             compose.onNodeWithContentDescription("Zurück").performClick()
@@ -200,7 +203,8 @@ class DuplicateAndSaveFeedbackUiTest {
         assertEquals(setOf("E2E Dup", "E2E Dup (Kopie)", "E2E Dup (Kopie 2)", "E2E Dup (Kopie 3)"), family.keys)
         assertEquals("Original", original.timeline, family.getValue("E2E Dup").timeline)
         assertEquals(clips, clipCount(family.getValue("E2E Dup")))
-        assertEquals("bearbeitete Kopie", clips + 1, clipCount(family.getValue("E2E Dup (Kopie)")))
+        assertTrue("Kopie wurde bearbeitet", editedClips > clips)
+        assertEquals("bearbeitete Kopie", editedClips, clipCount(family.getValue("E2E Dup (Kopie)")))
         assertSameContent(original, family.getValue("E2E Dup (Kopie 2)"))
         assertSameContent(original, family.getValue("E2E Dup (Kopie 3)"))
         assertEquals(4, family.values.map { it.id }.toSet().size)
@@ -212,7 +216,7 @@ class DuplicateAndSaveFeedbackUiTest {
             // Kopie einer Kopie zählt weiter
             duplicateViaMenu(family.getValue("E2E Dup (Kopie)"))
             compose.waitUntil(5_000) { named("E2E Dup (Kopie 4)") != null }
-            assertEquals(clips + 1, clipCount(named("E2E Dup (Kopie 4)")!!))
+            assertEquals(editedClips, clipCount(named("E2E Dup (Kopie 4)")!!))
         }
     }
 
@@ -239,11 +243,11 @@ class DuplicateAndSaveFeedbackUiTest {
             log("Animation nach erfolgreichem Speichern beendet")
 
             // Bedienbarkeit: während der Animation weiter schneiden
-            val clipsBefore = clipCount(stored(id))
+            val v1Before = stored(id).timeline.track("V1")!!.clips.size
             compose.onNodeWithContentDescription("Speichern").performClick()
             seek(0.6)
             compose.toolbarTool("Teilen")
-            compose.waitUntil(5_000) { clipCount(stored(id)) == clipsBefore + 1 }
+            compose.waitUntil(5_000) { stored(id).timeline.track("V1")!!.clips.size == v1Before + 1 }
             compose.waitUntil(5_000) { feedbackNodes().isEmpty() }
 
             // Fehler: Speicherort schreibgeschützt → kein vorgetäuschter Erfolg

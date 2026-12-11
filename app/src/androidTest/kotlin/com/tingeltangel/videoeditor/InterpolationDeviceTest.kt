@@ -573,4 +573,37 @@ class InterpolationDeviceTest {
 /** Zugriff auf die Test-Assets (androidTest/assets). */
 private object InstrumentationAssets {
     fun open(path: String) = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().context.assets.open(path)
+
+    /**
+     * Fehler aus 1.9.0: Endete der Thread, auf dem die KI-Interpolation zuerst lief (z. B. der
+     * Hintergrund-Thread eines geschlossenen Editors), beendete sich OpenMP; auf dem nächsten
+     * Thread brach die Neuinitialisierung die App ab (SIGABRT). Jetzt mehrere kurzlebige Threads
+     * nacheinander, mit niedriger Priorität wie der Hintergrund-Thread.
+     */
+    @Test
+    fun interpolationWorksFromThreadsThatComeAndGo() {
+        val interpolator = FrameInterpolator.shared(context)
+        assertTrue(interpolator.ensureLoaded())
+        val w = 96
+        val h = 64
+        fun frame(shift: Int): java.nio.ByteBuffer = java.nio.ByteBuffer.allocateDirect(w * h * 4).also { b ->
+            for (y in 0 until h) for (x in 0 until w) {
+                val v = (((x + shift) / 8 + y / 8) % 2) * 200 + 20
+                b.put(v.toByte()); b.put((255 - v).toByte()); b.put((v / 2).toByte()); b.put(-1)
+            }
+            b.rewind()
+        }
+        repeat(4) { round ->
+            var ok = false
+            val thread = Thread({
+                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+                ok = interpolator.interpolate(frame(0), frame(4), w, h, 0.5f, java.nio.ByteBuffer.allocateDirect(w * h * 4))
+            }, "KI-Test-$round")
+            thread.start()
+            thread.join(60_000)
+            log("Thread ${thread.name} beendet: $ok")
+            assertTrue("Zwischenbild auf Thread ${thread.name}", ok)
+        }
+    }
+
 }
