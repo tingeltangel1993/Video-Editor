@@ -44,6 +44,74 @@ uniform sampler2D uTex;
 void main() { fragColor = texture(uTex, vec2(vUv.x, 1.0 - vUv.y)); }
 """
 
+    /**
+     * Stabilisierung beim Einlesen: Für jeden Punkt der Ebene liefert uStab (GL-Ausrichtung) die
+     * Stelle im Rohbild; außerhalb des Rohbilds durchsichtig (der Auto-Zuschnitt vermeidet das).
+     */
+    const val VERTEX_OES_STAB = """
+attribute vec2 aPos;
+attribute vec2 aUv;
+varying vec2 vLayer;
+void main() {
+    vLayer = aUv;
+    gl_Position = vec4(aPos, 0.0, 1.0);
+}
+"""
+
+    const val INPUT_OES_STAB = """
+#extension GL_OES_EGL_image_external : require
+precision highp float;
+varying vec2 vLayer;
+uniform samplerExternalOES uTex;
+uniform mat4 uTexMatrix;
+uniform mat3 uStab;
+void main() {
+    vec3 s = uStab * vec3(vLayer, 1.0);
+    vec2 uv = s.xy / s.z;
+    if (uv.x < -0.0005 || uv.y < -0.0005 || uv.x > 1.0005 || uv.y > 1.0005) { gl_FragColor = vec4(0.0); return; }
+    vec2 t = (uTexMatrix * vec4(clamp(uv, 0.0, 1.0), 0.0, 1.0)).xy;
+    gl_FragColor = vec4(texture2D(uTex, t).rgb, 1.0);
+}
+"""
+
+    const val INPUT_BITMAP_STAB = """#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 fragColor;
+uniform sampler2D uTex;
+uniform mat3 uStab;
+void main() {
+    vec3 s = uStab * vec3(vUv, 1.0);
+    vec2 uv = s.xy / s.z;
+    if (uv.x < -0.0005 || uv.y < -0.0005 || uv.x > 1.0005 || uv.y > 1.0005) { fragColor = vec4(0.0); return; }
+    uv = clamp(uv, 0.0, 1.0);
+    fragColor = texture(uTex, vec2(uv.x, 1.0 - uv.y));
+}
+"""
+
+    /**
+     * Perspektivisch gezeichnetes Viereck (Tracking-Kopplung): aPos = (x·w, y·w, w) in homogenen
+     * Koordinaten – die GPU interpoliert die Texturkoordinaten dann perspektivisch korrekt.
+     */
+    const val VERTEX_PROJ = """#version 300 es
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec2 aUv;
+out vec2 vUv;
+void main() {
+    vUv = aUv;
+    gl_Position = vec4(aPos.xy, 0.0, aPos.z);
+}
+"""
+
+    /** Verdeckungsmaske einer Ebene (Wert in r) an ihre Lage im Ausgabebild setzen. */
+    const val OCCLUSION_PLACE = """#version 300 es
+precision mediump float;
+in vec2 vUv;
+out vec4 fragColor;
+uniform sampler2D uTex;
+void main() { fragColor = vec4(texture(uTex, vUv).r); }
+"""
+
     private const val HEADER = """#version 300 es
 precision highp float;
 in vec2 vUv;
@@ -228,6 +296,9 @@ uniform float uOpacity;
 uniform float uVignette;
 uniform sampler2D uMask;
 uniform int uUseMask;
+uniform sampler2D uOcclude;
+uniform int uUseOcclude;
+uniform vec2 uOutSize;
 void main() {
     vec4 c = texture(uTex, vUv);
     vec3 rgb = c.rgb;
@@ -238,6 +309,8 @@ void main() {
     }
     // Masken: echte Alpha-Maskierung der Ebene (gleiche Fläche wie das Bild)
     float m = uUseMask == 1 ? texture(uMask, vUv).r : 1.0;
+    // Verdeckung durch den Vordergrund (Ausgabebild-Koordinaten)
+    if (uUseOcclude == 1) m *= 1.0 - texture(uOcclude, gl_FragCoord.xy / uOutSize).r;
     float a = c.a * uOpacity * m;
     fragColor = vec4(rgb * a, a);
 }
@@ -252,7 +325,13 @@ in vec2 vUv;
 out vec4 fragColor;
 uniform sampler2D uTex;
 uniform float uOpacity;
-void main() { fragColor = texture(uTex, vec2(vUv.x, 1.0 - vUv.y)) * uOpacity; }
+uniform sampler2D uOcclude;
+uniform int uUseOcclude;
+uniform vec2 uOutSize;
+void main() {
+    float o = uUseOcclude == 1 ? 1.0 - texture(uOcclude, gl_FragCoord.xy / uOutSize).r : 1.0;
+    fragColor = texture(uTex, vec2(vUv.x, 1.0 - vUv.y)) * uOpacity * o;
+}
 """
 
     /**

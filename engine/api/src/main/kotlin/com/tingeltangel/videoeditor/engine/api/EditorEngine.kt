@@ -1,6 +1,8 @@
 package com.tingeltangel.videoeditor.engine.api
 
 import com.tingeltangel.videoeditor.engine.api.video.FrameInterpolationEngine
+import com.tingeltangel.videoeditor.engine.api.video.MotionEngine
+import com.tingeltangel.videoeditor.engine.api.video.NoMotionEngine
 import com.tingeltangel.videoeditor.engine.api.video.NoFrameInterpolation
 import com.tingeltangel.videoeditor.engine.api.video.NoVideoPreview
 import com.tingeltangel.videoeditor.engine.api.video.VideoPreview
@@ -25,6 +27,9 @@ interface EditorEngine {
 
     /** KI-Zwischenbilder für Zeitlupe (Status, Vorschau-Berechnung im Hintergrund). */
     val interpolation: FrameInterpolationEngine get() = NoFrameInterpolation
+
+    /** Bewegungsanalyse für Stabilisierung und Motion Tracking (im Hintergrund). */
+    val motion: MotionEngine get() = NoMotionEngine
 
     fun release()
 }

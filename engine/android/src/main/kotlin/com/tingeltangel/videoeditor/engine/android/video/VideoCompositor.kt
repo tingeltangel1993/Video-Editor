@@ -6,6 +6,8 @@ import com.tingeltangel.videoeditor.core.model.ClipLook
 import com.tingeltangel.videoeditor.core.model.ClipMask
 import com.tingeltangel.videoeditor.core.model.MaskGeometry
 import com.tingeltangel.videoeditor.core.model.MaskMode
+import com.tingeltangel.videoeditor.core.model.Mat3
+import com.tingeltangel.videoeditor.core.model.TrackingGeometry
 import com.tingeltangel.videoeditor.core.model.ClipTransform
 import com.tingeltangel.videoeditor.core.model.ColorParam
 import com.tingeltangel.videoeditor.core.model.ResolvedTransition
@@ -62,8 +64,22 @@ class VideoCompositor(luts: LutLibrary?) {
     private val transition = GlProgram(GlShaders.VERTEX, GlShaders.TRANSITION)
     private val textOverlay = GlProgram(GlShaders.VERTEX, GlShaders.TEXT_OVERLAY)
     private val maskInput = GlProgram(GlShaders.VERTEX, GlShaders.MASK_INPUT)
+    private val inputOesStab = GlProgram(GlShaders.VERTEX_OES_STAB, GlShaders.INPUT_OES_STAB)
+    private val inputBitmapStab = GlProgram(GlShaders.VERTEX, GlShaders.INPUT_BITMAP_STAB)
+    private val compositeProj = GlProgram(GlShaders.VERTEX_PROJ, GlShaders.COMPOSITE)
+    private val textProj = GlProgram(GlShaders.VERTEX_PROJ, GlShaders.TEXT_OVERLAY)
+    private val occlusionPlace = GlProgram(GlShaders.VERTEX, GlShaders.OCCLUSION_PLACE)
+    private val projQuad: FloatBuffer = Gl.floatBuffer(FloatArray(20))
     private val maskCombine = GlProgram(GlShaders.VERTEX, GlShaders.MASK_COMBINE)
     private val maskRaster = MaskRaster()
+
+    /** Stabilisierte bzw. an ein Tracking gekoppelte Ebenen und Verdeckungen insgesamt (Tests, Statistik). */
+    var stabilizedLayers = 0
+        private set
+    var trackedLayers = 0
+        private set
+    var occludedFrames = 0
+        private set
 
     /** Maskierte Ebenen im letzten Bild und Rasterungen insgesamt (Tests, Statistik). */
     var maskedLayers = 0
@@ -103,6 +119,54 @@ class VideoCompositor(luts: LutLibrary?) {
         GLES30.glVertexAttribPointer(1, 2, GLES30.GL_FLOAT, false, 16, buffer)
         GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
         passes++
+    }
+
+    /** Viereck mit homogenen Koordinaten (x, y, w, u, v) zeichnen – perspektivisch korrekt. */
+    private fun drawProjective(buffer: FloatBuffer) {
+        buffer.position(0)
+        GLES30.glEnableVertexAttribArray(0)
+        GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 20, buffer)
+        buffer.position(3)
+        GLES30.glEnableVertexAttribArray(1)
+        GLES30.glVertexAttribPointer(1, 2, GLES30.GL_FLOAT, false, 20, buffer)
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
+        passes++
+    }
+
+    /**
+     * Ecken [rest] (Ausgabepixel, y nach unten: oben links, oben rechts, unten rechts, unten links)
+     * mit der Homographie [g] abbilden und als homogene Eckpunkte ablegen. false, wenn eine Ecke
+     * hinter die Kamera fiele (dann wird nicht gezeichnet).
+     */
+    private fun fillProjQuad(rest: DoubleArray, g: Mat3, outW: Int, outH: Int): Boolean {
+        val order = intArrayOf(3, 2, 0, 1) // Streifen: unten links, unten rechts, oben links, oben rechts
+        val uv = arrayOf(floatArrayOf(0f, 0f), floatArrayOf(1f, 0f), floatArrayOf(0f, 1f), floatArrayOf(1f, 1f))
+        val data = FloatArray(20)
+        for (i in 0..3) {
+            val c = order[i]
+            val h = g.mapHomogeneous(rest[c * 2], rest[c * 2 + 1])
+            val w = h[2]
+            if (!(w > 1e-9) || !h[0].isFinite() || !h[1].isFinite()) return false
+            data[i * 5] = (h[0] * 2 / outW - w).toFloat()
+            data[i * 5 + 1] = (w - h[1] * 2 / outH).toFloat()
+            data[i * 5 + 2] = w.toFloat()
+            data[i * 5 + 3] = uv[i][0]
+            data[i * 5 + 4] = uv[i][1]
+        }
+        projQuad.position(0)
+        projQuad.put(data)
+        return true
+    }
+
+    /** Eingangsbild-Ecken einer Ebene im Ausgabebild (Lage, Größe, Drehung aus [t]). */
+    private fun restCorners(w: Float, h: Float, t: ClipTransform, outW: Int, outH: Int): DoubleArray =
+        TrackingGeometry.rect(outW * (0.5 + t.positionX), outH * (0.5 - t.positionY), (w * t.scale).toDouble(), (h * t.scale).toDouble(), t.rotation.toDouble())
+
+    private fun occlusionUniforms(program: GlProgram, occlusion: Int, outW: Int, outH: Int) {
+        if (occlusion != 0) program.texture("uOcclude", GLES30.GL_TEXTURE_2D, occlusion, 2)
+        else program.texture("uOcclude", GLES30.GL_TEXTURE_2D, blankTexture(), 2)
+        program.int("uUseOcclude", if (occlusion != 0) 1 else 0)
+        program.vec2("uOutSize", outW.toFloat(), outH.toFloat())
     }
 
     /** Ein Pass: [program] liest [input] und schreibt in eine neue Fläche gleicher Größe. */
@@ -152,17 +216,47 @@ class VideoCompositor(luts: LutLibrary?) {
      * Zeichnet eine Ebene in den gebundenen Ziel-Framebuffer [targetFbo] (Größe [outW]×[outH]).
      * [frameIndex] variiert das Filmkorn von Bild zu Bild.
      */
-    fun drawLayer(source: FrameSource, look: ClipLook, outW: Int, outH: Int, targetFbo: Int, frameIndex: Long) {
+    fun drawLayer(
+        source: FrameSource,
+        look: ClipLook,
+        outW: Int,
+        outH: Int,
+        targetFbo: Int,
+        frameIndex: Long,
+        /** Stabilisierung: Ebenen-UV → Quell-UV (y nach unten), null = keine. */
+        stab: Mat3? = null,
+        /** Tracking-Kopplung: Ausgabebild → Ausgabebild (perspektivisch), null = keine. */
+        motion: Mat3? = null,
+        /** Verdeckung durch den Vordergrund (Textur in Ausgabegröße, 0 = keine). */
+        occlusion: Int = 0,
+    ) {
         GLES30.glDisable(GLES30.GL_BLEND)
         val fit = min(outW / source.width.toFloat(), outH / source.height.toFloat())
         val lw = max(1, (source.width * fit).roundToInt()).coerceAtMost(MAX_LAYER)
         val lh = max(1, (source.height * fit).roundToInt()).coerceAtMost(MAX_LAYER)
         val scale = outH / EffectScale.REFERENCE_HEIGHT
 
-        // 1. Quelle in eine Fläche (GL-Ausrichtung)
+        // 1. Quelle in eine Fläche (GL-Ausrichtung), bei Stabilisierung korrigiert abgetastet
         var current = pool.obtain(lw, lh)
         current.bind()
-        if (source.isExternal) {
+        if (stab != null) {
+            GLES30.glClearColor(0f, 0f, 0f, 0f)
+            GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
+            // Matrix in GL-Ausrichtung (v nach oben): F·M·F mit F(u, v) = (u, 1 − v)
+            val flip = Mat3.of(1.0, 0.0, 0.0, 0.0, -1.0, 1.0, 0.0, 0.0, 1.0)
+            val glStab = (flip * stab * flip).toGlColumnMajor()
+            if (source.isExternal) {
+                inputOesStab.use()
+                inputOesStab.texture("uTex", GLES11Ext.GL_TEXTURE_EXTERNAL_OES, source.texture, 0)
+                inputOesStab.mat4("uTexMatrix", source.texMatrix)
+                inputOesStab.mat3("uStab", glStab)
+            } else {
+                inputBitmapStab.use()
+                inputBitmapStab.texture("uTex", GLES30.GL_TEXTURE_2D, source.texture, 0)
+                inputBitmapStab.mat3("uStab", glStab)
+            }
+            stabilizedLayers++
+        } else if (source.isExternal) {
             inputOes.use()
             inputOes.texture("uTex", GLES11Ext.GL_TEXTURE_EXTERNAL_OES, source.texture, 0)
             inputOes.mat4("uTexMatrix", source.texMatrix)
@@ -206,15 +300,25 @@ class VideoCompositor(luts: LutLibrary?) {
         GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA)
         val t = look.transform
-        fillLayerQuad(lw * t.scale, lh * t.scale, t.rotation, outW / 2f + t.positionX * outW, outH / 2f + t.positionY * outH, outW, outH)
-        composite.use()
-        composite.texture("uTex", GLES30.GL_TEXTURE_2D, current.texture, 0)
-        composite.vec2("uTexel", 1f / current.width, 1f / current.height)
-        composite.float("uOpacity", t.opacity)
-        composite.float("uVignette", look.adjust[ColorParam.VIGNETTE] / 100f)
-        composite.texture("uMask", GLES30.GL_TEXTURE_2D, mask?.texture ?: blankTexture(), 1)
-        composite.int("uUseMask", if (mask != null) 1 else 0)
-        draw(layerQuad)
+        val projective = motion != null && fillProjQuad(restCorners(lw.toFloat(), lh.toFloat(), t, outW, outH), motion, outW, outH)
+        if (motion != null && !projective) {
+            // Ecke hinter der Kamera: Ebene in diesem Bild nicht sichtbar
+            GLES30.glDisable(GLES30.GL_BLEND)
+            pool.recycle(current)
+            mask?.let { pool.recycle(it) }
+            return
+        }
+        if (!projective) fillLayerQuad(lw * t.scale, lh * t.scale, t.rotation, outW / 2f + t.positionX * outW, outH / 2f + t.positionY * outH, outW, outH)
+        val program = if (projective) compositeProj else composite
+        program.use()
+        program.texture("uTex", GLES30.GL_TEXTURE_2D, current.texture, 0)
+        program.vec2("uTexel", 1f / current.width, 1f / current.height)
+        program.float("uOpacity", t.opacity)
+        program.float("uVignette", look.adjust[ColorParam.VIGNETTE] / 100f)
+        program.texture("uMask", GLES30.GL_TEXTURE_2D, mask?.texture ?: blankTexture(), 1)
+        program.int("uUseMask", if (mask != null) 1 else 0)
+        occlusionUniforms(program, occlusion, outW, outH)
+        if (projective) { drawProjective(projQuad); trackedLayers++ } else draw(layerQuad)
         GLES30.glDisable(GLES30.GL_BLEND)
         pool.recycle(current)
         mask?.let { pool.recycle(it) }
@@ -226,7 +330,7 @@ class VideoCompositor(luts: LutLibrary?) {
      * GPU, Härte/Umkehren/Deckkraft/Modus im Kombinations-Pass. null = keine aktive Maske.
      */
     private fun buildMask(masks: List<ClipMask>, lw: Int, lh: Int): Framebuffer? {
-        val active = masks.filter { it.enabled }
+        val active = masks.filter { it.enabled && !it.occluder }
         if (active.isEmpty()) return null
         val f = min(1f, MaskRaster.MAX_SIZE / max(lw, lh).toFloat())
         val mw = max(1, (lw * f).roundToInt())
@@ -267,22 +371,55 @@ class VideoCompositor(luts: LutLibrary?) {
      * Legt eine fertige Textur ([texture], [w] × [h] Pixel, vormultipliziert) mit Position,
      * Größe, Drehung und Deckkraft aus [t] über das Bild – für Texte und Untertitel.
      */
-    fun drawOverlay(texture: Int, w: Int, h: Int, t: ClipTransform, outW: Int, outH: Int, targetFbo: Int) {
+    fun drawOverlay(texture: Int, w: Int, h: Int, t: ClipTransform, outW: Int, outH: Int, targetFbo: Int, motion: Mat3? = null, occlusion: Int = 0) {
         if (t.opacity <= 0f) return
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, targetFbo)
         GLES30.glViewport(0, 0, outW, outH)
+        val projective = motion != null && fillProjQuad(restCorners(w.toFloat(), h.toFloat(), t, outW, outH), motion, outW, outH)
+        if (motion != null && !projective) return
         GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA)
-        fillLayerQuad(w * t.scale, h * t.scale, t.rotation, outW / 2f + t.positionX * outW, outH / 2f + t.positionY * outH, outW, outH)
-        textOverlay.use()
-        textOverlay.texture("uTex", GLES30.GL_TEXTURE_2D, texture, 0)
-        textOverlay.float("uOpacity", t.opacity.coerceIn(0f, 1f))
-        draw(layerQuad)
+        if (!projective) fillLayerQuad(w * t.scale, h * t.scale, t.rotation, outW / 2f + t.positionX * outW, outH / 2f + t.positionY * outH, outW, outH)
+        val program = if (projective) textProj else textOverlay
+        program.use()
+        program.texture("uTex", GLES30.GL_TEXTURE_2D, texture, 0)
+        program.float("uOpacity", t.opacity.coerceIn(0f, 1f))
+        occlusionUniforms(program, occlusion, outW, outH)
+        if (projective) { drawProjective(projQuad); trackedLayers++ } else draw(layerQuad)
         GLES30.glDisable(GLES30.GL_BLEND)
     }
 
+    /**
+     * Verdeckungsmasken ([ClipMask.occluder]) eines Clips als Deckungsfläche im Ausgabebild: Masken
+     * in der Ebene des Clips rastern (wie normale Masken: Form, weiche Kante, Deckkraft) und mit Lage,
+     * Größe und Drehung des Clips ins Ausgabebild setzen. Aufrufer gibt die Fläche mit
+     * [recycleOcclusion] zurück. null = keine aktive Verdeckungsmaske.
+     */
+    fun buildOcclusion(masks: List<ClipMask>, sourceAspect: Float, t: ClipTransform, outW: Int, outH: Int): Framebuffer? {
+        val active = masks.filter { it.enabled && it.occluder }.map { it.copy(occluder = false) }
+        if (active.isEmpty()) return null
+        val fit = min(outW / sourceAspect, outH.toFloat())
+        val lw = max(1, (fit * sourceAspect).roundToInt()).coerceAtMost(MAX_LAYER)
+        val lh = max(1, fit.roundToInt()).coerceAtMost(MAX_LAYER)
+        val coverage = buildMask(active, lw, lh) ?: return null
+        val out = pool.obtain(outW, outH)
+        out.bind()
+        GLES30.glClearColor(0f, 0f, 0f, 0f)
+        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
+        GLES30.glDisable(GLES30.GL_BLEND)
+        fillLayerQuad(lw * t.scale, lh * t.scale, t.rotation, outW / 2f + t.positionX * outW, outH / 2f + t.positionY * outH, outW, outH)
+        occlusionPlace.use()
+        occlusionPlace.texture("uTex", GLES30.GL_TEXTURE_2D, coverage.texture, 0)
+        draw(layerQuad)
+        pool.recycle(coverage)
+        occludedFrames++
+        return out
+    }
+
+    fun recycleOcclusion(fb: Framebuffer) = pool.recycle(fb)
+
     /** Eine Seite eines Übergangs: Quelle mit Look, durchsichtig (null) oder schwarz. */
-    class BlendSide(val source: FrameSource?, val look: ClipLook, val black: Boolean)
+    class BlendSide(val source: FrameSource?, val look: ClipLook, val black: Boolean, val stab: Mat3? = null, val motion: Mat3? = null)
 
     /**
      * Übergang auf einer Spur: beide Seiten werden vollständig (mit Farbe, Effekten, Transformation)
@@ -305,7 +442,7 @@ class VideoCompositor(luts: LutLibrary?) {
             fb.bind()
             GLES30.glClearColor(0f, 0f, 0f, 0f)
             GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
-            drawLayer(source, side.look, outW, outH, fb.fbo, frameIndex)
+            drawLayer(source, side.look, outW, outH, fb.fbo, frameIndex, side.stab, side.motion)
             return fb
         }
         val a = layer(from)
@@ -447,7 +584,7 @@ class VideoCompositor(luts: LutLibrary?) {
     fun trim() = pool.trim()
 
     fun release() {
-        listOf(inputOes, inputBitmap, blur, motion, bright, glowCombine, sharpen, chroma, rgbSplit, blackWhite, sepia, grain, composite, transition, textOverlay, maskInput, maskCombine).forEach { it.release() }
+        listOf(inputOes, inputBitmap, blur, motion, bright, glowCombine, sharpen, chroma, rgbSplit, blackWhite, sepia, grain, composite, transition, textOverlay, maskInput, maskCombine, inputOesStab, inputBitmapStab, compositeProj, textProj, occlusionPlace).forEach { it.release() }
         maskRaster.release()
         gradePrograms.values.forEach { it.release() }
         gradePrograms.clear()

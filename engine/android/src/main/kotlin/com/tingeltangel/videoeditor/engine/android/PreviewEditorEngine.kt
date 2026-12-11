@@ -51,8 +51,10 @@ class PreviewEditorEngine(
     override val mediaProbe = AndroidMediaProbe(context)
     override val interpolation = InterpolationBackground(context)
     override val video = GlVideoPreview(context.applicationContext, playback, luts, interpolation)
+    override val motion = com.tingeltangel.videoeditor.engine.android.motion.MotionAnalyzer(context)
 
     override fun release() {
+        motion.release()
         video.release()
         interpolation.release()
         playback.release()

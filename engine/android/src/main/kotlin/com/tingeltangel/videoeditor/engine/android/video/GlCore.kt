@@ -169,6 +169,7 @@ class GlProgram(vertexSource: String, fragmentSource: String, private val textur
     fun vec2(name: String, x: Float, y: Float) = GLES30.glUniform2f(loc(name), x, y)
     override fun vec3(name: String, x: Float, y: Float, z: Float) = GLES30.glUniform3f(loc(name), x, y, z)
     fun mat4(name: String, m: FloatArray) = GLES30.glUniformMatrix4fv(loc(name), 1, false, m, 0)
+    fun mat3(name: String, m: FloatArray) = GLES30.glUniformMatrix3fv(loc(name), 1, false, m, 0)
 
     /** Textur an eine Einheit binden und den Sampler setzen. */
     fun texture(name: String, target: Int, texture: Int, unit: Int = nextUnit++) {

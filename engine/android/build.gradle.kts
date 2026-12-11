@@ -35,6 +35,7 @@ kotlin {
 
 dependencies {
     api(project(":engine:api"))
+    implementation(project(":core:motion"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.androidx.media3.exoplayer)

@@ -11,6 +11,10 @@ import com.tingeltangel.videoeditor.core.model.MediaType
 import com.tingeltangel.videoeditor.core.model.Project
 import com.tingeltangel.videoeditor.core.model.TransitionLayout
 import com.tingeltangel.videoeditor.core.model.lookAt
+import com.tingeltangel.videoeditor.core.model.Mat3
+import com.tingeltangel.videoeditor.core.model.StabilizationSolver
+import com.tingeltangel.videoeditor.core.model.TrackingGeometry
+import com.tingeltangel.videoeditor.core.model.sourceAt
 import com.tingeltangel.videoeditor.engine.android.vfi.FrameInterpolator
 import com.tingeltangel.videoeditor.engine.android.vfi.InterpolationBackground
 import com.tingeltangel.videoeditor.engine.api.video.InterpolationTiming
@@ -101,21 +105,58 @@ class TimelineRenderer(
             when (plan) {
                 is LayerPlan.Single -> {
                     val source = prepared(plan.clip, plan.sourceUs) ?: continue
-                    // Keyframes: Look (Transformation, Effektintensität) an genau dieser Quellzeit
-                    comp.drawLayer(source, plan.clip.lookAt(plan.sourceUs), width, height, fbo, frameIndex)
+                    // Keyframes: Look (Transformation, Effektintensität) an genau dieser Quellzeit;
+                    // Stabilisierung und Tracking-Kopplung aus denselben Modell-Funktionen wie die Bedienung
+                    val occlusion = occlusionFor(p, plan.clip, positionUs, width, height)
+                    comp.drawLayer(
+                        source, plan.clip.lookAt(plan.sourceUs), width, height, fbo, frameIndex,
+                        stab = stabilization(plan.clip, plan.sourceUs),
+                        motion = linkedMotion(p, plan.clip, positionUs, width, height),
+                        occlusion = occlusion?.texture ?: 0,
+                    )
+                    occlusion?.let { comp.recycleOcclusion(it) }
                 }
                 is LayerPlan.Blend -> {
-                    val from = VideoCompositor.BlendSide(plan.from?.let { prepared(it, plan.fromSourceUs) }, plan.from?.lookAt(plan.fromSourceUs) ?: ClipLook(), plan.fromBlack)
-                    val to = VideoCompositor.BlendSide(plan.to?.let { prepared(it, plan.toSourceUs) }, plan.to?.lookAt(plan.toSourceUs) ?: ClipLook(), plan.toBlack)
+                    val from = VideoCompositor.BlendSide(
+                        plan.from?.let { prepared(it, plan.fromSourceUs) }, plan.from?.lookAt(plan.fromSourceUs) ?: ClipLook(), plan.fromBlack,
+                        plan.from?.let { stabilization(it, plan.fromSourceUs) }, plan.from?.let { linkedMotion(p, it, positionUs, width, height) },
+                    )
+                    val to = VideoCompositor.BlendSide(
+                        plan.to?.let { prepared(it, plan.toSourceUs) }, plan.to?.lookAt(plan.toSourceUs) ?: ClipLook(), plan.toBlack,
+                        plan.to?.let { stabilization(it, plan.toSourceUs) }, plan.to?.let { linkedMotion(p, it, positionUs, width, height) },
+                    )
                     comp.drawTransition(from, to, plan.resolved, plan.progress, width, height, fbo, frameIndex)
                 }
             }
         }
-        // Texte und Untertitel über allen Videospuren
-        texts.draw(p, positionUs, comp, width, height, fbo)
+        // Texte und Untertitel über allen Videospuren (gekoppelte Texte folgen ihrem Tracking)
+        texts.draw(p, positionUs, comp, width, height, fbo) { clipId ->
+            val clip = p.timeline.findClip(clipId) ?: return@draw null
+            linkedMotion(p, clip, positionUs, width, height) to occlusionFor(p, clip, positionUs, width, height)
+        }
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo)
         if (now % 60 == 0L) releaseUnusedSources(force = false)
         return settled
+    }
+
+    /** Stabilisierung im Bild anzeigen (false = Vorher-Ansicht). Export: immer true. */
+    var stabilizationEnabled = true
+
+    private fun stabilization(clip: Clip, sourceUs: Long): Mat3? =
+        if (stabilizationEnabled) StabilizationSolver.sourceMatrix(clip.stabilization, sourceUs) else null
+
+    private fun linkedMotion(p: Project, clip: Clip, positionUs: Long, width: Int, height: Int): Mat3? =
+        if (clip.trackLink == null) null else TrackingGeometry.linkedMotion(p, clip, positionUs, width.toFloat(), height.toFloat())
+
+    /** Verdeckung eines gekoppelten Elements durch die Verdeckungsmasken seines Tracking-Clips. */
+    private fun occlusionFor(p: Project, clip: Clip, positionUs: Long, width: Int, height: Int): Framebuffer? {
+        val link = clip.trackLink?.takeIf { it.occlusion } ?: return null
+        val target = p.timeline.findClip(link.clipId) ?: return null
+        if (target.look.masks.none { it.occluder && it.enabled }) return null
+        val t = positionUs.coerceIn(target.startUs, target.endUs - 1)
+        val look = target.lookAt(target.sourceAt(t))
+        val aspect = p.asset(target.assetId)?.aspectRatio ?: p.settings.resolution.aspectRatio
+        return compositor.buildOcclusion(look.masks, aspect, look.transform, width, height)
     }
 
     /** Zeichnet so lange neu, bis alle Ebenen ihr genaues Bild haben (Standbild, Export). */

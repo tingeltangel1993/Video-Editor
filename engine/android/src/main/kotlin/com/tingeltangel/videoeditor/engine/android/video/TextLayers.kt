@@ -4,6 +4,7 @@ import android.content.Context
 import android.opengl.GLES30
 import android.opengl.GLUtils
 import android.util.Log
+import com.tingeltangel.videoeditor.core.model.Mat3
 import com.tingeltangel.videoeditor.core.model.Project
 import com.tingeltangel.videoeditor.core.model.TextFrame
 import com.tingeltangel.videoeditor.core.model.TextRendering
@@ -30,14 +31,28 @@ class TextLayers(context: Context) {
     var lastCount = 0
         private set
 
-    fun draw(project: Project, positionUs: Long, compositor: VideoCompositor, outW: Int, outH: Int, fbo: Int) {
+    /**
+     * [linked]: für gekoppelte Texte Bewegung (Ausgabebild → Ausgabebild) und Verdeckungsfläche
+     * (wird nach dem Zeichnen zurückgegeben); null = ohne Kopplung.
+     */
+    fun draw(
+        project: Project,
+        positionUs: Long,
+        compositor: VideoCompositor,
+        outW: Int,
+        outH: Int,
+        fbo: Int,
+        linked: (String) -> Pair<Mat3?, Framebuffer?>? = { null },
+    ) {
         val frames = TextRendering.layersAt(project, positionUs)
         lastCount = 0
         val now = ++tick
         for (frame in frames) {
             val entry = entryFor(frame, outW, outH) ?: continue
             entry.lastUsed = now
-            compositor.drawOverlay(entry.texture, entry.width, entry.height, frame.transform, outW, outH, fbo)
+            val link = frame.clipId?.let(linked)
+            compositor.drawOverlay(entry.texture, entry.width, entry.height, frame.transform, outW, outH, fbo, link?.first, link?.second?.texture ?: 0)
+            link?.second?.let { compositor.recycleOcclusion(it) }
             lastCount++
         }
         if (cache.size > MAX_ENTRIES) trim(now)

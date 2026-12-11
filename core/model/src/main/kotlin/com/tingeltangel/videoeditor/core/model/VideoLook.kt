@@ -22,7 +22,7 @@ data class ClipLook(
     val masks: List<ClipMask> = emptyList(),
 ) {
     /** true, wenn mindestens eine Maske wirkt. */
-    val hasMasks: Boolean get() = masks.any { it.enabled }
+    val hasMasks: Boolean get() = masks.any { it.enabled && !it.occluder }
 
     val isNeutral: Boolean
         get() = adjust.isNeutral && wheels.isNeutral && curves.isNeutral && (lut == null || lut.intensity == 0f) &&

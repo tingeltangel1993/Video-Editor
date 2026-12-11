@@ -29,6 +29,14 @@ object Timecode {
         )
     }
 
+    /** Zeitpunkt mit Zehntelsekunde, z. B. „0:03,2“ (Meldungen). */
+    fun formatShort(positionUs: Long): String {
+        val tenths = positionUs.coerceAtLeast(0) / 100_000
+        val m = tenths / 600
+        val s = (tenths / 10) % 60
+        return String.format(Locale.ROOT, "%d:%02d,%d", m, s, tenths % 10)
+    }
+
     /** Kompakte Dauer, z. B. „0:42“ oder „1:02:03“. */
     fun formatDuration(durationUs: Long): String {
         val totalSeconds = durationUs.coerceAtLeast(0) / 1_000_000
