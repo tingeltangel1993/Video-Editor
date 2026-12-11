@@ -1,23 +1,27 @@
 # Video Editor – Projektstatus
 
-**Version:** 1.9.0 (Tempo 10–400 % überarbeitet, KI-Frame-Interpolation für Zeitlupe mit RIFE v4.6)
+**Version:** 1.10.0 (Projekte duplizieren, Speichern-Animation im Kamera-Stil; Absturzfix KI-Interpolation)
 **Stand:** 11.12.2026
 **Plattform:** Android 8.0+ (minSdk 26, targetSdk 35) · Kotlin 2.1 · Jetpack Compose (Material 3) · Media3 1.6 · NDK 27 (whisper.cpp, LAME, ncnn + RIFE)
 
 ---
 
-## Aktuelle Version 1.9.0 auf einen Blick
+## Aktuelle Version 1.10.0 auf einen Blick
 
 | | |
 |---|---|
-| **APK** | Vorab-Release **`build-119`** im Repository `tingeltangel1993/Video-Editor`, Datei **`VideoEditor-119.apk`** (Version 1.9.0) – <https://github.com/tingeltangel1993/Video-Editor/releases/download/build-119/VideoEditor-119.apk> |
-| **Gebaut von** | CI-Lauf 119, Commit `9256619` |
-| **Prüfsumme** | SHA-256 `45418a42b6edc69d048db9860dec8e86a8f9b68a6dd06d11cc204f724280af26` (32 296 432 Byte) |
-| **Paket** | `com.tingeltangel.videoeditor`, versionCode 21, versionName 1.9.0, minSdk 26, targetSdk 35, R8-verkleinert, **ca. 32 MB** (vorher 14 MB: RIFE-Modell 10,6 MB und Bibliothek `libvevfi.so` mit ncnn je Architektur) |
+| **APK** | Vorab-Release **`build-125`** im Repository `tingeltangel1993/Video-Editor`, Datei **`VideoEditor-125.apk`** (Version 1.10.0) – <https://github.com/tingeltangel1993/Video-Editor/releases/download/build-125/VideoEditor-125.apk> |
+| **Gebaut von** | CI-Lauf 125, Commit `81d44c0` |
+| **Prüfsumme** | SHA-256 `168041ab6a1fbb64d92e5409a3895987ab69c90c7a05252fd314ad13afe628d8` (32 341 224 Byte) |
+| **Paket** | `com.tingeltangel.videoeditor`, versionCode 22, versionName 1.10.0, minSdk 26, targetSdk 35, R8-verkleinert, ca. 32 MB |
 | **Signatur** | APK Signature Scheme v2, öffentlicher Vorschau-Schlüssel `keystore/preview.jks` (nicht für den Play Store); installiert sich als Update über alle 1.x-Versionen, Projekte bleiben erhalten |
 | **Installationsprüfung** | In jedem CI-Lauf automatisch: `apksigner verify`, `adb install -r` → „Success“, Kaltstart der `MainActivity` ohne Absturz (`Release-Pruefung-<Nr>.txt`) |
-| **Tests** | 222 Unit-Tests (JVM), 118 Screenshot-Zustände (Paparazzi), **94 von 94 Gerätetests bestanden** auf dem Emulator (Android 10, x86_64, nur CPU) – **nicht** auf dem Samsung Galaxy S23 Ultra (siehe „Bekannte Einschränkungen“) |
+| **Tests** | 226 Unit-Tests (JVM), 120 Screenshot-Zustände (Paparazzi), **97 von 97 Gerätetests bestanden** auf dem Emulator (Android 10, x86_64, nur CPU) – **nicht** auf dem Samsung Galaxy S23 Ultra (siehe „Bekannte Einschränkungen“) |
 
+**Version 1.9.0** (Tempo, KI-Frame-Interpolation) liegt als `VideoEditor-119.apk` im Vorab-Release `build-119`
+(SHA-256 `45418a42b6edc69d048db9860dec8e86a8f9b68a6dd06d11cc204f724280af26`). **Bitte nicht mehr verwenden,
+wenn KI-Zeitlupe genutzt wird:** In 1.9.0 konnte die App beim erneuten Öffnen eines Projekts mit
+KI-Zeitlupe abstürzen (siehe „Behobener Fehler aus 1.9.0“ unten).
 **Version 1.8.0** (Werkzeugleiste im Edits-Stil) liegt als `VideoEditor-112.apk` im Vorab-Release `build-112`
 (SHA-256 `79e224551c7b8190ebb8f5395ea0ef91aac9f84ff9cd86d4e0768fdec4f17f14`).
 **Version 1.7.0** (Masken) liegt als `VideoEditor-104.apk` im Vorab-Release `build-104`
@@ -44,7 +48,7 @@ veröffentlicht bei Erfolg `VideoEditor-<Version>.apk` als „Latest release“.
 nur Software-Encoder). Auf echter Hardware ist die App noch nicht gemessen worden – siehe
 „Bekannte Einschränkungen“.
 
-## Funktionsübersicht (Stand 1.9.0, tatsächlich geprüft)
+## Funktionsübersicht (Stand 1.10.0, tatsächlich geprüft)
 
 ✅ = funktioniert und ist durch automatische Tests auf dem Emulator belegt · ⚠️ = funktioniert mit
 Einschränkung · ⛔ = nur als Platzhalter vorhanden (siehe unten)
@@ -159,6 +163,68 @@ Minute, A1–A4 Töne in 4-s-Clips (A1 mit Lautstärke-Keyframes, A2 mit EQ und 
 | **1.9.0** | **Tempo** überarbeitet (10–400 %, zwölf Stufen, Eingabefeld, Zurücksetzen, genaue Werte, verknüpfte Partner rücken mit) und **KI-Frame-Interpolation** für Zeitlupe (RIFE v4.6 über ncnn, Vulkan-GPU oder CPU, Szenenwechsel-Erkennung, Vorschau-Zwischenspeicher, voller Exportqualität) |
 
 ## 2. Was funktioniert
+
+### Projekte duplizieren und Speichern-Animation (neu in 1.10.0)
+
+**Projekt duplizieren.** Im Drei-Punkte-Menü jeder Projektkachel (Startseite) und jeder Zeile im
+Projektbrowser steht nach „Umbenennen“ der Eintrag **„Projekt duplizieren“** (Kopier-Symbol, gleicher
+Stil wie die übrigen Einträge). `ProjectDuplicator` (core/data):
+
+- **Vollständig:** Ein Projekt steht komplett in seiner Projektdatei – Spuren samt Reihenfolge, Clips
+  mit Position, Überlappung, Schnitt- und Trimmpunkten, Tempo und KI-Zwischenbildern, Lautstärke,
+  Audioeffekten und EQ, Übergängen, Videoeffekten, Farbe und LUT-Zuweisungen, Masken, Texten,
+  Keyframes, Medienpool, Projekteinstellungen und gespeicherter Ansicht. Die Kopie entsteht über
+  einen vollständigen Schreib-/Lesedurchlauf dieses Formats (`encodeDefaults`), also aus neuen
+  Objekten.
+- **Unabhängig:** eigene Projekt-ID, eigene Datei `files/projects/<neue ID>.vep.json` (mit eigener
+  Sicherung), Revision 0, Erstell- und Änderungszeit „jetzt“. IDs von Clips, Spuren und Medien
+  gelten nur innerhalb ihrer Projektdatei und bleiben gleich, damit Verknüpfungen, Keyframe- und
+  Maskenverweise gültig bleiben. Ein im Editor gewähltes Vorschaubild wird als eigene Datei kopiert
+  (`ProjectThumbnails.copyCustom`); das automatische entsteht für die Kopie neu. **Gemeinsam genutzt**
+  werden nur die unveränderten Mediendateien (auch die beim Import in den App-Speicher kopierten –
+  sie werden beim Löschen eines Projekts nicht gelöscht) und abgeleitete, schreibgeschützte
+  Zwischenspeicher (Filmstreifen, Wellenformen, Tonfassungen, KI-Zwischenbilder je Medium).
+- **Name:** „Name (Kopie)“, weiter „(Kopie 2)“, „(Kopie 3)“ …; die Kopie einer Kopie zählt weiter
+  statt „(Kopie) (Kopie)“ zu bilden; höchstens 60 Zeichen.
+- **Ablauf:** Die Kopie erscheint sofort ganz oben (zuletzt geändert), ohne Neustart; eine kurze
+  Meldung „Projekt erfolgreich dupliziert“ mit „Öffnen“ öffnet sie direkt. Das Original bleibt
+  unverändert (auch Änderungszeit und Reihenfolge).
+- **Fehlerfälle:** nicht lesbares oder unvollständiges Projekt → „Duplizieren fehlgeschlagen: …“,
+  keine Datei; zu wenig freier Speicher (Projektgröße × 3 + 1 MB) → Abbruch vorher; Schreibfehler →
+  Meldung; der gespeicherte Stand wird nach dem Schreiben zurückgelesen und verglichen, bei
+  Abweichung wird die halbe Kopie gelöscht. Fehlen schon im Original Mediendateien, wird trotzdem
+  kopiert und der Hinweis „… Mediendateien fehlen (wie im Original)“ angehängt (in der Kopie wie
+  gewohnt neu zuordnen); Clips ohne eingetragenes Medium werden unverändert übernommen und gezählt.
+  Doppeltes Antippen legt keine zwei Kopien an.
+
+**Speichern-Animation.** „Speichern“ im Editor (Kopfzeile, im Querformat Kopfzeile oder Menü)
+zeigt über der Projektvorschau eine Aufnahme-Rückmeldung wie bei einer Kamera: ein dünner heller
+Rahmen (1,5 dp) blitzt um das Bild auf und bleibt schwach stehen, oben rechts leuchtet ein kräftiger
+roter Aufnahmepunkt (#FF3B30) mit pulsierendem Schein. Ist der Stand auf dem Datenträger, blitzt der
+Rahmen ein zweites Mal und beides blendet aus (insgesamt etwa 1 s, auch bei sehr schnellem Speichern
+mindestens 0,6 s bis zur Bestätigung). Kein Abdunkeln, kein Text, keine Pop-ups.
+
+- **Folgt dem echten Speichern:** Die Animation startet erst, wenn tatsächlich gespeichert wird
+  (nicht, solange der Vorschau-Editor offen ist), und bestätigt erst, wenn genau der beim Drücken
+  aktuelle Stand (oder ein neuerer) geschrieben ist (`SaveFeedback` im `EditorUiState`; eigener
+  Platz für den Stand „von Hand“, den automatisches Speichern nicht verdrängen kann). Dauert das
+  Speichern länger, pulsiert der Punkt so lange weiter.
+- **Fehler:** Die Animation blendet ohne Bestätigung schnell aus; der Speichern-Knopf wird rot, der
+  Hinweis „Speichern fehlgeschlagen: …“ erscheint wie bisher. Es wird kein Erfolg vorgetäuscht.
+- **Ohne Einfluss auf die Bedienung:** reine Zeichenebene über dem Bild (keine Berührungen
+  abgefangen, keine Neuzusammensetzung je Bild, Timeline, Wiedergabe und Rendering unberührt);
+  Speichern läuft wie bisher im Hintergrund und wird nicht verzögert.
+- Der bisherige Hinweis „Projekt gespeichert“ entfällt, weil er oben über der Vorschau lag und den
+  Aufnahmepunkt verdeckte. Für Bildschirmleser meldet die Animation „Speichern läuft“/„Gespeichert“
+  als Live-Region; der Speichern-Knopf behält seinen Status („Gespeichert …“, „Nicht gespeichert: …“).
+
+**Behobener Fehler aus 1.9.0 (KI-Interpolation).** Beim Testen fiel ein Absturz auf: Endete der
+Thread, auf dem RIFE zuerst gerechnet hatte (der Hintergrund-Thread eines geschlossenen Editors),
+beendete sich die statisch eingebundene OpenMP-Laufzeit; beim nächsten Projekt mit KI-Zeitlupe brach
+die Neuinitialisierung die App ab (SIGABRT in `__kmp_create_affinity_none_places`). In 1.9.0 fiel das
+in den Tests nicht auf, weil der Testlauf-Thread zuerst rechnete und nie endete. Jetzt initialisiert
+ein eigener, dauerhaft wartender Thread OpenMP einmal und hält es am Leben (`keepOpenMpAlive` in
+`vfi_core.cpp`); neuer Gerätetest mit vier nacheinander endenden Hintergrund-Threads.
 
 ### Tempo und KI-Frame-Interpolation (neu in 1.9.0)
 
@@ -832,17 +898,38 @@ UI (Compose) ──Aktion──▶ ViewModel ──ClipEdits/TimelineOps──�
 
 | Ebene | Inhalt |
 |---|---|
+| **Neu in 1.10.0 (JVM)** | `ProjectDuplicatorTest` (3 Tests: Projekt mit zwei Video-/Tonpaaren, 50 % mit KI, LUT, Glow, Übergang, Keyframes, Spur-Lautstärke/-Panorama/-Effekten und Ansicht → Kopie mit neuer ID und eigenem Namen, Timeline/Medien/Einstellungen/Ansicht gleich, eigene Datei, nach dem Neueinlesen vollständig, Änderungen in beide Richtungen unabhängig, Löschen des Originals lässt die Kopie stehen; mehrere Kopien „(Kopie)“, „(Kopie 2)“, „(Kopie 3)“, Kopie der Kopie „(Kopie 4)“, alle nach dem Neueinlesen da; Fehlerfälle unbekanntes Projekt, zu wenig Speicher (keine Datei), fehlende Mediendatei, Clips ohne Medium, schreibgeschützter Ordner), `ProjectStartTest.copyNamesCountUpAndStayWithinTheLimit` |
 | **Neu in 1.9.0 (JVM)** | `SpeedTest` (9 Tests: u. a. 50/200/400/10/25/150/33 % → richtige Länge, Stufen und Prozent-Anzeige, 100 % → 33 % → 1,37 → 10 % → … → 100 % ergibt genau die Ausgangslänge, getrimmter Clip behält seine gekürzte Quelle, verknüpfte Paare rücken genau einmal nach, verknüpfter Ton späterer Clips rückt mit, blockierender Clip → keine Änderung, KI je Videoclip), `InterpolationTimingTest` (4 Tests: Zwischenbild-Zeitpunkte bei 25 %, Anteil neuer Bilder bei 50/33/25/10 % und keine bei 60/120-fps-Quellen, variable Bildrate, Szenenwechsel-Schwellen), `TimeStretchTest` zusätzlich 400 %, 33 % und 10 % |
 | **Neu in 1.8.0 (JVM)** | `SpeedTest` (5 Tests: 2× halbiert die Länge, langsamer schiebt spätere Clips, Bildraster und Grenzen 0,25–4×, Teilen/Trimmen/Keyframes folgen dem Tempo, Beschriftung und gesperrte Spuren), `TimeStretchTest` (4 Tests: Tonhöhe bleibt bei 2×, 0,5×, 1,5× und 0,75× – gemessene Grundfrequenz unverändert, Pegel ±1 dB, Anfang nicht ausgeblendet; Varispeed verdoppelt die Tonhöhe; Zeitlage ±45 ms ohne Drift; Quellschlüssel und Planpositionen) |
 | **Neu in 1.7.0 (JVM)** | `MaskTest` (12 Tests: Rechteck → Viereck über einzelne Ecken, Scherung und Umkehrabbildung, Kreis rund (< 0,1 %) und Kreis → Ellipse, Standardformen, Punkte einfügen/löschen/rund, Pinsel/Radierer/Strich zurück/löschen/neu, Striche folgen der Maske, Kantenkurve und Grenzen, Animation aller Masken-Eigenschaften inkl. Form-Keyframes und Punkt einfügen, Duplizieren mit Keyframes und Löschen mit Aufräumen, Kopieren/Einfügen von Form-Keyframes, gesperrte Spur/Ton/Look-Einfügen), `FileProjectRepositoryTest.masksStrokesAndMaskKeyframesRoundTrip` |
 | **Neu in 1.6.0 (JVM)** | `TextTest` (12 Tests: Textclips anlegen/ändern, Stilgrenzen, Fade/Slide/Zoom/Schreibmaschine, Lage und Keyframes, Untertitel aus Segmenten mit Zeilenumbrüchen und Ersetzen im Bereich, Teilen an der Wortgrenze, Zusammenfügen, Verschieben, Zeiten setzen, globaler/eigener Stil, SRT schreiben und lesen inkl. Umlaute und mehrzeilig, Spurreihenfolge S1/T/V/A), `ExportTest`/`OriginalSourceTest` (Container–Codec-Tabelle, Audio-Export-Einstellungen, Größenschätzung, Dateiendungen), `MatroskaTest` (3 Tests: EBML-Struktur, NAL-Umwandlung und avcC/hvcC/av1C, WAV-Köpfe 16/24/32f), `FileProjectRepositoryTest.textsSubtitlesAndTheirStylesRoundTrip` |
 | **Unit-Tests (JVM)** | **Originalquelle** (`OriginalSourceTest`, 7 Tests: Hauptvideo nach Anteil, eindeutig/nicht eindeutig, exakte Übernahme, nächstbeste Werte mit Begründung (8K/120 fps/AV1/HDR/32 kHz/5.1/Opus), ganzzahlige Bildraten, Codecwechsel mit umgerechneter Bitrate, unbekannte Werte ohne Absturz, stufenweiser Rückfall bei Encoder-Grenzen), **Sicheres Speichern** (`FileProjectRepositoryTest`: Sicherungskopie, beschädigte und fehlende Projektdatei → Sicherung, vollständiger Projektstand mit Look, LUT, Übergang, Keyframes, Spuren und Ansicht), **Vorschau-Editor** (`LookStudioTest`, 5 Tests: Original ohne Farbe/Effekte mit gleicher Transformation, „Nur Clip“ auch bei verdecktem Clip und ausgeblendeter Spur, Abbrechen stellt Look und Keyframes wieder her, Vorschauposition und Clipreihenfolge, Aufteilung für 16:9/9:16 hoch und quer, kleines Handy, Tablet), **Export** (`ExportTest`, 6 Tests: Bildgrößen für 1080p/4K × 16:9/9:16/1:1 und individuell (gerade Kanten), Prüfung von Bildrate, Bitrate, Größe und Seitenverhältnis, Videobitrate nach Qualität und Codec, Dateigröße, Bildanzahl und Bildzeitpunkte für alle Bildraten (gleich den Bildanfängen der Vorschau, auch 29,97 fps), Restzeit, Dateinamen, Vorgaben aus dem Projekt), **Keyframes** (`KeyframesTest`, 11 Tests: alle vier Verläufe (Endpunkte, Mittelwerte, monoton), Interpolation mit Halten vor/nach den Keyframes und Verlauf je Abschnitt, „Video wächst von 40 % auf 100 %“ linear und mit Ease In/Out, „Musik beginnt laut und wird leiser“, alle Eigenschaften samt Begrenzung, Effektintensität skaliert den Blur-Radius, nicht animiert = fester Wert, nur passende Clips, gesperrte Spur; Setzen ersetzt innerhalb eines halben Bildes, Setzen mit aktuellem Wert verändert das Bild nicht; Verschieben einzeln/gemeinsam/begrenzt/auf einen anderen Keyframe; Löschen, Verlauf, Wert; Kopieren und Einfügen mit Abständen, in Bild und Ton und in einen anderen Clip mit gleichem Effekttyp; Keyframes bleiben beim Trimmen am Inhalt, Teilen ohne Sprung, Effekt entfernen entfernt seine Keyframes; Übernahme alter Lautstärke-Keyframes), **Mixer** (`AudioMixerTest.easedVolumeKeyframesAreSampleExactAndIndependentOfBlockSize`: Ease-In/Out-Lautstärke in 256er-, 2048er- und 333er-Blöcken **bitgleich**, Pegel folgt der Kurve auf 0,05 dB), **Übergänge** (`TransitionsTest`, 5 Tests: Schnittübergang mittig auf dem Schnitt und am folgenden Clip gespeichert, Quellzeiten mit Handles, Begrenzung und Einstellen der Dauer, Art wechseln behält die Dauer, Fades nur am passenden Rand, Randübergänge überschneiden sich nie, Übergang über die Spur darunter, Teilen behält Übergänge außen, auseinandergeschobene Clips → Randübergang, Entfernen, „auf alle Schnitte“), **Farb-Pipeline** (`ColorPipelineTest`, 9 Tests: neutral = unverändert und ohne Shader-Stufen, Belichtung verdoppelt lineares Licht, Temperatur/Tönung, Kontrast/Helligkeit/Schatten/Lichter, Sättigung −100 = grau, Farbton 120° = Rot → Grün, Farbräder (Lift hebt Schwarz, Weiß bleibt), Kurven inkl. Invertieren, LUT mit Intensität und fehlender LUT, Rundung wie eine RGBA8-Fläche), **Bild-Modell** (`VideoLookTest`, 6 Tests: Begrenzung, nur Videoclips, Effektliste/Reihenfolge, Transformation übersteht Teilen, monotone Kurven und Punktbearbeitung, .cube 3D/1D/Rundreise/Fehlerfälle, Werks-LUTs), **Effekte** (`EffectsTest`, 13 Tests, Messsignale mit Goertzel/RMS: gemessener EQ-Frequenzgang = gezeichnete Kurve (± 0,3 dB), Low Cut/High Shelf, flacher EQ bitgenau neutral; Compressor-Kennlinie und Make-up; Limiter überschreitet nie die Obergrenze und klirrt kaum (< −30 dB); Gate schließt/öffnet; Noise Reduction senkt Rauschen > 12 dB und erhält einen Ton (± 1,5 dB); Hall mit Pre-Delay und Abklingen; Delay-Zeit, Feedback und Ping-Pong; Distortion erzeugt Oberwellen; Stereobreite 0 % = mono, 200 % = vierfache Seitenenergie; De-Esser senkt 7 kHz > 6 dB, 200 Hz unverändert; Reihenfolge und Bypass in der Kette, Zustand bleibt bei Parameteränderung, Latenzsumme), **Mixer mit Effekten** (`MixerEffectsTest`, 6 Tests: Spur-EQ wirkt nur auf seine Spur, Master-Compressor und Pegelreduktions-Meldung, Master-Limiter hält −1 dBFS, Latenzausgleich (Clipstart trotz 584 Samples Effektlatenz), Reihenfolge Distortion/Gate, Hall klingt nach dem Clipende aus und wird beim Sprung gelöscht), **Effekt-Modell** (`AudioEffectsTest`, 5 Tests) und **Presets** (`PresetRepositoryTest`: eigene Presets überstehen den Neustart, gleicher Name ersetzt, Effektketten werden mit dem Projekt gespeichert), **Audio-DSP** (`AudioMixerTest`, `ResamplerTest`, 15 Tests: Summe der Spuren, Clip-/Spur-/Master-Verstärkung, stumm/solo/Master stumm, Panorama, samplegenauer Clipstart, Quell-In, Fades, Keyframes, Limiter und Übersteuerung, Glättung von Reglersprüngen, Ein-/Ausblendung ohne Knacken, Pegelanzeige; Resampling 44,1 → 48 kHz mit < 0,3 % Abweichung, Anti-Aliasing > 40 dB, stückweise = am Stück, Kanalabbildung), **Audio-Modell** (`AudioMixTest`, 8 Tests: dB, Panorama-Gesetz, Fade-Kurve, Keyframe-Interpolation und -Verankerung beim Trimmen, Teilen, Fade-Begrenzung, alle Audio-Bearbeitungen), **Schnittfunktionen** (`ClipEditsTest`, 24 Tests: Gruppenverschiebung, Spurwechsel mit Ausweichen, Kollision, Nudge, Trim an Bildgrenzen, Quell- und Nachbargrenzen, Quellende, Mindestlänge, Standbilder, Trim zum Abspielkopf, Teilen mit Quellkontinuität, Ripple-Löschen, Kopieren/Einfügen mit Verknüpfung und Ausweichen, Duplizieren, Verknüpfen, Sperren), Timeline-Operationen, **Multitrack** (Standardspuren, Spuren hinzufügen/löschen, eindeutige IDs, Überlagerung auf verschiedenen Spuren, Kollision auf derselben Spur, Typ- und Sperrprüfung, verknüpfter Ton weicht aus, stumm/solo), Timecode, Formaterkennung, Medienbeschreibungen, alte Projektdateien, Repository |
-| **Screenshots (Paparazzi)** | 117 Bildschirmzustände, darunter (neu in 1.8.0) die Werkzeugleiste ohne Auswahl, mit Video-, Audio- und Textclip, die Schnitt-Reihe, das Tempo-Bedienfeld (hoch und quer) sowie die senkrechte Leiste im Querformat (9:16 mit Audioclip, 16:9 ohne Auswahl); (1.7.0) Masken-Bedienfeld mit verzerrtem Rechteck und abgezogener Ellipse (Form, Kante), Freihand mit Pinsel, Maske im Querformat und ohne Maske; (1.6.0) Text-Bedienfeld mit Stil, Animation und quer, ausgewählter Untertitel, Untertitel-Fenster, globaler Untertitelstil, Dialog „Automatische Untertitel“, Export mit Dateiformaten und „Nur Audio“ (hoch und quer); ferner das Export-Fenster mit übernommener Originalquelle (exakt und mit Anpassungen), Hinweis und Liste fehlender Medien, Speicherfehler im Vollbild-Schnittmodus, „Weiter bearbeiten“ auf der Startseite und die Medienquellen-Auswahl; ferner der Vorschau-Editor (Korrektur, Vergleich, LUT mit 9:16-Projekt, Effekte, Rückfrage; Pixel 6 hoch und quer, kleines Handy, Tablet quer, 9:16 quer); ferner die Startseite mit Vorschaubildern und Platzhaltern (hoch und quer), die Pop-ups „Neues Projekt erstellen“, „Projekt umbenennen“ und „Medien übernehmen“, der Import-Fortschritt und der Projektbrowser mit Vorschaubildern; ferner darunter die SFX-Bibliothek (Liste mit Wellenformen und laufender Wiedergabe, Suche mit Kategorie, Löschen mit Projekthinweis, leer, quer), der SFX-Reiter im Editor (hoch und im Querformat-Schnittmodus) und die Startseite mit SFX-Kachel; ferner darunter der Querformat-Schnittmodus mit 9:16- und 16:9-Projekt auf kleinem Handy (Nexus 5), Pixel 6 und Tablet (Pixel C), mit Audio-Bedienfeld, Einzelspur quer (9:16, 16:9) und hoch (kleines Handy), die bisherige Querformat-Ansicht und der Editor auf dem Tablet hochkant; außerdem darunter Export (Einstellungen, individuell mit H.265, Fortschritt, fertig, Fehler), darunter Keyframe-Editor (Skalierung aktiv mit Kurve, Lautstärke aktiv, quer), darunter Übergangsbibliothek und -bearbeitung (hoch und quer) mit Marken in der Timeline, darunter Farbe (Korrektur, Farbräder, Kurven, LUT, quer) und Effekte (Liste, Transform), darunter Effektkette, EQ-Editor (hoch und quer), Compressor-Editor und Master-Kette, darunter Audio-Bereich Clip und Mixer (hoch und quer), darunter Einzelspur-Ansicht Video (hoch) und Audio (quer), darunter Mehrfachauswahl mit Trim-Griffen, darunter Multitrack-Editor hoch/quer mit Filmstreifen, Wellenformen und Überlagerung sowie Platzhalter-Zustand |
+| **Screenshots (Paparazzi)** | 120 Bildschirmzustände, darunter (neu in 1.10.0) die Speichern-Animation im Editor (hoch, während des Speicherns; quer, bestätigt); (1.8.0) die Werkzeugleiste ohne Auswahl, mit Video-, Audio- und Textclip, die Schnitt-Reihe, das Tempo-Bedienfeld (hoch und quer) sowie die senkrechte Leiste im Querformat (9:16 mit Audioclip, 16:9 ohne Auswahl); (1.7.0) Masken-Bedienfeld mit verzerrtem Rechteck und abgezogener Ellipse (Form, Kante), Freihand mit Pinsel, Maske im Querformat und ohne Maske; (1.6.0) Text-Bedienfeld mit Stil, Animation und quer, ausgewählter Untertitel, Untertitel-Fenster, globaler Untertitelstil, Dialog „Automatische Untertitel“, Export mit Dateiformaten und „Nur Audio“ (hoch und quer); ferner das Export-Fenster mit übernommener Originalquelle (exakt und mit Anpassungen), Hinweis und Liste fehlender Medien, Speicherfehler im Vollbild-Schnittmodus, „Weiter bearbeiten“ auf der Startseite und die Medienquellen-Auswahl; ferner der Vorschau-Editor (Korrektur, Vergleich, LUT mit 9:16-Projekt, Effekte, Rückfrage; Pixel 6 hoch und quer, kleines Handy, Tablet quer, 9:16 quer); ferner die Startseite mit Vorschaubildern und Platzhaltern (hoch und quer), die Pop-ups „Neues Projekt erstellen“, „Projekt umbenennen“ und „Medien übernehmen“, der Import-Fortschritt und der Projektbrowser mit Vorschaubildern; ferner darunter die SFX-Bibliothek (Liste mit Wellenformen und laufender Wiedergabe, Suche mit Kategorie, Löschen mit Projekthinweis, leer, quer), der SFX-Reiter im Editor (hoch und im Querformat-Schnittmodus) und die Startseite mit SFX-Kachel; ferner darunter der Querformat-Schnittmodus mit 9:16- und 16:9-Projekt auf kleinem Handy (Nexus 5), Pixel 6 und Tablet (Pixel C), mit Audio-Bedienfeld, Einzelspur quer (9:16, 16:9) und hoch (kleines Handy), die bisherige Querformat-Ansicht und der Editor auf dem Tablet hochkant; außerdem darunter Export (Einstellungen, individuell mit H.265, Fortschritt, fertig, Fehler), darunter Keyframe-Editor (Skalierung aktiv mit Kurve, Lautstärke aktiv, quer), darunter Übergangsbibliothek und -bearbeitung (hoch und quer) mit Marken in der Timeline, darunter Farbe (Korrektur, Farbräder, Kurven, LUT, quer) und Effekte (Liste, Transform), darunter Effektkette, EQ-Editor (hoch und quer), Compressor-Editor und Master-Kette, darunter Audio-Bereich Clip und Mixer (hoch und quer), darunter Einzelspur-Ansicht Video (hoch) und Audio (quer), darunter Mehrfachauswahl mit Trim-Griffen, darunter Multitrack-Editor hoch/quer mit Filmstreifen, Wellenformen und Überlagerung sowie Platzhalter-Zustand |
 | **Hinweis Screenshots** | Beim Qualitätscheck 1.1.0 fiel auf, dass die Paparazzi-Screenshots seit etwa Build 31 nicht mehr gerendert wurden: Ein Kompilierfehler im Testcode wurde durch `continue-on-error` in der CI verschluckt, die „51 Screenshot-Zustände“ in 1.0.0 waren also nicht aktuell geprüft. Behoben in Build 73; der Schritt bricht den CI-Lauf jetzt bei Fehlern ab. |
 | **Hinweis Stabilität (1.5.0)** | Beim Qualitätscheck fielen zwei Ursachen sporadischer Fehler auf und wurden behoben: (1) Der CI-Emulator lief ohne Angabe teils mit nur 16 MB Java-Heap („growth limit 16777216“) – der 1080p-Exporttest brach dann zufällig mit OutOfMemoryError ab; der Emulator bekommt jetzt `vm.heapSize=512` (wie echte Handys). (2) Speicherstand, Meldungen, Importfortschritt und Exportstand wurden aus Hintergrund-Threads in den Oberflächenzustand geschrieben – in der App unkritisch, unter dem Compose-Testframework aber Ursache von „CalledFromWrongThreadException“; sie gehen jetzt über den Hauptthread. Danach Build 94 mit 60 von 60 Gerätetests. **1.6.0:** In Lauf 100 kam der 16-MB-Heap trotz `vm.heapSize` wieder vor (2 Export-Tests mit OutOfMemoryError). Die CI liest jetzt nach dem Start `dalvik.vm.heapgrowthlimit`/`heapsize` aus und setzt sie bei zu kleinem Wert per root neu (Lauf 101: 74 von 74). |
 | **Gerätetests (Emulator, Android 10)** | Mit echten, per ffmpeg erzeugten Dateien in allen 7 Formaten (`app/src/androidTest/assets/media`). Siehe unten. |
 
 **Gerätetests im Detail**
+
+- **Neu in 1.10.0** (`DuplicateAndSaveFeedbackUiTest`, per Touch, Build 125):
+  - Duplizieren (Tests 1–8 der Anforderung): Projekt mit zwei Videoclips samt Ton, Trim, 50 % mit KI,
+    LUT/Glow, Übergang, Logo mit Keyframes und Musik (6 Clips, 3 Medien) über das Kachelmenü
+    dupliziert → Meldung „Projekt erfolgreich dupliziert“, Kachel „E2E Dup (Kopie)“ sofort sichtbar,
+    eigene ID und Datei, Timeline/Medien/Einstellungen gleich; Kopie über „Öffnen“ geöffnet, dort
+    geteilt und gespeichert; Original danach unverändert (Timeline und Revision), auch nach dem
+    Öffnen; zwei weitere Kopien „(Kopie 2)“, „(Kopie 3)“ mit dem Originalinhalt; danach alle vier
+    Projekte mit einem neuen Repository direkt von der Festplatte gelesen und die App neu gestartet:
+    alle da, Original und Kopien richtig, die bearbeitete Kopie mit ihrer Änderung; Kopie der
+    bearbeiteten Kopie heißt „(Kopie 4)“ und enthält deren Stand.
+  - Speichern-Animation: Rahmen und Punkt erscheinen beim Drücken (Bildschirmfoto mitten in der
+    Animation), die Animation meldet „Gespeichert“ und verschwindet, kein Hinweistext über der
+    Vorschau, Datei wirklich geschrieben; während der Animation weiter geschnitten (Teilen wirkt);
+    Speicherfehler über schreibgeschützten Projektordner → Animation ohne Bestätigung beendet,
+    Knopf „Nicht gespeichert: … EACCES“, Fehlerhinweis; danach erfolgreich erneut gespeichert;
+    Querformat: Animation liegt genau auf der Vorschau rechts (821 × 462 px).
+  - `InterpolationDeviceTest.interpolationWorksFromThreadsThatComeAndGo`: vier Zwischenbilder auf vier
+    nacheinander endenden Hintergrund-Threads (Absturzfix aus 1.9.0).
+  - `ProjectSaveUiTest` wartet jetzt auf den Status des Speichern-Knopfs statt auf den entfallenen Hinweis.
 
 - **Neu in 1.9.0:**
   - `InterpolationDeviceTest` (Exporte gegen die 120-fps-Referenz, Testmedien aus
@@ -1269,6 +1356,16 @@ Store-Veröffentlichung ist er durch einen geheimen Schlüssel zu ersetzen.
 **Lokal:** `./gradlew assembleRelease`; Gerätetests mit `./gradlew connectedDebugAndroidTest`.
 
 ## 6. Bekannte Einschränkungen
+
+- **Duplizieren und Speichern-Animation nur auf dem Emulator geprüft**, nicht auf dem Samsung Galaxy
+  S23 Ultra (Bildschirmgröße 6,8″, 120 Hz – die Animation ist zeitbasiert und sollte dort flüssiger
+  laufen, gemessen ist das nicht). Der „Neustart“ im Test ist ein Neueinlesen aller Projektdateien
+  mit einem frischen Repository plus Neustart der Activity – der App-Prozess selbst wird im
+  Instrumentierungstest nicht beendet. „Zu wenig Speicher“ ist nur im Unit-Test (künstlich kleiner
+  freier Speicher) geprüft, nicht mit einem tatsächlich vollen Gerätespeicher.
+- **Duplizieren teilt die Mediendateien:** Löscht oder verschiebt man eine Quelldatei außerhalb der
+  App (Galerie), fehlt sie in Original und Kopie gleichermaßen (wie bisher: Hinweis und neu zuordnen).
+  Eine eigene Kopie der Medien je Projekt wird bewusst nicht angelegt (Speicherplatz).
 
 - **KI-Frame-Interpolation nicht auf dem Samsung Galaxy S23 Ultra geprüft (Test 17 offen):** Alle
   Messungen stammen vom Emulator **ohne GPU** – RIFE lief dort auf 2 CPU-Kernen (im Mittel 120–130 ms je Zwischenbild, überwiegend bei 640 × 360).
