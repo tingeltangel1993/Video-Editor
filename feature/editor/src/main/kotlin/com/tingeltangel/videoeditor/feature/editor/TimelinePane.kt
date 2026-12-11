@@ -543,7 +543,17 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFrameRuler(
         } else if (labeled) {
             val style = if (k == playheadFrame) frameStyle.copy(color = VeColors.Playhead) else frameStyle
             val layout = textMeasurer.measure(FrameRuler.frameInSecond(k, frameRate).toString(), style = style, softWrap = false, maxLines = 1)
-            drawText(layout, topLeft = Offset(x + 2.dp.toPx(), frameTop))
+            // Jedes Bild beschriftet: Nummer mittig im Bild (rechts neben dem Kopf des Abspielkopfs);
+            // bei größeren Schritten wie die übrigen Beschriftungen rechts neben dem Strich
+            val textX = if (plan.step == 1) {
+                val cell = plan.pxPerFrame.toFloat()
+                val w = layout.size.width
+                val clearOfHead = 8.dp.toPx()
+                if (clearOfHead + w <= cell - 2.dp.toPx()) maxOf(x + (cell - w) / 2f, x + clearOfHead) else x + (cell - w) / 2f
+            } else {
+                x + 2.dp.toPx()
+            }
+            drawText(layout, topLeft = Offset(textX, frameTop))
         }
     }
 }
