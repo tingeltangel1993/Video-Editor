@@ -236,14 +236,17 @@ class DuplicateAndSaveFeedbackUiTest {
             compose.mainClock.advanceTimeBy(250)
             assertTrue("Animation sichtbar", feedbackNodes().isNotEmpty())
             TestMedia.screenshot("112_speichern_animation")
-            compose.mainClock.autoAdvance = true
-            // Bestätigung ohne Hinweistext: Animation meldet „Gespeichert“, dann verschwindet sie
+            // Bestätigung ohne Hinweistext: Bild für Bild weiter, bis die Animation „Gespeichert“
+            // meldet (bei laufender Testuhr wäre die kurze Bestätigung zwischen zwei Abfragen vorbei)
             var confirmed = false
-            compose.waitUntil(8_000) {
+            val deadline = System.currentTimeMillis() + 8_000
+            while (!confirmed && System.currentTimeMillis() < deadline) {
+                compose.mainClock.advanceTimeByFrame()
                 val node = feedbackNodes().firstOrNull()
-                if (node?.config?.getOrNull(SemanticsProperties.StateDescription) == "Gespeichert") confirmed = true
-                confirmed || node == null
+                if (node?.config?.getOrNull(SemanticsProperties.StateDescription) == "Gespeichert") confirmed = true else Thread.sleep(16)
+                assertTrue("Animation nicht vor der Bestätigung beendet", confirmed || node != null)
             }
+            compose.mainClock.autoAdvance = true
             assertTrue("Animation bestätigt das Speichern", confirmed)
             assertTrue("kein Hinweistext über der Vorschau", compose.onAllNodes(hasText("Projekt gespeichert"), useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
             compose.waitUntil(5_000) { feedbackNodes().isEmpty() }
