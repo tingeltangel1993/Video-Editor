@@ -150,7 +150,7 @@ class FocusModeUiTest {
             assertTrue("Zwei-Finger-Zoom", zoomPercent() > beforePinch)
 
             // 5) Ganze Spur einpassen, dann horizontal scrollen
-            compose.onNodeWithContentDescription("Spur einpassen").performClick()
+            compose.fitTimeline("Spur einpassen")
             val rangeBefore = visibleRange()
             compose.onNodeWithTag("focus_track_area").performTouchInput {
                 swipe(Offset(width * 0.2f, height * 0.5f), Offset(width * 0.7f, height * 0.5f), 300)
@@ -159,7 +159,7 @@ class FocusModeUiTest {
             Thread.sleep(800)
             val rangeAfter = visibleRange()
             assertTrue("horizontal gescrollt ($rangeBefore → $rangeAfter)", rangeAfter.first > rangeBefore.first)
-            compose.onNodeWithContentDescription("Spur einpassen").performClick()
+            compose.fitTimeline("Spur einpassen")
             Thread.sleep(300)
 
             // 6) Verschieben per langem Drücken: +0,5 s
@@ -169,7 +169,7 @@ class FocusModeUiTest {
             assertTrue("auf Bildgrenze", Timecode.snapToFrame(moved.startUs, fps) == moved.startUs)
 
             // 7) Trimmen am rechten Griff: −0,7 s, Ton trimmt mit (vorher neu einpassen: Spur ist länger)
-            compose.onNodeWithContentDescription("Spur einpassen").performClick()
+            compose.fitTimeline("Spur einpassen")
             Thread.sleep(300)
             val end = moved.endUs / 1e6
             drag(from = end - 0.02, to = end - 0.72)
@@ -202,7 +202,7 @@ class FocusModeUiTest {
             repeat(4) { compose.onNodeWithContentDescription("Spur darunter").performClick() }
             compose.waitFor(hasText("A3"))
             assertEquals("A3", compose.text("focus_track_name"))
-            compose.onNodeWithContentDescription("Spur einpassen").performClick()
+            compose.fitTimeline("Spur einpassen")
             Thread.sleep(800) // Wellenformen
             tapAt(2.0)
             compose.waitFor(hasText("1 Clip"))

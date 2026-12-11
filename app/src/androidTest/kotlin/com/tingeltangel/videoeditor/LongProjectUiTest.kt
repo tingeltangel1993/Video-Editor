@@ -38,6 +38,7 @@ import com.tingeltangel.videoeditor.core.model.TimelineOps
 import com.tingeltangel.videoeditor.core.model.Transition
 import com.tingeltangel.videoeditor.core.model.TransitionType
 import com.tingeltangel.videoeditor.engine.api.ProbeResult
+import com.tingeltangel.videoeditor.feature.editor.RulerFramesKey
 import com.tingeltangel.videoeditor.feature.editor.timeline.TimelineMappingKey
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
@@ -137,12 +138,12 @@ class LongProjectUiTest {
 
             // Ganze 10 Minuten einpassen, dann scrollen
             val fitStart = SystemClock.elapsedRealtime()
-            compose.onNodeWithContentDescription("Timeline einpassen").performClick()
+            compose.fitTimeline()
             compose.waitForIdle()
             val fitMs = SystemClock.elapsedRealtime() - fitStart
             val (_, ppsFit) = compose.onNodeWithTag("timeline_tracks").fetchSemanticsNode().config[TimelineMappingKey]
             val scrollStart = SystemClock.elapsedRealtime()
-            compose.onNodeWithContentDescription("Timeline einpassen").performClick()
+            compose.fitTimeline()
             repeat(4) {
                 compose.onNodeWithTag("timeline_tracks").performTouchInput { swipeLeft() }
                 compose.waitForIdle()
@@ -155,8 +156,27 @@ class LongProjectUiTest {
             log("Einpassen ${fitMs} ms (${"%.2f".format(ppsFit)} px/s), 6× Wischen ${scrollMs} ms")
             TestMedia.screenshot("42_langes_projekt")
 
+            // Zoom-Schaltfläche bei 10 min: Gesamtansicht → 2500 % (jedes Bild nummeriert) → zurück
+            compose.fitTimeline()
+            val toMaxStart = SystemClock.elapsedRealtime()
+            compose.onNodeWithTag("timeline_zoom_toggle", useUnmergedTree = true).performClick()
+            compose.waitForIdle()
+            val toMaxMs = SystemClock.elapsedRealtime() - toMaxStart
+            val (_, ppsMax) = compose.onNodeWithTag("timeline_tracks").fetchSemanticsNode().config[TimelineMappingKey]
+            val rulerLabels = compose.onNodeWithTag("timeline_ruler").fetchSemanticsNode().config[RulerFramesKey]
+            assertTrue("2500 % (${ppsMax / ppsFit}× Einpassen)", ppsMax > ppsFit * 1000)
+            assertTrue("Bildnummern bei 10 min ($rulerLabels)", rulerLabels.size >= 3 && rulerLabels.zipWithNext().all { (a, b) -> b.frame - a.frame == 1L })
+            assertTrue(rulerLabels.all { it.frame % 30 == 0L || it.text == (it.frame % 30).toString() })
+            val toFitStart = SystemClock.elapsedRealtime()
+            compose.onNodeWithTag("timeline_zoom_toggle", useUnmergedTree = true).performClick()
+            compose.waitForIdle()
+            val toFitMs = SystemClock.elapsedRealtime() - toFitStart
+            val (_, ppsBack) = compose.onNodeWithTag("timeline_tracks").fetchSemanticsNode().config[TimelineMappingKey]
+            assertTrue("zurück zur Gesamtansicht", ppsBack == ppsFit)
+            log("Zoom-Schaltfläche: → 2500 % in $toMaxMs ms (${rulerLabels.size} Bildnummern), → Gesamtansicht in $toFitMs ms")
+
             // Springen auf 5:00 und abspielen
-            compose.onNodeWithContentDescription("Timeline einpassen").performClick()
+            compose.fitTimeline()
             compose.waitForIdle()
             seek(300.0)
             Thread.sleep(800)

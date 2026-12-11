@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import com.tingeltangel.videoeditor.core.model.Timeline
+import com.tingeltangel.videoeditor.core.model.TimelineZoom
 import com.tingeltangel.videoeditor.core.model.Track
 import com.tingeltangel.videoeditor.core.model.TrimEdge
 import com.tingeltangel.videoeditor.core.model.TrackType
@@ -55,7 +56,8 @@ class FilmstripImage(
 class TimelineViewport(
     initialPxPerSecond: Float,
     private val minPxPerSecond: Float,
-    private val maxPxPerSecond: Float,
+    /** Größte Zoomstufe (bei 60 dp/s Grundzoom: 1500 dp/s = 2500 %). */
+    val maxPxPerSecond: Float,
     private val startInsetPx: Float,
 ) {
     var scrollX by mutableFloatStateOf(-startInsetPx)
@@ -68,24 +70,28 @@ class TimelineViewport(
     /** true, solange der Nutzer die Timeline berührt (Playhead-Nachführung pausiert). */
     var isInteracting by mutableStateOf(false)
 
-    var viewportWidth = 0f
+    /** Breite der Spurfläche (State: Zoom-Schaltfläche und Lineal reagieren auf Größenänderungen). */
+    var viewportWidth by mutableFloatStateOf(0f)
     var viewportHeight = 0f
     var contentDurationUs = 0L
     var contentHeight = 0f
 
     private var flingJob: Job? = null
 
-    val zoomPercent: Int get() = (pxPerSecond / initialPxPerSecondRef * 100).toInt()
-    private val initialPxPerSecondRef = initialPxPerSecond
+    val zoomPercent: Int get() = TimelineZoom.percent(pxPerSecond.toDouble(), basePxPerSecond.toDouble())
 
-    private val minScrollX: Float get() = -startInsetPx
+    /** Grundzoom (100 %). */
+    val basePxPerSecond = initialPxPerSecond
+
+    val minScrollX: Float get() = -startInsetPx
     private val maxScrollX: Float
         get() = max(minScrollX, contentDurationUs / 1_000_000f * pxPerSecond + viewportWidth * 0.4f - viewportWidth)
     private val maxScrollY: Float get() = max(0f, contentHeight - viewportHeight)
 
-    fun xOf(timeUs: Long): Float = timeUs / 1_000_000f * pxPerSecond - scrollX
+    // Doppelte Genauigkeit: bei 2500 % und langen Projekten (Stunden) bliebe Float nicht bildgenau
+    fun xOf(timeUs: Long): Float = (timeUs / 1_000_000.0 * pxPerSecond - scrollX).toFloat()
 
-    fun timeAt(x: Float): Long = ((scrollX + x) / pxPerSecond * 1_000_000f).toLong()
+    fun timeAt(x: Float): Long = ((scrollX.toDouble() + x) / pxPerSecond * 1_000_000.0).toLong()
 
     /** @return true, wenn sich etwas bewegt hat (für Fling-Abbruch am Rand). */
     fun scrollBy(dx: Float, dy: Float): Boolean {
@@ -122,18 +128,54 @@ class TimelineViewport(
     /** Für die Einzelspur-Ansicht: einmalig beim ersten Öffnen eingerichtet. */
     var initialized = false
 
+    /** Zoom der Gesamtansicht für [durationUs] (ganze Timeline zwischen den Rändern). */
+    fun fitPxPerSecond(durationUs: Long = contentDurationUs): Float =
+        TimelineZoom.fitPxPerSecond(viewportWidth.toDouble(), startInsetPx.toDouble(), durationUs, minPxPerSecond.toDouble(), maxPxPerSecond.toDouble()).toFloat()
+
     /** Ganze Timeline in den sichtbaren Bereich einpassen. */
     fun fitToContent() {
         if (viewportWidth <= 0f) return
-        val seconds = max(contentDurationUs / 1_000_000f, 1f)
-        pxPerSecond = ((viewportWidth - startInsetPx * 2) / seconds).coerceIn(minPxPerSecond, maxPxPerSecond)
+        pxPerSecond = fitPxPerSecond()
         scrollX = minScrollX
+    }
+
+    /**
+     * Was die Zoom-Schaltfläche als Nächstes tut – aus dem tatsächlichen Zustand abgeleitet (Zoom,
+     * Bildlauf, Breite und Länge der Timeline sind State bzw. werden mit übergeben), damit manuelles
+     * Zoomen oder Scrollen nie zu einem widersprüchlichen Symbol führt.
+     */
+    fun zoomAction(durationUs: Long): TimelineZoom.Action {
+        if (viewportWidth <= 0f) return TimelineZoom.Action.FIT
+        return TimelineZoom.nextAction(
+            pxPerSecond.toDouble(), scrollX.toDouble(), minScrollX.toDouble(),
+            fitPxPerSecond(durationUs).toDouble(), maxPxPerSecond.toDouble(),
+        )
+    }
+
+    /** Größte Zoomstufe; der Abspielkopf steht danach (so weit möglich) in der Mitte. */
+    fun zoomToMax(playheadUs: Long) {
+        if (viewportWidth <= 0f) return
+        stopFling()
+        pxPerSecond = maxPxPerSecond
+        scrollX = (playheadUs / 1_000_000f * pxPerSecond - viewportWidth / 2f).coerceIn(minScrollX, maxScrollX)
+    }
+
+    /** Zoom-Schaltfläche: wechselt zwischen Gesamtansicht und größter Zoomstufe. */
+    fun toggleZoom(playheadUs: Long, durationUs: Long = contentDurationUs) {
+        contentDurationUs = durationUs
+        stopFling()
+        when (zoomAction(durationUs)) {
+            TimelineZoom.Action.MAX -> zoomToMax(playheadUs)
+            TimelineZoom.Action.FIT -> fitToContent()
+        }
     }
 
     /** Hält den Playhead sichtbar (folgt während der Wiedergabe und bei Sprüngen). */
     fun follow(timeUs: Long) {
         if (viewportWidth <= 0f) return
         val x = xOf(timeUs)
+        // Ist der Rest der Timeline schon ganz zu sehen (z. B. Gesamtansicht), gibt es nichts nachzuführen
+        if (x >= 0f && x <= viewportWidth && xOf(contentDurationUs) <= viewportWidth) return
         if (x < 0f || x > viewportWidth * 0.85f) {
             scrollX = (timeUs / 1_000_000f * pxPerSecond - viewportWidth * 0.15f).coerceIn(minScrollX, maxScrollX)
         }

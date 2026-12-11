@@ -42,7 +42,6 @@ import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material.icons.rounded.ZoomOutMap
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -57,6 +56,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import com.tingeltangel.videoeditor.feature.editor.timeline.ZoomIcons
+import com.tingeltangel.videoeditor.core.model.TimelineZoom
+import com.tingeltangel.videoeditor.core.model.FrameRuler
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -267,8 +272,8 @@ fun TimelinePane(
                         .weight(1f)
                         .testTag("timeline_zoom"),
                 )
-                SmallIconToggle(Icons.Rounded.ZoomOutMap, "Timeline einpassen", active = false, size = 26.dp) {
-                    viewport.fitToContent()
+                ZoomToggleButton(viewport, timeline.durationUs, { currentPosition }, "Timeline einpassen", "timeline_zoom_toggle") { icon, description, onClick ->
+                    SmallIconToggle(icon, description, active = false, size = 26.dp, onClick = onClick)
                 }
             }
             VerticalDivider(color = VeColors.Outline)
@@ -332,6 +337,61 @@ fun rememberTimelineViewport(): TimelineViewport {
 
 // region Lineal
 
+/** Semantik des Lineals: sichtbare Bild-Beschriftungen (Bildindex, Text, x) – für Gerätetests. */
+val RulerFramesKey = SemanticsPropertyKey<List<RulerFrameLabel>>("RulerFrames")
+
+data class RulerFrameLabel(val frame: Long, val text: String, val x: Float)
+
+/** Feste Maße des Lineals in Pixeln (einmal je Dichte gemessen). */
+internal class RulerMetrics(
+    /** Mindestabstand der Sekunden-Beschriftungen (wie bisher 84 dp). */
+    val secondsMinPx: Float,
+    /** Breite einer zweistelligen Bildnummer je Schriftgröße ([FRAME_FONT_SIZES]). */
+    val frameLabelWidthPx: FloatArray,
+    val gapPx: Float,
+    val minTickPx: Float,
+    val highlightMinPx: Float,
+)
+
+/** Schriftgrößen der Bildnummern (größte zuerst); passt die größte nicht, wird kleiner gesetzt. */
+private val FRAME_FONT_SIZES = floatArrayOf(10f, 9f, 8f)
+
+/** Bild-Ebene des Lineals: Beschriftung alle [step] Bilder in Schrift [fontIndex], Striche alle [tickStep] Bilder. */
+internal data class FrameRulerPlan(val step: Int, val fontIndex: Int, val tickStep: Int, val pxPerFrame: Double)
+
+/**
+ * Wählt die Bild-Ebene für den aktuellen Zoom oder null (dann Sekunden/Minuten wie bisher).
+ * Jedes Bild beschriftet, sobald eine zweistellige Nummer mit Abstand hineinpasst (Schrift wird bei
+ * Bedarf bis 8 sp verkleinert); sonst jedes 2., 3., 5. … Bild (Teiler der Sekunde), solange eine
+ * Sekunde breit genug für die Sekunden-Beschriftung ist.
+ */
+internal fun frameRulerPlan(pxPerSecond: Double, frameRate: FrameRate, m: RulerMetrics): FrameRulerPlan? {
+    if (pxPerSecond < m.secondsMinPx) return null
+    val perFrame = FrameRuler.pxPerFrame(pxPerSecond, frameRate)
+    val tickStep = FrameRuler.tickStep(pxPerSecond, frameRate, m.minTickPx.toDouble()) ?: frameRate.nominalFps
+    for (i in FRAME_FONT_SIZES.indices) {
+        if (perFrame >= m.frameLabelWidthPx[i] + m.gapPx) return FrameRulerPlan(1, i, 1, perFrame)
+    }
+    val small = FRAME_FONT_SIZES.indices.first { FRAME_FONT_SIZES[it] == 9f }
+    val step = FrameRuler.labelStep(pxPerSecond, frameRate, (m.frameLabelWidthPx[small] + m.gapPx).toDouble(), m.secondsMinPx.toDouble()) ?: return null
+    return FrameRulerPlan(step, small, minOf(tickStep, step), perFrame)
+}
+
+/** Sichtbare Bild-Beschriftungen (gleiche Rechnung wie beim Zeichnen). */
+internal fun rulerFrameLabels(viewport: TimelineViewport, frameRate: FrameRate, width: Float, plan: FrameRulerPlan): List<RulerFrameLabel> {
+    val range = FrameRuler.visibleFrames(viewport.timeAt(0f), viewport.timeAt(width), frameRate)
+    val out = ArrayList<RulerFrameLabel>()
+    for (k in range) {
+        val x = viewport.xOf(Timecode.frameStartUs(k, frameRate))
+        if (x < 0f || x > width) continue
+        when {
+            FrameRuler.isSecondStart(k, frameRate) -> out += RulerFrameLabel(k, FrameRuler.secondLabel(FrameRuler.secondOf(k, frameRate)), x)
+            k % plan.step == 0L -> out += RulerFrameLabel(k, FrameRuler.frameInSecond(k, frameRate).toString(), x)
+        }
+    }
+    return out
+}
+
 @Composable
 internal fun TimeRuler(
     viewport: TimelineViewport,
@@ -342,11 +402,38 @@ internal fun TimeRuler(
 ) {
     val textMeasurer = rememberTextMeasurer()
     val labelStyle = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, color = VeColors.TextSecondary)
+    val frameStyles = remember(labelStyle) {
+        FRAME_FONT_SIZES.map { labelStyle.copy(fontSize = it.sp, lineHeight = (it + 1f).sp, color = VeColors.TextTertiary) }
+    }
+    val density = LocalDensity.current
+    val metrics = remember(density, textMeasurer, frameStyles) {
+        with(density) {
+            RulerMetrics(
+                secondsMinPx = 84.dp.toPx(),
+                frameLabelWidthPx = FloatArray(frameStyles.size) { textMeasurer.measure("88", style = frameStyles[it], softWrap = false, maxLines = 1).size.width.toFloat() },
+                gapPx = 6.dp.toPx(),
+                minTickPx = 4.dp.toPx(),
+                highlightMinPx = 6.dp.toPx(),
+            )
+        }
+    }
     val seek by rememberUpdatedState(onSeek)
+    var rulerWidth by remember { mutableFloatStateOf(0f) }
+    // Für die Semantik in der Komposition gelesen: Bildlauf/Zoom-Änderungen erneuern die
+    // Beschriftungsliste zuverlässig (das Zeichnen selbst liest den Ausschnitt im Draw-Schritt)
+    val semanticsScroll = viewport.scrollX
+    val semanticsPps = viewport.pxPerSecond
+    val semanticsWidth = rulerWidth
     Canvas(
         modifier
             .clipToBounds()
             .testTag("timeline_ruler")
+            .onSizeChanged { rulerWidth = it.width.toFloat() }
+            .semantics {
+                this[TimelineMappingKey] = semanticsScroll to semanticsPps
+                val plan = frameRulerPlan(semanticsPps.toDouble(), frameRate, metrics)
+                this[RulerFramesKey] = if (plan == null) emptyList() else rulerFrameLabels(viewport, frameRate, semanticsWidth, plan)
+            }
             .pointerInput(viewport) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
@@ -369,22 +456,27 @@ internal fun TimeRuler(
             },
     ) {
         drawRect(VeColors.RulerBackground)
-        forEachTick(viewport, frameRate, size.width, 84.dp.toPx()) { x, timeUs, major, showFrames ->
-            val tickHeight = if (major) size.height * 0.42f else size.height * 0.2f
-            drawLine(
-                if (major) VeColors.TextTertiary else VeColors.OutlineStrong,
-                Offset(x, size.height - tickHeight),
-                Offset(x, size.height),
-                1f,
-            )
-            if (major) {
-                val layout = textMeasurer.measure(
-                    Timecode.formatRuler(timeUs, frameRate, showFrames),
-                    style = labelStyle,
-                    softWrap = false,
-                    maxLines = 1,
+        val plan = frameRulerPlan(viewport.pxPerSecond.toDouble(), frameRate, metrics)
+        if (plan != null) {
+            drawFrameRuler(viewport, frameRate, plan, metrics, playheadUs, textMeasurer, labelStyle, frameStyles[plan.fontIndex])
+        } else {
+            forEachTick(viewport, size.width, 84.dp.toPx()) { x, timeUs, major ->
+                val tickHeight = if (major) size.height * 0.42f else size.height * 0.2f
+                drawLine(
+                    if (major) VeColors.TextTertiary else VeColors.OutlineStrong,
+                    Offset(x, size.height - tickHeight),
+                    Offset(x, size.height),
+                    1f,
                 )
-                drawText(layout, topLeft = Offset(x + 4.dp.toPx(), 3.dp.toPx()))
+                if (major) {
+                    val layout = textMeasurer.measure(
+                        Timecode.formatRuler(timeUs, frameRate, false),
+                        style = labelStyle,
+                        softWrap = false,
+                        maxLines = 1,
+                    )
+                    drawText(layout, topLeft = Offset(x + 4.dp.toPx(), 3.dp.toPx()))
+                }
             }
         }
         // Playhead-Kopf
@@ -405,20 +497,66 @@ internal fun TimeRuler(
     }
 }
 
-/** Ruft [block] für jede sichtbare Lineal-Marke auf (Abstand passt sich dem Zoom an). */
-private inline fun forEachTick(
+/**
+ * Bild-Ebene: Sekunden-Beschriftung oben (wie bisher), darunter die Bildnummern innerhalb der
+ * Sekunde. Alle Positionen kommen aus ganzzahligen Bildindizes (Bildanfang = [Timecode.frameStartUs]).
+ * Das Bild unter dem Abspielkopf wird hinterlegt, seine Nummer in der Playhead-Farbe gezeigt.
+ */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFrameRuler(
     viewport: TimelineViewport,
     frameRate: FrameRate,
+    plan: FrameRulerPlan,
+    metrics: RulerMetrics,
+    playheadUs: Long,
+    textMeasurer: androidx.compose.ui.text.TextMeasurer,
+    secondStyle: TextStyle,
+    frameStyle: TextStyle,
+) {
+    val range = FrameRuler.visibleFrames(viewport.timeAt(0f), viewport.timeAt(size.width), frameRate)
+    val playheadFrame = Timecode.frameIndex(playheadUs, frameRate)
+    if (plan.pxPerFrame >= metrics.highlightMinPx && playheadFrame in range) {
+        val x0 = viewport.xOf(Timecode.frameStartUs(playheadFrame, frameRate))
+        val x1 = viewport.xOf(Timecode.frameStartUs(playheadFrame + 1, frameRate))
+        drawRect(VeColors.Playhead.copy(alpha = 0.16f), Offset(x0, 0f), androidx.compose.ui.geometry.Size(x1 - x0, size.height))
+    }
+    val frameTop = 16.dp.toPx()
+    for (k in range) {
+        val second = FrameRuler.isSecondStart(k, frameRate)
+        val labeled = !second && k % plan.step == 0L
+        if (!second && !labeled && k % plan.tickStep != 0L) continue
+        val x = viewport.xOf(Timecode.frameStartUs(k, frameRate))
+        if (x < -60f || x > size.width + 2f) continue
+        val tickHeight = size.height * when {
+            second -> 0.42f
+            labeled -> 0.28f
+            else -> 0.16f
+        }
+        drawLine(
+            if (second || labeled) VeColors.TextTertiary else VeColors.OutlineStrong,
+            Offset(x, size.height - tickHeight),
+            Offset(x, size.height),
+            1f,
+        )
+        if (second) {
+            val layout = textMeasurer.measure(FrameRuler.secondLabel(FrameRuler.secondOf(k, frameRate)), style = secondStyle, softWrap = false, maxLines = 1)
+            drawText(layout, topLeft = Offset(x + 4.dp.toPx(), 3.dp.toPx()))
+        } else if (labeled) {
+            val style = if (k == playheadFrame) frameStyle.copy(color = VeColors.Playhead) else frameStyle
+            val layout = textMeasurer.measure(FrameRuler.frameInSecond(k, frameRate).toString(), style = style, softWrap = false, maxLines = 1)
+            drawText(layout, topLeft = Offset(x + 2.dp.toPx(), frameTop))
+        }
+    }
+}
+
+/** Sekunden-/Minuten-Ebene: ruft [block] für jede sichtbare Lineal-Marke auf (Abstand passt sich dem Zoom an). */
+private inline fun forEachTick(
+    viewport: TimelineViewport,
     width: Float,
     minSpacingPx: Float,
-    block: (x: Float, timeUs: Long, major: Boolean, showFrames: Boolean) -> Unit,
+    block: (x: Float, timeUs: Long, major: Boolean) -> Unit,
 ) {
     val pps = viewport.pxPerSecond
-    val frame = 1.0 / frameRate.fps
-    val candidates = doubleArrayOf(
-        frame, frame * 2, frame * 5, frame * 10,
-        0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 120.0, 300.0, 600.0, 1800.0, 3600.0, 7200.0,
-    )
+    val candidates = doubleArrayOf(1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 120.0, 300.0, 600.0, 1800.0, 3600.0, 7200.0)
     val major = candidates.firstOrNull { it * pps >= minSpacingPx } ?: 3600.0
     val subdivisions = 5
     val minor = major / subdivisions
@@ -429,11 +567,39 @@ private inline fun forEachTick(
     for (tick in first..last) {
         val seconds = tick * minor
         val x = (seconds * pps - viewport.scrollX).toFloat()
-        block(x, (seconds * 1_000_000).roundToLong(), tick % subdivisions == 0L, major < 1.0)
+        block(x, (seconds * 1_000_000).roundToLong(), tick % subdivisions == 0L)
     }
 }
 
 private fun Double.roundToLong(): Long = kotlin.math.round(this).toLong()
+
+/**
+ * Zoom-Schaltfläche: wechselt zwischen Gesamtansicht (vier Pfeile nach außen, wie bisher) und größter
+ * Zoomstufe (vier Pfeile nach innen). Das Symbol folgt dem tatsächlichen Zustand: Nur wenn gerade die
+ * Gesamtansicht zu sehen ist, vergrößert ein Tipp auf das Maximum; nach manuellem Zoomen oder Scrollen
+ * passt er zuerst wieder ein. Abgeleiteter State – neu gezeichnet wird nur beim Wechsel des Zustands.
+ */
+@Composable
+internal fun ZoomToggleButton(
+    viewport: TimelineViewport,
+    durationUs: Long,
+    playheadUs: () -> Long,
+    fitDescription: String,
+    tag: String,
+    content: @Composable (icon: ImageVector, description: String, onClick: () -> Unit) -> Unit,
+) {
+    val currentDuration by rememberUpdatedState(durationUs)
+    val action by remember(viewport) { derivedStateOf { viewport.zoomAction(currentDuration) } }
+    val icon = if (action == TimelineZoom.Action.MAX) ZoomIcons.Max else ZoomIcons.Fit
+    val description = if (action == TimelineZoom.Action.MAX) "Maximal hineinzoomen" else fitDescription
+    Box(
+        Modifier
+            .testTag(tag)
+            .semantics { stateDescription = if (action == TimelineZoom.Action.MAX) "Gesamtansicht" else "Gezoomt" },
+    ) {
+        content(icon, description) { viewport.toggleZoom(playheadUs(), currentDuration) }
+    }
+}
 
 // endregion
 
@@ -1298,8 +1464,22 @@ private fun DrawScope.drawLanes(layout: TrackLayout, viewport: TimelineViewport,
 
 /** Feine senkrechte Rasterlinien an den Hauptmarken – Orientierung über alle Spuren. */
 private fun DrawScope.drawGrid(viewport: TimelineViewport, frameRate: FrameRate) {
-    forEachTick(viewport, frameRate, size.width, 84.dp.toPx()) { x, _, major, _ ->
-        if (major) drawLine(Color.White.copy(alpha = 0.035f), Offset(x, 0f), Offset(x, size.height), 1f)
+    val pps = viewport.pxPerSecond.toDouble()
+    if (pps < 84.dp.toPx()) {
+        forEachTick(viewport, size.width, 84.dp.toPx()) { x, _, major ->
+            if (major) drawLine(Color.White.copy(alpha = 0.035f), Offset(x, 0f), Offset(x, size.height), 1f)
+        }
+        return
+    }
+    // Bild-Ebene: Sekundenlinien wie im Lineal; ab 10 dp je Bild zusätzlich jede Bildgrenze (Bilder unterscheidbar)
+    val perFrame = FrameRuler.pxPerFrame(pps, frameRate)
+    val everyFrame = perFrame >= 10.dp.toPx()
+    for (k in FrameRuler.visibleFrames(viewport.timeAt(0f), viewport.timeAt(size.width), frameRate)) {
+        val second = FrameRuler.isSecondStart(k, frameRate)
+        if (!second && !everyFrame) continue
+        val x = viewport.xOf(Timecode.frameStartUs(k, frameRate))
+        if (x < 0f || x > size.width) continue
+        drawLine(Color.White.copy(alpha = if (second) 0.05f else 0.022f), Offset(x, 0f), Offset(x, size.height), 1f)
     }
 }
 

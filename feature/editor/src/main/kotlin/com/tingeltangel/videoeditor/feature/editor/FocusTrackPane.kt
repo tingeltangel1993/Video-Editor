@@ -34,7 +34,6 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material.icons.rounded.ZoomOutMap
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -123,10 +122,10 @@ fun FocusTrackPane(
             .background(VeColors.TimelineBackground)
             .testTag("focus_pane"),
     ) {
-        FocusHeader(project, track, state, actions, viewport, compact)
+        FocusHeader(project, track, state, actions, viewport, compact, { currentPosition })
         HorizontalDivider(color = VeColors.Outline)
         if (!compact) {
-            FocusControls(viewport, state, actions)
+            FocusControls(viewport, project.timeline.durationUs, { currentPosition }, state, actions)
             HorizontalDivider(color = VeColors.Outline)
         }
         TimelineEditBar(state, actions)
@@ -195,6 +194,7 @@ private fun FocusHeader(
     actions: EditorActions,
     viewport: TimelineViewport,
     compact: Boolean,
+    playheadUs: () -> Long,
 ) {
     val timeline = project.timeline
     // Bild-Spuren (Video, Text, Untertitel): Sichtbarkeit; Audiospuren: stumm/solo
@@ -257,7 +257,7 @@ private fun FocusHeader(
             )
         }
         if (compact) {
-            FocusZoomButtons(viewport)
+            FocusZoomButtons(viewport, project.timeline.durationUs, playheadUs)
             Spacer(Modifier.width(8.dp))
             FocusNudgeButtons(state, actions)
             Spacer(Modifier.width(8.dp))
@@ -300,7 +300,7 @@ private fun FocusHeader(
 
 /** Hochformat: zweite Zeile mit Zoom und bildgenauem Verschieben. */
 @Composable
-private fun FocusControls(viewport: TimelineViewport, state: EditorUiState, actions: EditorActions) {
+private fun FocusControls(viewport: TimelineViewport, durationUs: Long, playheadUs: () -> Long, state: EditorUiState, actions: EditorActions) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -309,14 +309,14 @@ private fun FocusControls(viewport: TimelineViewport, state: EditorUiState, acti
             .padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        FocusZoomButtons(viewport)
+        FocusZoomButtons(viewport, durationUs, playheadUs)
         Spacer(Modifier.weight(1f))
         FocusNudgeButtons(state, actions)
     }
 }
 
 @Composable
-private fun FocusZoomButtons(viewport: TimelineViewport) {
+private fun FocusZoomButtons(viewport: TimelineViewport, durationUs: Long, playheadUs: () -> Long) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         HeaderIcon(Icons.Rounded.Remove, "Herauszoomen") { viewport.zoomBy(1f / ZOOM_STEP, viewport.viewportWidth / 2f) }
         Text(
@@ -329,7 +329,9 @@ private fun FocusZoomButtons(viewport: TimelineViewport) {
                 .testTag("focus_zoom"),
         )
         HeaderIcon(Icons.Rounded.Add, "Hineinzoomen") { viewport.zoomBy(ZOOM_STEP, viewport.viewportWidth / 2f) }
-        HeaderIcon(Icons.Rounded.ZoomOutMap, "Spur einpassen") { viewport.fitToContent() }
+        ZoomToggleButton(viewport, durationUs, playheadUs, "Spur einpassen", "focus_zoom_toggle") { icon, description, onClick ->
+            HeaderIcon(icon, description, onClick = onClick)
+        }
     }
 }
 

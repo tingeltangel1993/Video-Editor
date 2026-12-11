@@ -82,7 +82,7 @@ class SpeedUiTest {
     }
 
     private fun fit() {
-        compose.onNode(hasContentDescription("Timeline einpassen")).performClick()
+        compose.fitTimeline()
         compose.waitForIdle()
         Thread.sleep(500)
     }

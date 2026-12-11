@@ -36,6 +36,19 @@ fun ComposeTestRule.toolbarTool(label: String) {
     waitForIdle()
 }
 
+/**
+ * Gesamtansicht herstellen. Die Zoom-Schaltfläche wechselt zwischen Gesamtansicht und größter
+ * Zoomstufe: Sie heißt „[fitDescription]“, solange nicht eingepasst ist, und „Maximal hineinzoomen“,
+ * wenn die Gesamtansicht schon zu sehen ist – dann ist nichts zu tun.
+ */
+fun ComposeTestRule.fitTimeline(fitDescription: String = "Timeline einpassen") {
+    waitForIdle()
+    if (onAllNodes(hasContentDescription(fitDescription)).fetchSemanticsNodes().isNotEmpty()) {
+        onNode(hasContentDescription(fitDescription)).performClick()
+        waitForIdle()
+    }
+}
+
 /** Clip auf einer Spur zu einer Zeit antippen (Mitte der sichtbaren Spur). */
 fun ComposeTestRule.tapTimeline(trackId: String, seconds: Double) {
     fun bounds(tag: String) = onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInWindow
