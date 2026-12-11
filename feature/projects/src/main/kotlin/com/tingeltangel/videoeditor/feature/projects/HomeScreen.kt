@@ -41,8 +41,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -86,6 +88,7 @@ class HomeCallbacks(
     val onBrowseProjects: () -> Unit = {},
     val onOpenProject: (String) -> Unit = {},
     val onRenameProject: (Project) -> Unit = {},
+    val onDuplicateProject: (Project) -> Unit = {},
     val onOpenProjectSettings: (String) -> Unit = {},
     val onDeleteProject: (Project) -> Unit = {},
     val onResetPoster: (String) -> Unit = {},
@@ -139,6 +142,13 @@ fun HomeScreen(
                     snackbar.currentSnackbarData?.dismiss()
                     launch { snackbar.showSnackbar(event.text) }
                 }
+                is HomeEvent.Duplicated -> {
+                    snackbar.currentSnackbarData?.dismiss()
+                    launch {
+                        val result = snackbar.showSnackbar(event.text, actionLabel = "Öffnen", duration = SnackbarDuration.Short)
+                        if (result == SnackbarResult.ActionPerformed) onOpenProject(event.projectId)
+                    }
+                }
             }
         }
     }
@@ -152,6 +162,7 @@ fun HomeScreen(
             onBrowseProjects = onBrowseProjects,
             onOpenProject = onOpenProject,
             onRenameProject = { dialog = HomeDialog.Rename(it) },
+            onDuplicateProject = { viewModel.duplicateProject(it.id) },
             onOpenProjectSettings = onOpenProjectSettings,
             onDeleteProject = { dialog = HomeDialog.Delete(it) },
             onResetPoster = viewModel::resetPoster,
@@ -273,6 +284,7 @@ fun HomeContent(
                             actions = ProjectActions(
                                 onOpen = { callbacks.onOpenProject(project.id) },
                                 onRename = { callbacks.onRenameProject(project) },
+                                onDuplicate = { callbacks.onDuplicateProject(project) },
                                 onOpenSettings = { callbacks.onOpenProjectSettings(project.id) },
                                 onDelete = { callbacks.onDeleteProject(project) },
                                 onResetPoster = if (project.id in state.customPosters) ({ callbacks.onResetPoster(project.id) }) else null,

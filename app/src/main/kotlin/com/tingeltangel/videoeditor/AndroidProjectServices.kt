@@ -235,6 +235,25 @@ class AndroidProjectThumbnails(
         }
     }
 
+    override suspend fun copyCustom(fromId: String, toId: String): Boolean = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val image = jpg(fromId)
+            if (keyFile(fromId).takeIf { it.exists() }?.readText() != CUSTOM || !image.isFile) return@withLock false
+            runCatching {
+                directory.mkdirs()
+                val temp = File(directory, "$toId.jpg.tmp")
+                image.copyTo(temp, overwrite = true)
+                if (!temp.renameTo(jpg(toId))) {
+                    temp.copyTo(jpg(toId), overwrite = true)
+                    temp.delete()
+                }
+                keyFile(toId).writeText(CUSTOM)
+                bump(toId)
+                true
+            }.getOrDefault(false)
+        }
+    }
+
     override suspend fun retainOnly(projectIds: Set<String>) = withContext(Dispatchers.IO) {
         mutex.withLock {
             directory.listFiles().orEmpty().forEach { file ->

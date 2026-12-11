@@ -80,7 +80,7 @@ fun VideoEditorNavHost(
     ) {
         composable<Destination.Home> {
             HomeScreen(
-                viewModel = viewModel { HomeViewModel(repository, container.projectThumbnails, container.mediaImporter, container.incomingMedia, container.editorSessions) },
+                viewModel = viewModel { HomeViewModel(repository, container.projectThumbnails, container.mediaImporter, container.incomingMedia, container.editorSessions, container.projectDuplicator) },
                 onBrowseProjects = { navController.navigate(Destination.ProjectBrowser) },
                 onOpenProject = { id -> navController.navigate(Destination.Editor(id)) },
                 onOpenProjectSettings = { id -> navController.navigate(Destination.ProjectSettings(id)) },
@@ -97,7 +97,7 @@ fun VideoEditorNavHost(
 
         composable<Destination.ProjectBrowser> {
             ProjectBrowserScreen(
-                viewModel = viewModel { ProjectBrowserViewModel(repository, container.projectThumbnails) },
+                viewModel = viewModel { ProjectBrowserViewModel(repository, container.projectThumbnails, container.projectDuplicator) },
                 onBack = { navController.popBackStack() },
                 onOpenProject = { id -> navController.navigate(Destination.Editor(id)) },
                 onOpenProjectSettings = { id -> navController.navigate(Destination.ProjectSettings(id)) },

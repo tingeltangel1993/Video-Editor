@@ -58,8 +58,10 @@ class VideoEditorApplication : Application() {
  * gewählt werden. Eine neue Engine (z. B. Media3) wird hier eingetauscht – sonst nirgends.
  */
 class AppContainer(context: Context) {
+    private val projectsDir = File(context.filesDir, "projects")
+
     val projectRepository: ProjectRepository =
-        FileProjectRepository(File(context.filesDir, "projects"))
+        FileProjectRepository(projectsDir)
 
     /** Eigene Effekt-Presets, projektübergreifend. */
     val presetRepository: PresetRepository =
@@ -86,6 +88,14 @@ class AppContainer(context: Context) {
     /** Dauerhafte Projekt-Vorschaubilder (files/thumbnails/projects). */
     val projectThumbnails: ProjectThumbnails =
         AndroidProjectThumbnails(context, File(context.filesDir, "thumbnails/projects"), mediaServices.thumbnails)
+
+    /** Projekte duplizieren (Startseite, Projektübersicht): eigene Datei, gemeinsame Mediendateien. */
+    val projectDuplicator = com.tingeltangel.videoeditor.core.data.ProjectDuplicator(
+        repository = projectRepository,
+        thumbnails = projectThumbnails,
+        mediaAvailable = { asset -> mediaServices.probe.isAvailable(asset.uri) },
+        freeBytes = { projectsDir.apply { mkdirs() }.usableSpace },
+    )
 
     /** Medien in ein Projekt übernehmen (Startseite, Teilen aus der Galerie). */
     val mediaImporter: ProjectMediaImporter = AndroidProjectMediaImporter(context, projectRepository, mediaServices.probe)

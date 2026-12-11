@@ -29,6 +29,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -45,6 +47,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tingeltangel.videoeditor.core.designsystem.EmptyState
 import com.tingeltangel.videoeditor.core.designsystem.VeColors
 import com.tingeltangel.videoeditor.core.model.Project
+import kotlinx.coroutines.launch
 
 @Composable
 fun ProjectBrowserScreen(
@@ -60,6 +63,13 @@ fun ProjectBrowserScreen(
     var renaming by remember { mutableStateOf<Project?>(null) }
     var creating by remember { mutableStateOf(false) }
     LaunchedEffect(viewModel) { viewModel.created.collect { onOpenProject(it) } }
+    val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(viewModel) {
+        viewModel.messages.collect { text ->
+            snackbar.currentSnackbarData?.dismiss()
+            launch { snackbar.showSnackbar(text) }
+        }
+    }
 
     ProjectBrowserContent(
         state = state,
@@ -72,7 +82,9 @@ fun ProjectBrowserScreen(
         onOpenProjectSettings = onOpenProjectSettings,
         onDeleteProject = { pendingDelete = it },
         onRenameProject = { renaming = it },
+        onDuplicateProject = { viewModel.duplicateProject(it.id) },
         posters = posters,
+        snackbarHostState = snackbar,
     )
 
     pendingDelete?.let { project ->
@@ -116,10 +128,13 @@ fun ProjectBrowserContent(
     onOpenProjectSettings: (String) -> Unit,
     onDeleteProject: (Project) -> Unit,
     onRenameProject: (Project) -> Unit = {},
+    onDuplicateProject: (Project) -> Unit = {},
     posters: Map<String, ProjectPosterRef> = emptyMap(),
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     Scaffold(
         containerColor = VeColors.Background,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text("Projekte öffnen") },
@@ -225,6 +240,7 @@ fun ProjectBrowserContent(
                             actions = ProjectActions(
                                 onOpen = { onOpenProject(project.id) },
                                 onRename = { onRenameProject(project) },
+                                onDuplicate = { onDuplicateProject(project) },
                                 onOpenSettings = { onOpenProjectSettings(project.id) },
                                 onDelete = { onDeleteProject(project) },
                             ),

@@ -269,6 +269,8 @@ class EditorActions(
     val onLookInteractionEnd: () -> Unit = {},
     // Speichern und Medien
     val onSave: () -> Unit = {},
+    /** Speicher-Animation abgeschlossen. */
+    val onSaveFeedbackShown: (Long) -> Unit = {},
     val onShowMissingMedia: (Boolean) -> Unit = {},
     val onRelinkMedia: (MediaAsset) -> Unit = {},
     /** Zoom (Pixel je Sekunde) und linker Rand (µs) der Timeline – für die gespeicherte Ansicht. */
@@ -477,6 +479,7 @@ fun EditorScreen(
             onStudioDismissConfirm = viewModel::dismissStudioConfirm,
             onLookInteractionEnd = viewModel::endLookInteraction,
             onSave = viewModel::saveNow,
+            onSaveFeedbackShown = viewModel::saveFeedbackShown,
             onShowMissingMedia = viewModel::showMissingMedia,
             onRelinkMedia = { asset ->
                 relinkTarget = asset
@@ -883,6 +886,8 @@ private fun PortraitEditor(
                 TextDragOverlay(project, state, playback, actions)
                 MaskOverlay(project, state, playback, actions)
             },
+            saveFeedback = state.saveFeedback,
+            onSaveFeedbackShown = actions.onSaveFeedbackShown,
             modifier = Modifier
                 .fillMaxWidth()
                 // Einzelspur: Spur möglichst groß, die Vorschau darüber bleibt erkennbar
@@ -971,6 +976,8 @@ private fun LandscapeEditor(
                 TextDragOverlay(project, state, playback, actions)
                 MaskOverlay(project, state, playback, actions)
             },
+            saveFeedback = state.saveFeedback,
+            onSaveFeedbackShown = actions.onSaveFeedbackShown,
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f),

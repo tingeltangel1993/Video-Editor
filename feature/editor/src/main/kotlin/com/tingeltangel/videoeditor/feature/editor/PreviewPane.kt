@@ -81,6 +81,9 @@ fun PreviewPane(
     showInfo: Boolean = true,
     /** Zusätzliche Ebene über dem Bild (genau in Bildgröße), z. B. die Vergleichslinie. */
     overlay: (@Composable BoxScope.() -> Unit)? = null,
+    /** „Speichern“ von Hand: Aufnahme-Animation über dem Bild. */
+    saveFeedback: SaveFeedback? = null,
+    onSaveFeedbackShown: (Long) -> Unit = {},
 ) {
     val ratio = project.settings.resolution.aspectRatio
     val layers = project.timeline.videoLayersAt(playback.positionUs)
@@ -157,6 +160,8 @@ fun PreviewPane(
                     .padding(horizontal = 5.dp, vertical = 2.dp),
             )
             overlay?.invoke(this)
+            // Über allem, ohne Berührungen abzufangen
+            SaveFeedbackOverlay(saveFeedback, onSaveFeedbackShown, Modifier.matchParentSize())
         }
     }
 }

@@ -34,6 +34,13 @@ interface ProjectThumbnails {
 
     /** Vorschaubilder gelöschter Projekte entfernen. */
     suspend fun retainOnly(projectIds: Set<String>)
+
+    /**
+     * Ein im Editor gewähltes Vorschaubild von [fromId] als eigene Datei für [toId] übernehmen
+     * (Duplikat). Automatische Bilder entstehen für das neue Projekt ohnehin neu. false, wenn es
+     * nichts zu kopieren gab.
+     */
+    suspend fun copyCustom(fromId: String, toId: String): Boolean = false
 }
 
 /** Ohne Vorschaubilder (Tests, Bildschirmfotos). */

@@ -69,4 +69,22 @@ class ProjectStartTest {
         assertEquals("Bild ohne Video: Format des Bilds, 30 fps", Resolution(1080, 1920), ImportedProjectSettings.forMedia(listOf(image("i"))).resolution)
         assertEquals(ProjectSettings(), ImportedProjectSettings.forMedia(listOf(audio("a"))))
     }
+
+    @Test
+    fun copyNamesCountUpAndStayWithinTheLimit() {
+        assertEquals("Urlaub (Kopie)", ProjectNames.copyName("Urlaub", listOf("Urlaub")))
+        assertEquals("Urlaub (Kopie 2)", ProjectNames.copyName("Urlaub", listOf("Urlaub", "Urlaub (Kopie)")))
+        assertEquals("Urlaub (Kopie 3)", ProjectNames.copyName("Urlaub", listOf("Urlaub", "urlaub (kopie)", "Urlaub (Kopie 2)")))
+        // Kopie einer Kopie zählt weiter statt „(Kopie) (Kopie)“
+        assertEquals("Urlaub (Kopie 2)", ProjectNames.copyName("Urlaub (Kopie)", listOf("Urlaub", "Urlaub (Kopie)")))
+        assertEquals("Urlaub (Kopie 4)", ProjectNames.copyName("Urlaub (Kopie 3)", listOf("Urlaub", "Urlaub (Kopie)", "Urlaub (Kopie 2)", "Urlaub (Kopie 3)")))
+        // Lücke: die erste freie Nummer
+        assertEquals("Urlaub (Kopie)", ProjectNames.copyName("Urlaub", listOf("Urlaub", "Urlaub (Kopie 2)")))
+        // Langer Name: gekürzt, Zusatz bleibt sichtbar
+        val long = "A".repeat(60)
+        val copy = ProjectNames.copyName(long, listOf(long))
+        assertEquals(ProjectNames.MAX_LENGTH, copy.length)
+        assertTrue(copy.endsWith(" (Kopie)"))
+        assertEquals("Projekt (Kopie)", ProjectNames.copyName("   ", emptyList()))
+    }
 }

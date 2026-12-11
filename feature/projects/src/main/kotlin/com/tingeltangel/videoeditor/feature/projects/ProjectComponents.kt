@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DriveFileRenameOutline
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
@@ -75,6 +76,8 @@ import com.tingeltangel.videoeditor.core.model.Timecode
 class ProjectActions(
     val onOpen: () -> Unit = {},
     val onRename: () -> Unit = {},
+    /** Vollständige, unabhängige Kopie anlegen. */
+    val onDuplicate: () -> Unit = {},
     val onOpenSettings: () -> Unit = {},
     val onDelete: () -> Unit = {},
     /** Nur bei einem im Editor gewählten Vorschaubild. */
@@ -265,6 +268,11 @@ fun ProjectMenu(projectName: String, actions: ProjectActions) {
                 text = { Text("Umbenennen") },
                 leadingIcon = { Icon(Icons.Rounded.DriveFileRenameOutline, contentDescription = null) },
                 onClick = { expanded = false; actions.onRename() },
+            )
+            DropdownMenuItem(
+                text = { Text("Projekt duplizieren") },
+                leadingIcon = { Icon(Icons.Rounded.ContentCopy, contentDescription = null) },
+                onClick = { expanded = false; actions.onDuplicate() },
             )
             DropdownMenuItem(
                 text = { Text("Projekteinstellungen") },

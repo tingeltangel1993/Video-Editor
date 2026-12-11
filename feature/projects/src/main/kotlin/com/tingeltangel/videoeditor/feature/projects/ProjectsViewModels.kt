@@ -3,8 +3,10 @@ package com.tingeltangel.videoeditor.feature.projects
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.tingeltangel.videoeditor.core.data.IncomingMedia
+import com.tingeltangel.videoeditor.core.data.DuplicateResult
 import com.tingeltangel.videoeditor.core.data.EditorSessions
 import com.tingeltangel.videoeditor.core.data.NoProjectThumbnails
+import com.tingeltangel.videoeditor.core.data.ProjectDuplicator
 import com.tingeltangel.videoeditor.core.data.ProjectMediaImporter
 import com.tingeltangel.videoeditor.core.data.ProjectRepository
 import com.tingeltangel.videoeditor.core.data.ProjectThumbnails
@@ -26,6 +28,15 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+
+/** Bestätigung nach dem Duplizieren, mit Hinweis auf schon im Original fehlende Medien. */
+internal fun duplicateMessage(result: DuplicateResult.Success): String {
+    val hints = listOfNotNull(
+        result.missingMedia.size.takeIf { it > 0 }?.let { if (it == 1) "1 Mediendatei fehlt (wie im Original)" else "$it Mediendateien fehlen (wie im Original)" },
+        result.danglingClips.takeIf { it > 0 }?.let { "$it Clips ohne Medium übernommen" },
+    )
+    return "Projekt erfolgreich dupliziert" + if (hints.isEmpty()) "" else " · " + hints.joinToString(" · ")
+}
 
 /** Gespeichertes Vorschaubild eines Projekts; [version] ändert sich bei jedem neuen Bild. */
 data class ProjectPosterRef(val path: String, val version: Long)
@@ -81,6 +92,9 @@ internal class PosterTracker(private val thumbnails: ProjectThumbnails, private 
 
 sealed interface HomeEvent {
     data class Message(val text: String) : HomeEvent
+
+    /** Projekt dupliziert: kurze Bestätigung, „Öffnen“ öffnet die Kopie. */
+    data class Duplicated(val projectId: String, val text: String) : HomeEvent
     data class OpenProject(val projectId: String) : HomeEvent
 }
 
@@ -90,6 +104,7 @@ class HomeViewModel(
     private val importer: ProjectMediaImporter? = null,
     private val incoming: IncomingMedia? = null,
     private val sessions: EditorSessions? = null,
+    private val duplicator: ProjectDuplicator? = null,
 ) : ViewModel() {
 
     private val tracker = PosterTracker(thumbnails, viewModelScope)
@@ -158,6 +173,25 @@ class HomeViewModel(
 
     fun deleteProject(id: String) {
         viewModelScope.launch { repository.deleteProject(id) }
+    }
+
+    private var duplicating = false
+
+    /** Kopie anlegen; sie erscheint sofort oben in der Liste (zuletzt geändert). */
+    fun duplicateProject(id: String) {
+        val service = duplicator ?: return
+        if (duplicating) return
+        duplicating = true
+        viewModelScope.launch {
+            try {
+                when (val result = service.duplicate(id)) {
+                    is DuplicateResult.Success -> _events.send(HomeEvent.Duplicated(result.project.id, duplicateMessage(result)))
+                    is DuplicateResult.Failure -> message("Duplizieren fehlgeschlagen: ${result.reason}")
+                }
+            } finally {
+                duplicating = false
+            }
+        }
     }
 
     fun resetPoster(id: String) {
@@ -231,7 +265,31 @@ data class ProjectBrowserUiState(
 class ProjectBrowserViewModel(
     private val repository: ProjectRepository,
     private val thumbnails: ProjectThumbnails = NoProjectThumbnails,
+    private val duplicator: ProjectDuplicator? = null,
 ) : ViewModel() {
+    private val _messages = Channel<String>(Channel.BUFFERED)
+    /** Kurze Rückmeldungen (Duplizieren). */
+    val messages: Flow<String> = _messages.receiveAsFlow()
+    private var duplicating = false
+
+    fun duplicateProject(id: String) {
+        val service = duplicator ?: return
+        if (duplicating) return
+        duplicating = true
+        viewModelScope.launch {
+            try {
+                _messages.send(
+                    when (val result = service.duplicate(id)) {
+                        is DuplicateResult.Success -> duplicateMessage(result)
+                        is DuplicateResult.Failure -> "Duplizieren fehlgeschlagen: ${result.reason}"
+                    },
+                )
+            } finally {
+                duplicating = false
+            }
+        }
+    }
+
     private val tracker = PosterTracker(thumbnails, viewModelScope)
     val posters: StateFlow<Map<String, ProjectPosterRef>> = tracker.posters.asStateFlow()
 

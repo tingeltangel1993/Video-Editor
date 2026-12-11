@@ -182,6 +182,8 @@ data class EditorUiState(
     val studio: LookStudioState? = null,
     /** Speicherstand: zuletzt gespeichert, läuft gerade, Fehler, ungespeicherte Änderungen. */
     val saveStatus: SaveStatus = SaveStatus(),
+    /** Rückmeldung für „Speichern“ von Hand (Aufnahme-Animation über der Vorschau); null = keine. */
+    val saveFeedback: SaveFeedback? = null,
     /** Mediendateien des Projekts, die nicht mehr lesbar sind (gelöscht, verschoben, Zugriff entzogen). */
     val missingMedia: List<MediaAsset> = emptyList(),
     val missingMediaDialog: Boolean = false,
@@ -333,6 +335,14 @@ data class SaveStatus(
     val unsaved: Boolean = false,
 )
 
+/**
+ * Ein von Hand ausgelöster Speichervorgang für die Aufnahme-Animation. [id] zählt je Auslösen
+ * hoch; [phase] folgt dem tatsächlichen Speichern (läuft → gespeichert bzw. fehlgeschlagen).
+ */
+data class SaveFeedback(val id: Long, val phase: Phase) {
+    enum class Phase { SAVING, SAVED, FAILED }
+}
+
 sealed interface EditorEvent {
     data class Message(val text: String) : EditorEvent
 }
@@ -379,7 +389,8 @@ class EditorViewModel(
     val interpolationStatus: StateFlow<com.tingeltangel.videoeditor.engine.api.video.InterpolationStatus> = engine.interpolation.status
 
     private val pendingSave = java.util.concurrent.atomic.AtomicReference<Project?>(null)
-    private val manualSave = java.util.concurrent.atomic.AtomicBoolean(false)
+    /** Stand beim „Speichern“ von Hand (eigener Platz, damit kein automatisches Speichern ihn verdrängt). */
+    private val pendingManual = java.util.concurrent.atomic.AtomicReference<Project?>(null)
     private val saveSignal = Channel<Unit>(Channel.CONFLATED)
 
     /** Revision des zuletzt erfolgreich gespeicherten Stands und die dabei gespeicherte Ansicht. */
@@ -398,8 +409,11 @@ class EditorViewModel(
     private val saveScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO).also { scope ->
         scope.launch {
             for (signal in saveSignal) {
-                val project = pendingSave.getAndSet(null) ?: continue
-                writeProject(project, manual = manualSave.getAndSet(false))
+                val manual = pendingManual.getAndSet(null)
+                val auto = pendingSave.getAndSet(null)
+                // Der neuere Stand enthält den von Hand gespeicherten; nur dann gilt „gespeichert“ als bestätigt
+                val project = listOfNotNull(manual, auto).maxByOrNull { it.revision } ?: continue
+                writeProject(project, manual = manual != null)
             }
         }
     }
@@ -409,6 +423,24 @@ class EditorViewModel(
      * Anzeige (Speicherstand) folgt auf dem UI-Thread.
      */
     private suspend fun onMain(block: () -> Unit) = withContext(Dispatchers.Main.immediate) { block() }
+
+    /** Zähler der von Hand ausgelösten Speichervorgänge (Aufnahme-Animation). */
+    private var saveFeedbackId = 0L
+    /** Revision, die für die laufende Animation auf dem Datenträger stehen muss. */
+    private var saveFeedbackRevision = Long.MAX_VALUE
+
+    /** Ergebnis eines Speicherns von Hand an die Animation melden (nur für den laufenden Vorgang). */
+    private fun finishFeedback(phase: SaveFeedback.Phase) {
+        _uiState.update { state ->
+            val current = state.saveFeedback
+            if (current == null || current.phase != SaveFeedback.Phase.SAVING) state else state.copy(saveFeedback = current.copy(phase = phase))
+        }
+    }
+
+    /** Animation abgeschlossen (von der Oberfläche gemeldet). */
+    fun saveFeedbackShown(id: Long) {
+        _uiState.update { state -> if (state.saveFeedback?.id == id && state.saveFeedback.phase != SaveFeedback.Phase.SAVING) state.copy(saveFeedback = null) else state }
+    }
 
     /** Schreibt [project] samt aktueller Ansicht; meldet Erfolg (bei Hand) bzw. Fehler. */
     private suspend fun writeProject(project: Project, manual: Boolean) {
@@ -426,10 +458,16 @@ class EditorViewModel(
                     ),
                 )
             } }
-            if (manual) onMain { message("Projekt gespeichert") }
+            if (manual) onMain {
+                // Erst bestätigen, wenn der beim Drücken aktuelle Stand geschrieben ist
+                if (project.revision >= saveFeedbackRevision) finishFeedback(SaveFeedback.Phase.SAVED)
+                message("Projekt gespeichert")
+            }
         }.onFailure { error ->
             val reason = error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
             onMain { _uiState.update { it.copy(saveStatus = it.saveStatus.copy(saving = false, error = reason, unsaved = true)) } }
+            // Kein Erfolg vortäuschen: die Animation bricht ohne Bestätigung ab
+            if (manual) onMain { finishFeedback(SaveFeedback.Phase.FAILED) }
             onMain { message("Speichern fehlgeschlagen: $reason. Deine Änderungen sind noch im Editor – erneut versuchen mit „Speichern“.") }
             // Beim nächsten Intervall automatisch erneut versuchen (sofern nichts Neueres wartet)
             pendingSave.compareAndSet(null, project)
@@ -453,8 +491,11 @@ class EditorViewModel(
         val state = _uiState.value
         val project = state.project ?: return
         if (state.studio != null) return message("Erst „Übernehmen“ oder „Abbrechen“ im Vorschau-Editor")
-        pendingSave.set(project)
-        manualSave.set(true)
+        // Animation startet mit dem tatsächlichen Auslösen; sie folgt dem Ergebnis von writeProject
+        saveFeedbackId++
+        saveFeedbackRevision = project.revision
+        _uiState.update { it.copy(saveFeedback = SaveFeedback(saveFeedbackId, SaveFeedback.Phase.SAVING)) }
+        pendingManual.set(project)
         saveSignal.trySend(Unit)
     }
 
@@ -463,7 +504,7 @@ class EditorViewModel(
         val state = _uiState.value
         val project = state.project ?: return
         if (state.studio != null) return
-        if (project.revision <= savedRevision && currentView() == savedView && pendingSave.get() == null) return
+        if (project.revision <= savedRevision && currentView() == savedView && pendingSave.get() == null && pendingManual.get() == null) return
         pendingSave.compareAndSet(null, project)
         saveSignal.trySend(Unit)
     }

@@ -10,6 +10,25 @@ object ProjectNames {
     /** Bereinigter Name oder null, wenn er leer ist (nur Leerzeichen zählen als leer). */
     fun clean(raw: String): String? =
         raw.replace(Regex("\\s+"), " ").trim().take(MAX_LENGTH).trim().takeIf { it.isNotEmpty() }
+
+    private val COPY_SUFFIX = Regex(""" \(Kopie(?: (\d+))?\)$""")
+
+    /**
+     * Name eines Duplikats: „Name (Kopie)“, gibt es den schon, „Name (Kopie 2)“, „(Kopie 3)“ …
+     * Wird eine Kopie kopiert, zählt sie weiter statt „(Kopie) (Kopie)“ anzuhängen. Bleibt
+     * innerhalb von [MAX_LENGTH] (der Name wird dafür vorne gekürzt, die Nummer bleibt sichtbar).
+     */
+    fun copyName(original: String, existing: Collection<String>): String {
+        val taken = existing.mapTo(HashSet()) { it.trim().lowercase() }
+        val base = (clean(original) ?: "Projekt").replace(COPY_SUFFIX, "").trim().ifEmpty { "Projekt" }
+        var n = 1
+        while (true) {
+            val suffix = if (n == 1) " (Kopie)" else " (Kopie $n)"
+            val candidate = base.take(MAX_LENGTH - suffix.length).trimEnd() + suffix
+            if (candidate.lowercase() !in taken) return candidate
+            n++
+        }
+    }
 }
 
 /**

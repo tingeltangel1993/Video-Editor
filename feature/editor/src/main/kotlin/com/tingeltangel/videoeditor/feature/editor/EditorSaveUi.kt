@@ -1,5 +1,24 @@
 package com.tingeltangel.videoeditor.feature.editor
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.testTag as semanticsTestTag
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -200,3 +219,110 @@ internal fun ImportStatusBanner(text: String) {
         LinearProgressIndicator(color = VeColors.Accent, trackColor = VeColors.SurfaceHigh, modifier = Modifier.fillMaxWidth())
     }
 }
+
+/** Rot einer laufenden Aufnahme. */
+internal val RecordRed = Color(0xFFFF3B30)
+
+/**
+ * Rückmeldung für „Speichern“ wie bei einer Kameraaufnahme: ein dünner Rahmen blitzt um die
+ * Vorschau auf, oben rechts leuchtet ein roter Aufnahmepunkt. Solange tatsächlich gespeichert wird,
+ * pulsiert der Punkt (auch bei langen Vorgängen); ist der Stand auf dem Datenträger, blitzt der
+ * Rahmen ein zweites Mal und beides blendet aus. Schlägt das Speichern fehl, blendet die Animation
+ * ohne diese Bestätigung aus (der Fehler steht am Speichern-Knopf und als Hinweis).
+ *
+ * Reine Zeichenebene: kein Abdunkeln, kein Text, keine Berührungen (darunter bleibt alles
+ * bedienbar), keine Neuzusammensetzung je Bild – die Werte werden nur beim Zeichnen gelesen.
+ */
+@Composable
+internal fun SaveFeedbackOverlay(feedback: SaveFeedback?, onFinished: (Long) -> Unit, modifier: Modifier = Modifier) {
+    var finishedId by remember { mutableLongStateOf(-1L) }
+    val current = feedback?.takeIf { it.id != finishedId } ?: return
+    // Vorschau/Bildschirmfotos (ohne laufende Uhr): Höhepunkt der Animation als Standbild
+    val still = LocalInspectionMode.current
+    val frame = remember(current.id) { Animatable(if (still) 1f else 0f) }
+    val dot = remember(current.id) { Animatable(if (still) 1f else 0f) }
+    val glow = remember(current.id) { Animatable(if (still) 0.8f else 0f) }
+    val startedAt = remember(current.id) { System.currentTimeMillis() }
+
+    if (!still) LaunchedEffect(current.id) {
+        // Auftakt: Rahmen blitzt auf und bleibt schwach stehen, der Punkt leuchtet auf
+        launch {
+            frame.animateTo(1f, tween(110, easing = LinearOutSlowInEasing))
+            frame.animateTo(0.45f, tween(260))
+        }
+        dot.animateTo(1f, tween(140))
+    }
+    if (!still) LaunchedEffect(current.id, current.phase) {
+        when (current.phase) {
+            SaveFeedback.Phase.SAVING -> {
+                // Pulsieren, solange gespeichert wird
+                delay(140)
+                while (true) {
+                    glow.animateTo(1f, tween(380, easing = FastOutSlowInEasing))
+                    glow.animateTo(0.15f, tween(380, easing = FastOutSlowInEasing))
+                }
+            }
+            SaveFeedback.Phase.SAVED -> {
+                // Auch sehr schnelles Speichern ist als ganze Bewegung zu sehen
+                delay((SAVE_FEEDBACK_MIN_MS - (System.currentTimeMillis() - startedAt)).coerceAtLeast(0L))
+                coroutineScope {
+                    launch { glow.animateTo(1f, tween(140)) }
+                    frame.animateTo(1f, tween(90))
+                }
+                coroutineScope {
+                    launch { frame.animateTo(0f, tween(380)) }
+                    launch { glow.animateTo(0f, tween(380)) }
+                    dot.animateTo(0f, tween(320, delayMillis = 80))
+                }
+                finishedId = current.id
+                onFinished(current.id)
+            }
+            SaveFeedback.Phase.FAILED -> {
+                coroutineScope {
+                    launch { frame.animateTo(0f, tween(160)) }
+                    launch { glow.animateTo(0f, tween(160)) }
+                    dot.animateTo(0f, tween(160))
+                }
+                finishedId = current.id
+                onFinished(current.id)
+            }
+        }
+    }
+
+    val phaseText = when (current.phase) {
+        SaveFeedback.Phase.SAVING -> "Speichern läuft"
+        SaveFeedback.Phase.SAVED -> "Gespeichert"
+        SaveFeedback.Phase.FAILED -> "Speichern fehlgeschlagen"
+    }
+    Box(
+        modifier
+            .clearAndSetSemantics {
+                semanticsTestTag = "save_feedback"
+                stateDescription = phaseText
+            }
+            .drawBehind {
+                val stroke = 1.5.dp.toPx()
+                val f = frame.value
+                if (f > 0.01f) {
+                    drawRect(
+                        color = Color.White.copy(alpha = 0.9f * f),
+                        topLeft = Offset(stroke / 2, stroke / 2),
+                        size = Size(size.width - stroke, size.height - stroke),
+                        style = Stroke(stroke),
+                    )
+                }
+                val d = dot.value
+                if (d > 0.01f) {
+                    val radius = 4.5.dp.toPx()
+                    val center = Offset(size.width - 14.dp.toPx(), 14.dp.toPx())
+                    val g = glow.value
+                    // Leuchten um den Punkt (pulsiert), dann der kräftige Punkt selbst
+                    drawCircle(RecordRed.copy(alpha = 0.35f * g * d), radius = radius + 5.dp.toPx() * g, center = center)
+                    drawCircle(RecordRed.copy(alpha = d), radius = radius, center = center)
+                }
+            },
+    )
+}
+
+/** Mindestdauer der Animation bis zur Bestätigung (ms). */
+private const val SAVE_FEEDBACK_MIN_MS = 600L
