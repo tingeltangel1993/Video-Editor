@@ -193,7 +193,11 @@ class PlayerFullscreenUiTest {
             compose.onNodeWithTag("player_seek").performTouchInput { swipe(centerLeft + Offset(2f, 0f), center, 300) }
             compose.waitForIdle()
             Thread.sleep(300)
-            assertTrue("Vollbild bleibt beim Ziehen am Regler offen", compose.onAllNodes(hasTestTag("player_fullscreen")).fetchSemanticsNodes().isNotEmpty())
+            fun present(tag: String) = compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            log("nach Regler: Vollbild ${present("player_fullscreen")}, Bedienelemente ${present("player_controls")}, Editor ${present("timeline_tracks")}")
+            if (!present("player_controls")) TestMedia.screenshot("133_vollbild_nach_regler")
+            assertTrue("Vollbild bleibt beim Ziehen am Regler offen", present("player_fullscreen"))
+            assertTrue("Bedienelemente bleiben beim Ziehen am Regler sichtbar", present("player_controls"))
             val mid = frame()
             log("Schieberegler Mitte → Bild $mid (${compose.text("player_timecode")})")
             assertTrue("Mitte ≈ 3 s ($mid)", mid in 75L..105L)
