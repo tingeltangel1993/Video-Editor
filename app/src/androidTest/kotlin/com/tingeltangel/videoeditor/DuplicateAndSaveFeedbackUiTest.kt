@@ -170,7 +170,7 @@ class DuplicateAndSaveFeedbackUiTest {
             compose.waitUntil(5_000) { stored(copy.id).timeline.track("V1")!!.clips.size == v1 + 1 }
             editedClips = clipCount(stored(copy.id))
             compose.onNodeWithContentDescription("Speichern").performClick()
-            compose.waitFor(hasText("Projekt gespeichert"))
+            compose.waitUntil(8_000) { saveStatus().startsWith("Gespeichert") }
             compose.onNodeWithContentDescription("Zurück").performClick()
             compose.waitFor(hasTestTag("home_grid"))
 
@@ -237,8 +237,17 @@ class DuplicateAndSaveFeedbackUiTest {
             assertTrue("Animation sichtbar", feedbackNodes().isNotEmpty())
             TestMedia.screenshot("112_speichern_animation")
             compose.mainClock.autoAdvance = true
-            compose.waitFor(hasText("Projekt gespeichert"))
+            // Bestätigung ohne Hinweistext: Animation meldet „Gespeichert“, dann verschwindet sie
+            var confirmed = false
+            compose.waitUntil(8_000) {
+                val node = feedbackNodes().firstOrNull()
+                if (node?.config?.getOrNull(SemanticsProperties.StateDescription) == "Gespeichert") confirmed = true
+                confirmed || node == null
+            }
+            assertTrue("Animation bestätigt das Speichern", confirmed)
+            assertTrue("kein Hinweistext über der Vorschau", compose.onAllNodes(hasText("Projekt gespeichert"), useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
             compose.waitUntil(5_000) { feedbackNodes().isEmpty() }
+            assertTrue(saveStatus().startsWith("Gespeichert"))
             assertTrue("wirklich gespeichert", stored(id).modifiedAt >= before)
             log("Animation nach erfolgreichem Speichern beendet")
 
@@ -256,7 +265,7 @@ class DuplicateAndSaveFeedbackUiTest {
                 compose.onNodeWithContentDescription("Speichern").performClick()
                 compose.waitFor(hasText("Speichern fehlgeschlagen", substring = true), 8_000)
                 compose.waitUntil(5_000) { feedbackNodes().isEmpty() }
-                val status = compose.onNodeWithTag("save_button").fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription).orEmpty()
+                val status = saveStatus()
                 log("Nach dem Fehler: $status")
                 assertFalse("kein „Gespeichert“", status.startsWith("Gespeichert"))
                 TestMedia.screenshot("113_speichern_fehler")
@@ -265,9 +274,7 @@ class DuplicateAndSaveFeedbackUiTest {
             }
             // Danach klappt es wieder
             compose.onNodeWithContentDescription("Speichern").performClick()
-            compose.waitUntil(8_000) {
-                compose.onNodeWithTag("save_button").fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription).orEmpty().startsWith("Gespeichert")
-            }
+            compose.waitUntil(8_000) { saveStatus().startsWith("Gespeichert") }
 
             // Querformat (anderer Bildschirmzuschnitt): Animation über der Vorschau rechts
             scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
@@ -293,6 +300,9 @@ class DuplicateAndSaveFeedbackUiTest {
             Thread.sleep(1_200)
         }
     }
+
+    private fun saveStatus(): String =
+        compose.onNodeWithTag("save_button").fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription).orEmpty()
 
     private fun feedbackNodes() = compose.onAllNodes(hasTestTag("save_feedback"), useUnmergedTree = true).fetchSemanticsNodes()
 

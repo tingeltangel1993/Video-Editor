@@ -158,7 +158,7 @@ class ProjectSaveUiTest {
             tool("Teilen")
             compose.waitUntil(5_000) { stored(id).timeline.track("V1")!!.clips.size == v1Before + 1 }
             click("Speichern")
-            compose.waitFor(hasText("Projekt gespeichert"))
+            compose.waitUntil(8_000) { saveStatus().startsWith("Gespeichert") }
             val status = compose.onNodeWithTag("save_button").fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription).orEmpty()
             log("Speichern-Knopf: $status")
             assertTrue(status, status.startsWith("Gespeichert"))
@@ -236,6 +236,9 @@ class ProjectSaveUiTest {
         assertEquals(clipsBefore, after.timeline.tracks.sumOf { it.clips.size })
         assertTrue(after.timeline.tracks.flatMap { it.clips }.all { it.assetId == lost.id })
     }
+
+    private fun saveStatus(): String =
+        compose.onNodeWithTag("save_button").fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription).orEmpty()
 
     private fun ComposeTestRule.text(tag: String): String =
         onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text }.orEmpty()

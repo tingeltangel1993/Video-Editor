@@ -14,7 +14,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.testTag as semanticsTestTag
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -299,6 +301,7 @@ internal fun SaveFeedbackOverlay(feedback: SaveFeedback?, onFinished: (Long) -> 
             .clearAndSetSemantics {
                 semanticsTestTag = "save_feedback"
                 stateDescription = phaseText
+                liveRegion = LiveRegionMode.Polite
             }
             .drawBehind {
                 val stroke = 1.5.dp.toPx()

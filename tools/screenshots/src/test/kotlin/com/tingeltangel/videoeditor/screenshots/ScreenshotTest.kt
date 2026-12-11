@@ -656,16 +656,23 @@ class ScreenshotTest {
 
     // Speichern von Hand (1.10.0): Rahmen und roter Aufnahmepunkt über der Vorschau (Höhepunkt)
     @Test
-    fun editor_save_feedback() = editorSnap(
+    fun editor_save_feedback() = stillSnap(
         PORTRAIT, "editor_save_feedback",
         SampleData.editorState().copy(saveStatus = SaveStatus(saving = true), saveFeedback = SaveFeedback(1, SaveFeedback.Phase.SAVING)),
     )
 
     @Test
-    fun editor_save_feedback_landscape() = editorSnap(
+    fun editor_save_feedback_landscape() = stillSnap(
         LANDSCAPE, "editor_save_feedback_landscape",
         SampleData.editorState().copy(saveFeedback = SaveFeedback(1, SaveFeedback.Phase.SAVED), saveStatus = SaveStatus(lastSavedAt = 1_765_200_000_000L)),
     )
+
+    /** Ohne laufende Uhr: die Speicher-Animation zeigt ihren Höhepunkt als Standbild. */
+    private fun stillSnap(device: DeviceConfig, name: String, state: EditorUiState) = snap(device, name) {
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalInspectionMode provides true) {
+            EditorContent(state, SampleData.playback, noopActions, SnackbarHostState(), MediaSamples.timelineMedia(SampleData.multitrack))
+        }
+    }
 
     @Test
     fun home_resume_card() = snap(PORTRAIT, "home_resume_card") {

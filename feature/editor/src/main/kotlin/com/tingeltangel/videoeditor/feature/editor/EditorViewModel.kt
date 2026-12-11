@@ -458,11 +458,10 @@ class EditorViewModel(
                     ),
                 )
             } }
-            if (manual) onMain {
-                // Erst bestätigen, wenn der beim Drücken aktuelle Stand geschrieben ist
-                if (project.revision >= saveFeedbackRevision) finishFeedback(SaveFeedback.Phase.SAVED)
-                message("Projekt gespeichert")
-            }
+            // Bestätigung ohne Hinweistext: Rahmen und Aufnahmepunkt über der Vorschau (für
+            // Bildschirmleser als Live-Region angesagt) – erst, wenn der beim Drücken aktuelle Stand
+            // auf dem Datenträger ist
+            if (manual) onMain { if (project.revision >= saveFeedbackRevision) finishFeedback(SaveFeedback.Phase.SAVED) }
         }.onFailure { error ->
             val reason = error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
             onMain { _uiState.update { it.copy(saveStatus = it.saveStatus.copy(saving = false, error = reason, unsaved = true)) } }
