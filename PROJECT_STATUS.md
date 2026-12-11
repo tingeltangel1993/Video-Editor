@@ -1,23 +1,25 @@
 # Video Editor – Projektstatus
 
-**Version:** 1.11.0 (Digitaler Bildstabilisator, Motion Tracking mit Punkt-, Objekt- und Planar Tracking, perspektivische Kopplung von Texten und Grafiken, Verdeckung)
+**Version:** 1.12.0 (Bildgenaue Nummerierung im Zeitlineal, Zoom-Schaltfläche Gesamtansicht ↔ 2500 %)
 **Stand:** 11.12.2026
 **Plattform:** Android 8.0+ (minSdk 26, targetSdk 35) · Kotlin 2.1 · Jetpack Compose (Material 3) · Media3 1.6 · NDK 27 (whisper.cpp, LAME, ncnn + RIFE)
 
 ---
 
-## Aktuelle Version 1.11.0 auf einen Blick
+## Aktuelle Version 1.12.0 auf einen Blick
 
 | | |
 |---|---|
-| **APK** | Vorab-Release **`build-132`** im Repository `tingeltangel1993/Video-Editor`, Datei **`VideoEditor-132.apk`** (Version 1.11.0) – <https://github.com/tingeltangel1993/Video-Editor/releases/download/build-132/VideoEditor-132.apk> |
-| **Gebaut von** | CI-Lauf 132, Commit `5b80a13` |
-| **Prüfsumme** | SHA-256 `84d487b826ecbc74746ca4151591333a0bdf10e4f6bbc3d4918a81fec6cf7981` (32417068 Byte) |
-| **Paket** | `com.tingeltangel.videoeditor`, versionCode 23, versionName 1.11.0, minSdk 26, targetSdk 35, R8-verkleinert, ca. 32 MB |
+| **APK** | Vorab-Release **`build-135`** im Repository `tingeltangel1993/Video-Editor`, Datei **`VideoEditor-135.apk`** (Version 1.12.0) – <https://github.com/tingeltangel1993/Video-Editor/releases/download/build-135/VideoEditor-135.apk> |
+| **Gebaut von** | CI-Lauf 135, Commit `781064d` |
+| **Prüfsumme** | SHA-256 `835110b338a61792401558f904164498d91122f9c68d1298278c23abd1060c12` (32424772 Byte) |
+| **Paket** | `com.tingeltangel.videoeditor`, versionCode 24, versionName 1.12.0, minSdk 26, targetSdk 35, R8-verkleinert, ca. 32 MB |
 | **Signatur** | APK Signature Scheme v2, öffentlicher Vorschau-Schlüssel `keystore/preview.jks` (nicht für den Play Store); installiert sich als Update über alle 1.x-Versionen, Projekte bleiben erhalten |
 | **Installationsprüfung** | In jedem CI-Lauf automatisch: `apksigner verify`, `adb install -r` → „Success“, Kaltstart der `MainActivity` ohne Absturz (`Release-Pruefung-<Nr>.txt`) |
-| **Tests** | 244 Unit-Tests (JVM), 123 Screenshot-Zustände (Paparazzi), **105 von 105 Gerätetests bestanden** auf dem Emulator (Android 10, x86_64, nur CPU, Software-Grafik) – **nicht** auf dem Samsung Galaxy S23 Ultra (siehe „Bekannte Einschränkungen“) |
+| **Tests** | 248 Unit-Tests (JVM), 123 Screenshot-Zustände (Paparazzi), **107 von 107 Gerätetests bestanden** auf dem Emulator (Android 10, x86_64, nur CPU, Software-Grafik) – **nicht** auf dem Samsung Galaxy S23 Ultra (siehe „Bekannte Einschränkungen“) |
 
+**Version 1.11.0** (Bildstabilisierung, Motion Tracking) liegt als `VideoEditor-132.apk` im Vorab-Release `build-132`
+(SHA-256 `84d487b826ecbc74746ca4151591333a0bdf10e4f6bbc3d4918a81fec6cf7981`).
 **Version 1.10.0** (Projekte duplizieren, Speichern-Animation) liegt als `VideoEditor-125.apk` im Vorab-Release `build-125`
 (SHA-256 `168041ab6a1fbb64d92e5409a3895987ab69c90c7a05252fd314ad13afe628d8`).
 **Version 1.9.0** (Tempo, KI-Frame-Interpolation) liegt als `VideoEditor-119.apk` im Vorab-Release `build-119`
@@ -50,7 +52,7 @@ veröffentlicht bei Erfolg `VideoEditor-<Version>.apk` als „Latest release“.
 nur Software-Encoder). Auf echter Hardware ist die App noch nicht gemessen worden – siehe
 „Bekannte Einschränkungen“.
 
-## Funktionsübersicht (Stand 1.11.0, tatsächlich geprüft)
+## Funktionsübersicht (Stand 1.12.0, tatsächlich geprüft)
 
 ✅ = funktioniert und ist durch automatische Tests auf dem Emulator belegt · ⚠️ = funktioniert mit
 Einschränkung · ⛔ = nur als Platzhalter vorhanden (siehe unten)
@@ -61,6 +63,7 @@ Einschränkung · ⛔ = nur als Platzhalter vorhanden (siehe unten)
 | **Motion Tracking** | ✅ | Punkt, Objekt (Lage, Größe, Drehung) und Fläche (Planar, Homographie mit pixelgenauer Ausrichtung gegen Drift); vorwärts/rückwärts, Pause, Fortsetzen, Zurücksetzen, Bereich im Vorschaubild setzen und korrigieren, Verlust wird erkannt; mehrere Ergebnisse je Clip, im Projekt gespeichert | `MotionAnalysisTest`, `TrackingTest`, `MotionDeviceTest`, `MotionUiTest` |
 | **An Tracking koppeln** | ✅ | Texte, Bilder und Videos folgen einem Tracking: nur Position, Position/Größe/Drehung oder volle Perspektive (Homographie je Bild, perspektivisch korrekt auf der GPU); Verdeckungsmasken des Clips (manuell, mit Keyframes, auch einem Tracking folgend) lassen Elemente hinter dem Vordergrund verschwinden; jederzeit lösen/ändern | `TrackingTest`, `MotionDeviceTest`, `MotionUiTest` |
 | **Multitrack-Timeline** | ✅ | 4 Video- und 4 Audiospuren als Standard, beliebig erweiterbar, Spuren löschen/sperren/stumm/solo/ausblenden; Lineal, Playhead, Filmstreifen, Wellenformen, Zwei-Finger-Zoom, Scrollen, „Einpassen“ (jetzt auch für Projekte über 2 h) | `TimelineUiTest`, `MultitrackEngineDeviceTest`, `LongProjectUiTest` |
+| **Bildgenaues Zeitlineal und Zoom-Schaltfläche** | ✅ | Ab etwa 140 % Zoom nummeriert das Lineal die Bilder jeder Sekunde nach der Projekt-Bildrate (bei 2500 % jedes einzelne Bild, z. B. 0–24 bei 25 fps, 0–59 bei 60 fps), Schrift und Abstand passen sich an, das Bild unter dem Abspielkopf ist hinterlegt; Zoom-Schaltfläche wechselt zwischen Gesamtansicht (Symbol: Pfeile nach innen = „maximal hineinzoomen“) und 2500 % (Symbol: Pfeile nach außen = „einpassen“), auch in der Einzelspur-Ansicht | `TimelineScaleTest`, `TimelineZoomUiTest`, `LongProjectUiTest` |
 | **Mehrere Videospuren** | ✅ | Überlagerung auf beliebig vielen Spuren mit Transparenz, Transformation und Effekten; obere Spur liegt oben | `VideoEffectsDeviceTest`, `ExportDeviceTest` (3 Videospuren) |
 | **Mehrere Audiospuren** | ✅ | Echte gleichzeitige Wiedergabe aller Spuren über einen Mixer, Lautstärke/Panorama/stumm/solo je Spur | `MultitrackEngineDeviceTest`, `LongProjectDeviceTest` (4 Spuren, 10 min) |
 | **Schneidefunktionen** | ✅ | Auswahl/Mehrfachauswahl, Verschieben (auch spurübergreifend), Trimmen, Teilen, Löschen, Ripple-Löschen, Kopieren/Einfügen, Duplizieren, ±1 Bild, Verknüpfen/Lösen, Undo/Redo, Magnet – bildgenau | `ClipEditsTest` (24), `EditingUiTest`, `LongProjectUiTest` |
@@ -166,8 +169,67 @@ Minute, A1–A4 Töne in 4-s-Clips (A1 mit Lautstärke-Keyframes, A2 mit EQ und 
 | 1.7.0 | **Masken**: Rechteck, Quadrat, Kreis, Ellipse und Freihand (Pinsel/Radierer) je Clip, direkt in der Vorschau bearbeitbar (Lage, Größe, Breite/Höhe, Drehung, Verzerrung, einzelne Kontrollpunkte), weiche Kante und Kantenhärte, Deckkraft, Umkehren, mehrere Masken (Hinzufügen/Abziehen/Schnittmenge), Keyframes für Position, Größe, Drehung, Form und weiche Kante; echte Alpha-Maske auf der GPU in Vorschau und Export |
 | **1.8.0** | **Kontextabhängige Werkzeugleiste** im Stil von Instagram „Edits“: eine Leiste statt zwei Menüreihen, die je nach Auswahl (keine, Video, Audio, Text) animiert an derselben Stelle wechselt; „Text“ in beiden Varianten; Schnittwerkzeuge als flache Reihe. **Tempo** je Clip (0,25×–4×) mit Tonhöhenerhalt (WSOLA) oder Varispeed, in Vorschau und Export |
 | **1.9.0** | **Tempo** überarbeitet (10–400 %, zwölf Stufen, Eingabefeld, Zurücksetzen, genaue Werte, verknüpfte Partner rücken mit) und **KI-Frame-Interpolation** für Zeitlupe (RIFE v4.6 über ncnn, Vulkan-GPU oder CPU, Szenenwechsel-Erkennung, Vorschau-Zwischenspeicher, voller Exportqualität) |
+| **1.10.0** | Projekte duplizieren, Speichern-Animation |
+| **1.11.0** | **Bildstabilisierung** und **Motion Tracking** (Punkt, Objekt, Fläche/Perspektive), Kopplung von Texten und Grafiken, Verdeckungsmasken |
+| **1.12.0** | **Bildgenaues Zeitlineal** (Nummerierung der Bilder nach Projekt-Bildrate, Schritte und Schrift passen sich dem Zoom an, Bild unter dem Abspielkopf hinterlegt) und **Zoom-Schaltfläche** Gesamtansicht ↔ 2500 % mit wechselndem Symbol |
 
 ## 2. Was funktioniert
+
+### Bildgenaues Zeitlineal und Zoom-Schaltfläche (neu in 1.12.0)
+
+**Untersuchung vorher.** Zoom und Bildlauf liegen in `TimelineViewport` (Pixel pro Sekunde, Bildlauf in
+Pixeln, Compose-State); 100 % = 60 dp/s, größte Stufe 1500 dp/s = **2500 %** (unverändert, die gewünschte
+Stufe wird also ohne Architekturänderung erreicht). Das Lineal (`TimeRuler`) wird von Übersicht und
+Einzelspur-Ansicht gemeinsam genutzt und zeichnet nur im Draw-Schritt; der Abspielkopf wird beim Setzen
+schon immer auf Bildanfänge gerastet (`Timecode.snapToFrame`). Die bisherige Teilung kannte unter einer
+Sekunde nur Vielfache von Bildern mit Unterteilung in Fünftel – bei hohem Zoom lagen die Teilstriche
+zwischen den Bildern, Bilder waren nicht nummeriert.
+
+**Bildnummern im Lineal.**
+- Gerechnet wird mit **ganzzahligen Bildindizes**: sichtbare Bilder = `frameIndex(Anfang) … frameIndex(Ende)`,
+  Lage jedes Bildes = `frameStartUs(k)` (exakt, auch für 23,976/29,97 fps, ohne Gleitkomma-Drift);
+  die Abbildung Zeit → x rechnet jetzt in doppelter Genauigkeit (bei Stunden-Projekten und 2500 % blieb
+  Float nicht pixelgenau).
+- Nummeriert wird wie im Timecode der Positionsanzeige (HH:MM:SS:FF): Bild k trägt die Nummer
+  k mod n (n = 24, 25, 30, 50, 60; 23,976 → 24, 29,97 → 30). Zwischen Sekunde 1 und 2 stehen also bei
+  25 fps die Bilder 1 … 24 (Bild 0 ist die Sekunde „00:01“), bei 60 fps 1 … 59.
+- **Stufen nach Zoom:** unter etwa 140 % (eine Sekunde schmaler als 84 dp) bleibt die bisherige
+  Sekunden-/Minuten-Teilung unverändert. Darüber oben die Sekunden („00:01“), darunter Bildnummern
+  in Schritten, die die Sekunde glatt teilen (z. B. 25 fps: alle 5 Bilder = 0,2 s; 30 fps: 15/10/6/5/3/2
+  Bilder), bis bei genügend Platz **jedes Bild** nummeriert ist (bei 2500 %: 25 fps = 60 dp je Bild,
+  60 fps = 25 dp je Bild). Zehntel- oder Hundertstelsekunden werden nicht angezeigt: Bei 30 oder 60 fps
+  liegen sie nicht auf Bildgrenzen, die Bildschritte (z. B. 0,2 s bei 25 fps) sind die sinnvolle Zwischenstufe.
+- **Keine Überlappung:** Die Breite einer zweistelligen Nummer wird gemessen; passt sie mit 6 dp Abstand
+  nicht in 10 sp, wird 9 bzw. 8 sp versucht, sonst ein größerer Schritt gewählt. Bei jedem Bild beschriftet
+  steht die Nummer mittig im Bild, rechts neben dem Kopf des Abspielkopfs.
+- **Abspielkopf:** Das Bild unter dem Abspielkopf ist im Lineal hinterlegt, seine Nummer in Abspielkopf-Rot.
+  Tippen/Ziehen im Lineal und „Ein Bild vor/zurück“ setzen genau auf ein Bild; die Positionsanzeige zeigt
+  dasselbe Bild. In der Spurfläche erscheinen ab 10 dp je Bild feine Linien an jeder Bildgrenze.
+- Aktualisierung beim Zoomen und Scrollen unmittelbar (Zeichnen im Draw-Schritt, keine Neuberechnung
+  der Timeline; es werden nur die sichtbaren Bilder durchlaufen, auch bei 10-Minuten-Projekten).
+
+**Zoom-Schaltfläche (gleiche Stelle wie bisher, keine zusätzliche Schaltfläche).**
+- **Gesamtansicht → 2500 %:** Ist die ganze Timeline eingepasst (Zoom = Einpass-Zoom ± 0,5 %, Anfang am
+  linken Rand), zeigt die Schaltfläche **vier Pfeile nach innen** („Maximal hineinzoomen“). Ein Tipp setzt
+  2500 % und stellt den Abspielkopf in die Mitte.
+- **2500 % → Gesamtansicht:** Bei größter Stufe – und ebenso nach manuellem Zoomen (Pinch, +/−) oder
+  Scrollen – zeigt sie das **bisherige Symbol** (vier Pfeile nach außen, „Timeline einpassen“ bzw.
+  „Spur einpassen“); ein Tipp passt ein.
+- Es gibt genau zwei feste Zustände; wiederholtes Tippen wechselt beliebig oft zwischen denselben Werten
+  (geprüft: 10 Wechsel, Zoom und Bildlauf bitgleich), es zoomt nie schrittweise weiter. Der Zustand wird
+  aus Zoom, Bildlauf, Breite und Länge der Timeline abgeleitet (`TimelineZoom`, abgeleiteter Compose-State:
+  die Schaltfläche wird nur beim Wechsel neu gezeichnet), daher keine widersprüchlichen Zustände.
+- Das neue Symbol ist kein Ersatzbild: Es entsteht aus genau dem Pfad des bisherigen Symbols, jeder Pfeil
+  in seinem Viertel um 180° gedreht – gleiche Strichstärke, Rundung und Größe.
+- Während der Wiedergabe wird in der Gesamtansicht nicht mehr nachgeführt, solange der Rest der Timeline
+  ohnehin zu sehen ist (vorher sprang die eingepasste Ansicht ab 85 % der Breite weiter).
+- Gilt in Übersicht und Einzelspur-Ansicht, im Hoch- und Querformat.
+
+**Gemessen (Emulator):** 25 fps: Gesamtansicht 40 %, 2500 % = 3 937,5 px/s, Abspielkopf bei 418 von 835 px
+(mittig); 10 Wechsel ohne Abweichung; Tipp in die Mitte von Bild 126 → `00:00:05:01`; 25 × „Ein Bild vor“
+von 00:00:01:00 → jede Nummer 1 … 24 genau einmal, an ihrem Bildanfang (± 0,75 px); Bildraten 24, 29,97,
+30, 50, 60 fps: um Sekunde 2 z. B. „54 55 56 57 58 59 00:02 1 2 3 …“ (60 fps); 10-Minuten-Projekt (900 Clips):
+Gesamtansicht → 2500 % in 116 ms, zurück in 139 ms.
 
 ### Bildstabilisierung und Motion Tracking (neu in 1.11.0)
 
@@ -1006,6 +1068,7 @@ UI (Compose) ──Aktion──▶ ViewModel ──ClipEdits/TimelineOps──�
 
 | Ebene | Inhalt |
 |---|---|
+| **Neu in 1.12.0 (JVM)** | `TimelineScaleTest` (4 Tests: je Bildrate 24/25/30/50/60 fps genau n Bilder je Sekunde, nummeriert 0 … n−1, Bildanfänge exakt (25 fps: 0; 0,04; 0,08; 1,00 s), Rückweg Bildanfang → Bildindex über eine Stunde ohne Abweichung; 23,976/29,97 fps wie Timecode; Beschriftungsschritte teilen die Sekunde, nie enger als das Minimum, bei 100 % Sekunden-Anzeige wie bisher; Zoom-Schaltfläche: zehnmal Umschalten = genau zwei Zustände im Wechsel, manueller Zoom/Bildlauf → einpassen, sehr kurze und sehr lange Timelines) |
 | **Neu in 1.11.0 (JVM)** | `MotionAnalysisTest` (8 Tests, synthetische Szene mit bekannter Homographie: Lucas-Kanade Subpixel- und große Verschiebung, Homographie trotz 33 % Ausreißern, Kamerabewegung als Ähnlichkeit, bewegtes Objekt ignoriert, Planar Tracking eines Fassadenflugs ohne Drift (< 0,1 px), teilweise/vollständige Verdeckung, Objekt mit Größe und Drehung, Punkt), `StabilizationTest` (5 Tests: Zittern weg, Schwenk bleibt, Stärke/Achsen/Rotation, Zuschnitt-Grenze ohne Sprünge, Szenenwechsel und Bewegungsarten, Abtastmatrix), `TrackingTest` (5 Tests: gepackte Daten, Interpolation, verlorene Bilder, Korrektur; gekoppeltes Element folgt der Perspektive, auch bei vergrößertem/verschobenem/getrimmtem Clip; Maske folgt Tracking; Homographie-Hilfen) |
 | **Neu in 1.10.0 (JVM)** | `ProjectDuplicatorTest` (3 Tests: Projekt mit zwei Video-/Tonpaaren, 50 % mit KI, LUT, Glow, Übergang, Keyframes, Spur-Lautstärke/-Panorama/-Effekten und Ansicht → Kopie mit neuer ID und eigenem Namen, Timeline/Medien/Einstellungen/Ansicht gleich, eigene Datei, nach dem Neueinlesen vollständig, Änderungen in beide Richtungen unabhängig, Löschen des Originals lässt die Kopie stehen; mehrere Kopien „(Kopie)“, „(Kopie 2)“, „(Kopie 3)“, Kopie der Kopie „(Kopie 4)“, alle nach dem Neueinlesen da; Fehlerfälle unbekanntes Projekt, zu wenig Speicher (keine Datei), fehlende Mediendatei, Clips ohne Medium, schreibgeschützter Ordner), `ProjectStartTest.copyNamesCountUpAndStayWithinTheLimit` |
 | **Neu in 1.9.0 (JVM)** | `SpeedTest` (9 Tests: u. a. 50/200/400/10/25/150/33 % → richtige Länge, Stufen und Prozent-Anzeige, 100 % → 33 % → 1,37 → 10 % → … → 100 % ergibt genau die Ausgangslänge, getrimmter Clip behält seine gekürzte Quelle, verknüpfte Paare rücken genau einmal nach, verknüpfter Ton späterer Clips rückt mit, blockierender Clip → keine Änderung, KI je Videoclip), `InterpolationTimingTest` (4 Tests: Zwischenbild-Zeitpunkte bei 25 %, Anteil neuer Bilder bei 50/33/25/10 % und keine bei 60/120-fps-Quellen, variable Bildrate, Szenenwechsel-Schwellen), `TimeStretchTest` zusätzlich 400 %, 33 % und 10 % |
@@ -1019,6 +1082,18 @@ UI (Compose) ──Aktion──▶ ViewModel ──ClipEdits/TimelineOps──�
 | **Gerätetests (Emulator, Android 10)** | Mit echten, per ffmpeg erzeugten Dateien in allen 7 Formaten (`app/src/androidTest/assets/media`). Siehe unten. |
 
 **Gerätetests im Detail**
+
+- **Neu in 1.12.0** (`TimelineZoomUiTest`, `LongProjectUiTest`): Zoom-Schaltfläche per Touch –
+  100 % → Gesamtansicht (Symbol „maximal hineinzoomen“) → 2500 % (Abspielkopf mittig) → zurück, zehnmal
+  ohne Abweichung; Sprung in der Gesamtansicht lässt sie bestehen; Pinch hinein/heraus → Symbol „einpassen“;
+  Scrollen bei 2500 % → Nummern bleiben richtig; Tipp in ein Bild im Lineal wählt genau dieses Bild;
+  Bild für Bild über eine Sekunde (25 fps) mit Abgleich von Positionsanzeige und Lineal; Bildraten 24,
+  29,97, 30, 50, 60 fps über die Sekundengrenze vor und zurück; Einzelspur-Ansicht; Querformat und zurück;
+  10-Minuten-Projekt. Jede Beschriftung wird gegen die tatsächliche Abbildung Zeit → x der Timeline geprüft
+  (Lage ± 0,75 px, Text, lückenlos, Abstand ≥ 14 dp). Bestehende Tests tippen „einpassen“ jetzt nur, wenn
+  die Ansicht nicht schon eingepasst ist (`fitTimeline()`).
+  `MaskDeviceTest.maskedPreviewIsFastEnough` misst jetzt den Bestwert aus zwei Durchgängen (derselbe Test
+  schwankte auf dem CI-Rechner zwischen 278 und 416 ms je Bild; Grenze unverändert 400 ms).
 
 - **Neu in 1.11.0** (`MotionDeviceTest`, `MotionUiTest`, Testvideos mit Grundwahrheit):
   - Messung gegen die bekannte Kamerabewegung, stabilisiertes Bild Bild für Bild nachgemessen (Stärken
@@ -1476,6 +1551,12 @@ Store-Veröffentlichung ist er durch einen geheimen Schlüssel zu ersetzen.
 **Lokal:** `./gradlew assembleRelease`; Gerätetests mit `./gradlew connectedDebugAndroidTest`.
 
 ## 6. Bekannte Einschränkungen
+
+- **Zeitlineal/Zoom (1.12.0):** Bei 23,976 und 29,97 fps folgt die Nummerierung dem Non-Drop-Frame-Timecode
+  der Positionsanzeige; die Sekunden-Beschriftung „00:02“ liegt dann bei 2,002 s statt genau 2,000 s
+  (Drop-Frame-Timecode gibt es nicht). Die Gesamtansicht gilt als verlassen, sobald gescrollt oder gezoomt
+  wurde oder sich die Breite ändert (z. B. Drehen) – die Schaltfläche passt dann zuerst wieder ein. Nur auf
+  dem Emulator geprüft (nicht auf dem S23 Ultra).
 
 - **Stabilisierung und Motion Tracking nur auf dem Emulator geprüft**, nicht auf dem Samsung Galaxy S23
   Ultra: weder Geschwindigkeit noch Wärme noch echte Handy-/Drohnenaufnahmen (getestet wurde mit
