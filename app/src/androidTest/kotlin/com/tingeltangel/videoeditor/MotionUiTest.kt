@@ -204,8 +204,12 @@ class MotionUiTest {
             // Logo wählen und an das Tracking koppeln
             seek(1.0)
             compose.tapTimeline("V2", 1.2)
-            chip("toolbar_tracking")
+            compose.waitUntil(5_000) { compose.exists(hasTestTag("toolbar_tracking")) }
+            // Das Bedienfeld „Tracking“ bleibt beim Wechsel der Auswahl offen; ein Tipp auf das aktive
+            // Werkzeug würde es schließen
+            if (!compose.exists(hasTestTag("tracking_panel"))) chip("toolbar_tracking")
             compose.waitFor(hasTestTag("link_title"))
+            assertTrue("Logo ausgewählt", !compose.exists(hasTestTag("track_add_planar")))
             chip("link_to_${tracked.id}")
             compose.waitUntil(5_000) { stored().timeline.findClip("logo")!!.trackLink != null }
             val link = stored().timeline.findClip("logo")!!.trackLink!!
