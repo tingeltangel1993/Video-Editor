@@ -181,7 +181,8 @@ class SfxLibraryUiTest {
             assertTrue("pausiert", paused)
             compose.waitFor(hasContentDescription("Ton lang anhören"))
             compose.onNodeWithContentDescription("Ton lang anhören").performClick()
-            compose.waitFor(hasContentDescription("Ton lang pausieren"))
+            // Nur fürs Bildschirmfoto: der Rest des Tons kann schon vorbei sein
+            runCatching { compose.waitFor(hasContentDescription("Ton lang pausieren"), 3_000) }
             TestMedia.screenshot("51_sfx_anhoeren")
 
             // Unbenutzten Soundeffekt löschen

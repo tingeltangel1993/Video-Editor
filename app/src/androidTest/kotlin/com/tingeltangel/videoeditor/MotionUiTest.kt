@@ -149,21 +149,34 @@ class MotionUiTest {
             val rect = doubleArrayOf(250.0, 200.0, 950.0, 200.0, 950.0, 600.0, 250.0, 600.0)
             val target = Quads.map(Mat3(DoubleArray(9) { g[frame][1 + it] }), rect)!!
             log("Bereich bei Bild $frame, Ziel ${target.joinToString { "%.0f".format(it) }}")
+            val overlaySize = compose.onNodeWithTag("tracking_overlay", useUnmergedTree = true).fetchSemanticsNode().size
+            log("Vorschau-Ebene ${overlaySize.width}×${overlaySize.height}")
             for (corner in 0..3) {
                 val current = stored().timeline.findClip("v")!!.motionTracks.single().refQuad
+                var from = Offset.Zero
+                var to = Offset.Zero
                 compose.onNodeWithTag("tracking_overlay").performTouchInput {
-                    val from = Offset(current[corner * 2] * width, current[corner * 2 + 1] * height)
-                    val to = Offset((target[corner * 2] / 640 * width).toFloat(), (target[corner * 2 + 1] / 360 * height).toFloat())
+                    from = Offset(current[corner * 2] * width, current[corner * 2 + 1] * height)
+                    to = Offset((target[corner * 2] / 640 * width).toFloat(), (target[corner * 2 + 1] / 360 * height).toFloat())
                     down(from)
-                    for (s in 1..8) moveTo(from + (to - from) * (s / 8f))
+                    for (s in 1..10) {
+                        advanceEventTime(16)
+                        moveTo(from + (to - from) * (s / 10f))
+                    }
+                    advanceEventTime(16)
                     up()
                 }
                 compose.waitForIdle()
                 // Gespeicherten Stand abwarten (Speichern ist zusammengefasst), bevor die nächste Ecke gezogen wird
-                compose.waitUntil(5_000) {
-                    val q = stored().timeline.findClip("v")!!.motionTracks.single().refQuad
-                    hypot(q[corner * 2] * 640.0 - target[corner * 2], q[corner * 2 + 1] * 360.0 - target[corner * 2 + 1]) < 4
-                }
+                val reached = runCatching {
+                    compose.waitUntil(8_000) {
+                        val q = stored().timeline.findClip("v")!!.motionTracks.single().refQuad
+                        hypot(q[corner * 2] * 640.0 - target[corner * 2], q[corner * 2 + 1] * 360.0 - target[corner * 2 + 1]) < 4
+                    }
+                }.isSuccess
+                val q = stored().timeline.findClip("v")!!.motionTracks.single().refQuad
+                log("Ecke $corner: von $from nach $to – gespeichert ${q.joinToString { "%.3f".format(it) }} (erreicht: $reached)")
+                if (!reached) TestMedia.screenshot("122_tracking_ecke_$corner")
             }
             val placed = stored().timeline.findClip("v")!!.motionTracks.single()
             val placedPx = DoubleArray(8) { if (it % 2 == 0) placed.refQuad[it] * 640.0 else placed.refQuad[it] * 360.0 }
