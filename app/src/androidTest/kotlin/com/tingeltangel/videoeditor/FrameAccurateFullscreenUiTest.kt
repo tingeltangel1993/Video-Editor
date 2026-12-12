@@ -164,7 +164,9 @@ class FrameAccurateFullscreenUiTest {
      */
     private fun expectedSource(timeline: Timeline, rate: FrameRate, frame: Long): Set<Long> {
         val t = Timecode.frameStartUs(frame, rate)
-        val clip = timeline.tracks.first { it.type == TrackType.VIDEO && it.id == "V1" }.clips.first { t >= it.startUs && t < it.startUs + it.durationUs }
+        // Hinter dem letzten Bild (Abspielkopf genau am Ende nach der Wiedergabe) liegt kein Clip
+        val clip = timeline.tracks.first { it.type == TrackType.VIDEO && it.id == "V1" }.clips.firstOrNull { t >= it.startUs && t < it.startUs + it.durationUs }
+            ?: return emptySet()
         val c2 = timeline.findClip("c2")
         if (c2 != null && abs(t - c2.startUs) < 250_000) return emptySet()
         val source = clip.sourceInUs + clip.sourceOffset(t - clip.startUs)
@@ -376,7 +378,7 @@ class FrameAccurateFullscreenUiTest {
             Thread.sleep(1_500)
             val landscape = compose.onRoot().fetchSemanticsNode().size
             assertTrue("Editor quer", landscape.width > landscape.height)
-            assertEquals(Timecode.format(Timecode.frameStartUs(resumed + 1, rate), rate), compose.text("playback_timecode"))
+            assertEquals(Timecode.format(FrameStep.target(Timecode.frameStartUs(resumed, rate), timeline.durationUs, rate, 1), rate), compose.text("playback_timecode"))
             scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
             Thread.sleep(1_000)
             log("Alle Schritte (1080p-Quelle, Emulator): ${latencySummary()}")
