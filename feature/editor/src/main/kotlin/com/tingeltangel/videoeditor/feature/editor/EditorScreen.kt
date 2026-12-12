@@ -150,6 +150,10 @@ class EditorActions(
     val onClosePlayer: () -> Unit = {},
     /** Wiedergabe anhalten und den Abspielkopf auf den Anfang des gezeigten Bildes setzen. */
     val onPauseOnFrame: () -> Unit = {},
+    /** Vollbild: Wiedergabe starten bzw. auf einem Bild anhalten (Zustand der Engine beim Tippen). */
+    val onPlayPauseOnFrame: () -> Unit = {},
+    /** Vollbild „−“/„+“: anhalten (Wiedergabe lief, false) oder ein Bild weiter (true). */
+    val onStepOrPause: (Int) -> Boolean = { false },
     // SFX-Bibliothek
     val onToggleSfxPreview: (String) -> Unit = {},
     val onAddSfx: (effectId: String, trackId: String, atUs: Long) -> Unit = { _, _, _ -> },
@@ -370,6 +374,8 @@ fun EditorScreen(
             onOpenPlayer = viewModel::openPlayer,
             onClosePlayer = viewModel::closePlayer,
             onPauseOnFrame = viewModel::pauseOnFrame,
+            onPlayPauseOnFrame = viewModel::playPauseOnFrame,
+            onStepOrPause = viewModel::stepOrPause,
             onToggleSfxPreview = viewModel::toggleSfxPreview,
             onAddSfx = { id, track, at -> viewModel.addSfx(id, track, at) },
             onSfxDropMissed = viewModel::sfxDropMissed,

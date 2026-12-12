@@ -829,6 +829,24 @@ class EditorViewModel(
         seekTo(playback.value.positionUs)
     }
 
+    /** Vollbild Wiedergabe/Pause: entschieden am Zustand der Engine im Moment des Tippens. */
+    fun playPauseOnFrame() {
+        if (playback.value.isPlaying) pauseOnFrame() else engine.playback.play()
+    }
+
+    /**
+     * Vollbild „−“/„+“: läuft die Wiedergabe, nur anhalten (auf dem gezeigten Bild); sonst genau ein
+     * Bild weiter. @return true, wenn ein Bildschritt gemacht wurde.
+     */
+    fun stepOrPause(direction: Int): Boolean {
+        if (playback.value.isPlaying) {
+            pauseOnFrame()
+            return false
+        }
+        stepFrame(direction)
+        return true
+    }
+
     fun jumpToStart() = seekTo(0L)
 
     fun jumpToEnd() = engine.playback.seekTo(playback.value.durationUs)

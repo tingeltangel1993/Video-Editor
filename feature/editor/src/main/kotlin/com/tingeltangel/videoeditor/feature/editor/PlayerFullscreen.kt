@@ -273,8 +273,7 @@ private fun PlayerControls(project: Project, playback: PlaybackState, actions: E
                     forward = false,
                     playing = playback.isPlaying,
                     tag = "player_step_back",
-                    onStep = { onInteraction(); actions.onStepFrame(-1) },
-                    onPause = { onInteraction(); actions.onPauseOnFrame() },
+                    onStepOrPause = { onInteraction(); actions.onStepOrPause(-1) },
                 )
                 Box(
                     Modifier
@@ -286,8 +285,9 @@ private fun PlayerControls(project: Project, playback: PlaybackState, actions: E
                     IconButton(
                         onClick = {
                             onInteraction()
-                            // Pause hält genau auf dem gezeigten Bild an (Abspielkopf auf dessen Anfang)
-                            if (playback.isPlaying) actions.onPauseOnFrame() else actions.onTogglePlayback()
+                            // Pause hält genau auf dem gezeigten Bild an (Abspielkopf auf dessen Anfang);
+                            // ob gerade abgespielt wird, entscheidet der Zustand der Engine beim Tippen
+                            actions.onPlayPauseOnFrame()
                         },
                         modifier = Modifier.fillMaxSize().testTag("player_play"),
                     ) {
@@ -303,8 +303,7 @@ private fun PlayerControls(project: Project, playback: PlaybackState, actions: E
                     forward = true,
                     playing = playback.isPlaying,
                     tag = "player_step_forward",
-                    onStep = { onInteraction(); actions.onStepFrame(1) },
-                    onPause = { onInteraction(); actions.onPauseOnFrame() },
+                    onStepOrPause = { onInteraction(); actions.onStepOrPause(1) },
                 )
             }
         }
@@ -318,10 +317,8 @@ private fun PlayerControls(project: Project, playback: PlaybackState, actions: E
  * schaltet sie Bild für Bild.
  */
 @Composable
-private fun FrameStepButton(forward: Boolean, playing: Boolean, tag: String, onStep: () -> Unit, onPause: () -> Unit) {
-    val step by rememberUpdatedState(onStep)
-    val pause by rememberUpdatedState(onPause)
-    val isPlaying by rememberUpdatedState(playing)
+private fun FrameStepButton(forward: Boolean, playing: Boolean, tag: String, onStepOrPause: () -> Boolean) {
+    val stepOrPause by rememberUpdatedState(onStepOrPause)
     val description = if (forward) "Ein Bild vor" else "Ein Bild zurück"
     Row(
         Modifier
@@ -335,21 +332,19 @@ private fun FrameStepButton(forward: Boolean, playing: Boolean, tag: String, onS
                 role = Role.Button
                 contentDescription = description
                 stateDescription = if (playing) "Wiedergabe läuft – Tippen hält an" else "Pausiert"
-                onClick { if (isPlaying) pause() else step(); true }
+                onClick { stepOrPause(); true }
             }
             .pointerInput(Unit) {
                 awaitEachGesture {
                     awaitFirstDown().consume()
-                    if (isPlaying) {
-                        // Erst anhalten; Bildschritte folgen mit den nächsten Tipps
-                        pause()
+                    // Lief die Wiedergabe, hält der Tipp nur an; Bildschritte folgen mit den nächsten Tipps
+                    if (!stepOrPause()) {
                         waitForUpOrCancellation()
                     } else {
-                        step()
                         // Unit = losgelassen/abgebrochen, null = Zeit abgelaufen (noch gedrückt)
                         var result: Any? = withTimeoutOrNull(STEP_REPEAT_DELAY_MS) { waitForUpOrCancellation() ?: Unit }
                         while (result == null) {
-                            step()
+                            stepOrPause()
                             result = withTimeoutOrNull(STEP_REPEAT_INTERVAL_MS) { waitForUpOrCancellation() ?: Unit }
                         }
                     }
