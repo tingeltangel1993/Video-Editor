@@ -1,0 +1,57 @@
+name: KI-Modelle
+
+# Exportiert die Modelle für „Automatisches Ausschneiden“ (YOLO11n-seg, MobileSAM) nach ONNX und lädt
+# Testvideos; alles als Vorab-Release ai-models-<Nr>. Die App-Builds übernehmen die Dateien von dort
+# (feste SHA-256, siehe engine/android/build.gradle.kts).
+on:
+  push:
+    branches: [ main ]
+    paths: [ 'tools/ai-models/**', '.github/workflows/ai-models.yml' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  models:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Werkzeuge installieren
+        run: |
+          pip install --quiet torch==2.4.1 torchvision==0.19.1 --index-url https://download.pytorch.org/whl/cpu
+          pip install --quiet ultralytics==8.3.40 onnx==1.17.0 onnxslim onnxruntime==1.20.1 timm==0.9.16 opencv-python-headless
+      - name: MobileSAM holen
+        run: |
+          git clone --quiet https://github.com/ChaoningZhang/MobileSAM.git
+          git -C MobileSAM checkout --quiet c12dd83cbe26dffdcc6a0f9e7be2f6fb024df0ed || true
+          ls -la MobileSAM/weights
+      - name: Modelle exportieren
+        run: |
+          mkdir -p out
+          python tools/ai-models/export_models.py out
+          python - <<'PY'
+          import onnxruntime as ort, numpy as np, time
+          for f in ["out/yolo11n-seg.onnx", "out/sam_encoder.onnx", "out/sam_decoder.onnx"]:
+              s = ort.InferenceSession(f)
+              print(f, [(i.name, i.shape) for i in s.get_inputs()], [(o.name, o.shape) for o in s.get_outputs()])
+          PY
+      - name: Testvideos laden
+        run: |
+          cd out
+          curl -sSL --fail --retry 3 -o vtest.avi https://raw.githubusercontent.com/opencv/opencv/4.x/samples/data/vtest.avi
+          curl -sSL --fail --retry 3 -o bus.jpg https://ultralytics.com/images/bus.jpg
+          curl -sSL --fail --retry 3 -o zidane.jpg https://ultralytics.com/images/zidane.jpg
+          ls -la
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Vorab-Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "ai-models-${{ github.run_number }}" out/* --prerelease \
+            --title "KI-Modelle ${{ github.run_number }}" \
+            --notes "YOLO11n-seg (Ultralytics, AGPL-3.0) und MobileSAM (Apache-2.0) als ONNX, Testvideo vtest.avi (OpenCV). Commit ${{ github.sha }}."
