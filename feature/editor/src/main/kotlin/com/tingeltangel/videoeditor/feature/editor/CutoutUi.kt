@@ -283,7 +283,7 @@ private fun ColumnScope.StatusSection(clip: Clip, state: EditorUiState, mine: Cu
         is CutoutState.Running -> when (mine.phase) {
             CutoutPhase.ANALYZING, CutoutPhase.RECOMPUTING ->
                 "${mine.phase.label}: ${mine.framesDone}/${mine.framesTotal} Bilder" +
-                    (if (mine.msPerFrame > 0) " · ${(mine.msPerFrame / 100f).roundToInt() / 10f} s je Bild" else "") +
+                    (if (mine.msPerFrame > 0) " · " + String.format(Locale.GERMANY, "%.1f s je Bild", mine.msPerFrame / 1000f) else "") +
                     remaining(mine)
             else -> mine.phase.label + " …"
         }
@@ -376,7 +376,7 @@ private fun ColumnScope.CorrectionSection(clip: Clip, state: EditorUiState, runn
         CutChip("Pinsel −", state.cutoutTool == CutoutTool.REMOVE, "cutout_tool_remove", Icons.Rounded.Brush, enabled = ready) { cut.onTool(CutoutTool.REMOVE) }
         CutChip("Korrekturen verwerfen", false, "cutout_clear_strokes", Icons.Rounded.RestartAlt, enabled = cutout.corrections.isNotEmpty() && !running) { cut.onClearStrokes() }
     }
-    CutSlider("Pinselgröße", state.cutoutBrushRadius * 1000, 4f..100f, "${(state.cutoutBrushRadius * 1000).roundToInt() / 10f} %", "Pinselgröße", "cutout_brush_size") { v -> cut.onBrushRadius(v / 1000f) }
+    CutSlider("Pinselgröße", state.cutoutBrushRadius * 1000, 4f..100f, String.format(Locale.GERMANY, "%.1f %%", state.cutoutBrushRadius * 100), "Pinselgröße", "cutout_brush_size") { v -> cut.onBrushRadius(v / 1000f) }
     CutSlider("Reichweite", state.cutoutSpread.toFloat(), 0f..60f, "±${state.cutoutSpread}", "Bilder davor und danach, auf die eine Korrektur wirkt", "cutout_spread") { v -> cut.onSpread(v.roundToInt()) }
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 3.dp)) {
         for (z in listOf(1f, 2f, 4f)) {

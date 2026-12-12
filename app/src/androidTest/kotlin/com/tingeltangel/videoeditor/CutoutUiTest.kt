@@ -8,6 +8,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -126,6 +127,8 @@ class CutoutUiTest {
 
             // Zoom in der Vorschau
             chip("cutout_zoom_2")
+            // Zustand im Bedienfeld (Chip gewählt), dann die vergrößerte Vorschau
+            compose.waitUntil(5_000) { compose.exists(hasTestTag("cutout_zoom_2") and isSelected()) }
             compose.waitFor(hasTestTag("viewer_zoomed"))
             Thread.sleep(600)
             TestMedia.screenshot("132_ausschneiden_zoom")

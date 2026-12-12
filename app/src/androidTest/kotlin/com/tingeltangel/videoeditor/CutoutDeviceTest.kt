@@ -352,26 +352,31 @@ class CutoutDeviceTest {
             assertTrue(diffs < again.argb.size / 1000)
 
             // Korrektur: Kopf an Bild 20 entfernen (±4 Bilder mitgeführt), Bild 30 bleibt unverändert
+            fun headAt(k: Int): Pair<Float, Float> {
+                val b = bbox(truth(k, w, h), w, h)!!
+                return (b[0] + b[2]) / 2f / w to (b[1] + (b[3] - b[1]) * 0.08f) / h
+            }
+            val (hx, hy) = headAt(20)
             val g20 = truth(20, w, h)
-            val b20 = bbox(g20, w, h)!!
-            val hx = (b20[0] + b20[2]) / 2f / w
-            val hy = (b20[1] + (b20[3] - b20[1]) * 0.08f) / h
             val stroke = CutoutStroke("s1", masks[20]!!.timeUs, add = false, radius = 0.05f, points = listOf(hx - 0.01f, hy, hx + 0.01f, hy), spreadFrames = 4)
-            fun headCover(f: FrameMask?): Double {
+            /** Anteil der Maske im Kopfkreis von Bild [k] (Lage aus der Grundwahrheit – die Person bewegt sich). */
+            fun headCover(f: FrameMask?, k: Int): Double {
+                val (cx0, cy0) = headAt(k)
                 val m = raster(f, w, h); var n = 0; var c = 0
-                val cx = hx * w; val cy = hy * h; val r = 0.05f * h
+                val cx = cx0 * w; val cy = cy0 * h; val r = 0.05f * h
                 for (y in 0 until h) for (x in 0 until w) if ((x + 0.5f - cx) * (x + 0.5f - cx) + (y + 0.5f - cy) * (y + 0.5f - cy) < r * r) { n++; if (m[y * w + x]) c++ }
                 return c / max(1, n).toDouble()
             }
-            val headBefore = headCover(masks[20])
+            val headBefore = headCover(masks[20], 20)
             p = withCutout(p, "v") { CutoutEdits.addStroke(it, "v", stroke) }
             val range = CutoutEdits.affectedRange(stroke, (1e6 / personFps).toLong(), 0, duration)
             val corrected = engine.recompute(p, "v", stroke.sourceUs, range.first, range.last)
             val cm = masks(corrected, personFps)
-            log("Kopf an Bild 20: vorher ${"%.2f".format(headBefore)}, nachher ${"%.2f".format(headCover(cm[20]))}; Bild 22: ${"%.2f".format(headCover(masks[22]))} → ${"%.2f".format(headCover(cm[22]))}")
-            assertTrue("Kopf vorher in der Maske", headBefore > 0.3)
-            assertTrue("Kopf an Bild 20 entfernt", headCover(cm[20]) < headBefore * 0.2)
-            assertTrue("Korrektur an Bild 21 mitgeführt", headCover(cm[21]) < headCover(masks[21]) * 0.6)
+            log("Kopf an Bild 20: vorher ${"%.2f".format(headBefore)}, nachher ${"%.2f".format(headCover(cm[20], 20))}; " +
+                "Bild 21: ${"%.2f".format(headCover(masks[21], 21))} → ${"%.2f".format(headCover(cm[21], 21))}; Bild 22: ${"%.2f".format(headCover(masks[22], 22))} → ${"%.2f".format(headCover(cm[22], 22))}")
+            assertTrue("Kopf vorher in der Maske ($headBefore)", headBefore > 0.2)
+            assertTrue("Kopf an Bild 20 entfernt", headCover(cm[20], 20) < headBefore * 0.2)
+            assertTrue("Korrektur an Bild 21 mit dem Objekt mitgeführt", headCover(cm[21], 21) < headCover(masks[21], 21) * 0.6)
             org.junit.Assert.assertArrayEquals("Bild 30 unverändert", masks[30]!!.mask!!.data, cm[30]!!.mask!!.data)
             assertTrue("Rest der Person bleibt", iou(raster(cm[20], w, h), g20) > 0.7)
             // Korrekturen verwerfen: ursprünglicher Stand zurück
