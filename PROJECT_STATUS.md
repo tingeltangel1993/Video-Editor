@@ -1,23 +1,25 @@
 # Video Editor – Projektstatus
 
-**Version:** 1.12.0 (Bildgenaue Nummerierung im Zeitlineal, Zoom-Schaltfläche Gesamtansicht ↔ 2500 %)
+**Version:** 1.13.0 (Vollbild-Wiedergabe aus dem Vorschaufenster mit Bildschritt −/+)
 **Stand:** 11.12.2026
 **Plattform:** Android 8.0+ (minSdk 26, targetSdk 35) · Kotlin 2.1 · Jetpack Compose (Material 3) · Media3 1.6 · NDK 27 (whisper.cpp, LAME, ncnn + RIFE)
 
 ---
 
-## Aktuelle Version 1.12.0 auf einen Blick
+## Aktuelle Version 1.13.0 auf einen Blick
 
 | | |
 |---|---|
-| **APK** | Vorab-Release **`build-135`** im Repository `tingeltangel1993/Video-Editor`, Datei **`VideoEditor-135.apk`** (Version 1.12.0) – <https://github.com/tingeltangel1993/Video-Editor/releases/download/build-135/VideoEditor-135.apk> |
-| **Gebaut von** | CI-Lauf 135, Commit `781064d` |
-| **Prüfsumme** | SHA-256 `835110b338a61792401558f904164498d91122f9c68d1298278c23abd1060c12` (32424772 Byte) |
-| **Paket** | `com.tingeltangel.videoeditor`, versionCode 24, versionName 1.12.0, minSdk 26, targetSdk 35, R8-verkleinert, ca. 32 MB |
+| **APK** | Vorab-Release **`build-143`** im Repository `tingeltangel1993/Video-Editor`, Datei **`VideoEditor-143.apk`** (Version 1.13.0) – <https://github.com/tingeltangel1993/Video-Editor/releases/download/build-143/VideoEditor-143.apk> |
+| **Gebaut von** | CI-Lauf 143, Commit `a6f3a03` |
+| **Prüfsumme** | SHA-256 `1717bc4982aefea38eb29a40a05eb8d3348d5a5ea53c290504ee964656c2a09c` (32433136 Byte) |
+| **Paket** | `com.tingeltangel.videoeditor`, versionCode 25, versionName 1.13.0, minSdk 26, targetSdk 35, R8-verkleinert, ca. 32 MB |
 | **Signatur** | APK Signature Scheme v2, öffentlicher Vorschau-Schlüssel `keystore/preview.jks` (nicht für den Play Store); installiert sich als Update über alle 1.x-Versionen, Projekte bleiben erhalten |
 | **Installationsprüfung** | In jedem CI-Lauf automatisch: `apksigner verify`, `adb install -r` → „Success“, Kaltstart der `MainActivity` ohne Absturz (`Release-Pruefung-<Nr>.txt`) |
-| **Tests** | 248 Unit-Tests (JVM), 123 Screenshot-Zustände (Paparazzi), **107 von 107 Gerätetests bestanden** auf dem Emulator (Android 10, x86_64, nur CPU, Software-Grafik) – **nicht** auf dem Samsung Galaxy S23 Ultra (siehe „Bekannte Einschränkungen“) |
+| **Tests** | 248 Unit-Tests (JVM), 124 Screenshot-Zustände (Paparazzi), **109 von 109 Gerätetests bestanden** auf dem Emulator (Android 10, x86_64, nur CPU, Software-Grafik) – **nicht** auf dem Samsung Galaxy S23 Ultra (siehe „Bekannte Einschränkungen“) |
 
+**Version 1.12.0** (bildgenaues Zeitlineal, Zoom-Schaltfläche) liegt als `VideoEditor-135.apk` im Vorab-Release `build-135`
+(SHA-256 `835110b338a61792401558f904164498d91122f9c68d1298278c23abd1060c12`).
 **Version 1.11.0** (Bildstabilisierung, Motion Tracking) liegt als `VideoEditor-132.apk` im Vorab-Release `build-132`
 (SHA-256 `84d487b826ecbc74746ca4151591333a0bdf10e4f6bbc3d4918a81fec6cf7981`).
 **Version 1.10.0** (Projekte duplizieren, Speichern-Animation) liegt als `VideoEditor-125.apk` im Vorab-Release `build-125`
@@ -52,7 +54,7 @@ veröffentlicht bei Erfolg `VideoEditor-<Version>.apk` als „Latest release“.
 nur Software-Encoder). Auf echter Hardware ist die App noch nicht gemessen worden – siehe
 „Bekannte Einschränkungen“.
 
-## Funktionsübersicht (Stand 1.12.0, tatsächlich geprüft)
+## Funktionsübersicht (Stand 1.13.0, tatsächlich geprüft)
 
 ✅ = funktioniert und ist durch automatische Tests auf dem Emulator belegt · ⚠️ = funktioniert mit
 Einschränkung · ⛔ = nur als Platzhalter vorhanden (siehe unten)
@@ -63,6 +65,7 @@ Einschränkung · ⛔ = nur als Platzhalter vorhanden (siehe unten)
 | **Motion Tracking** | ✅ | Punkt, Objekt (Lage, Größe, Drehung) und Fläche (Planar, Homographie mit pixelgenauer Ausrichtung gegen Drift); vorwärts/rückwärts, Pause, Fortsetzen, Zurücksetzen, Bereich im Vorschaubild setzen und korrigieren, Verlust wird erkannt; mehrere Ergebnisse je Clip, im Projekt gespeichert | `MotionAnalysisTest`, `TrackingTest`, `MotionDeviceTest`, `MotionUiTest` |
 | **An Tracking koppeln** | ✅ | Texte, Bilder und Videos folgen einem Tracking: nur Position, Position/Größe/Drehung oder volle Perspektive (Homographie je Bild, perspektivisch korrekt auf der GPU); Verdeckungsmasken des Clips (manuell, mit Keyframes, auch einem Tracking folgend) lassen Elemente hinter dem Vordergrund verschwinden; jederzeit lösen/ändern | `TrackingTest`, `MotionDeviceTest`, `MotionUiTest` |
 | **Multitrack-Timeline** | ✅ | 4 Video- und 4 Audiospuren als Standard, beliebig erweiterbar, Spuren löschen/sperren/stumm/solo/ausblenden; Lineal, Playhead, Filmstreifen, Wellenformen, Zwei-Finger-Zoom, Scrollen, „Einpassen“ (jetzt auch für Projekte über 2 h) | `TimelineUiTest`, `MultitrackEngineDeviceTest`, `LongProjectUiTest` |
+| **Vollbild-Wiedergabe** | ✅ | Schaltfläche oben rechts im Vorschaufenster: das bearbeitete Video randlos im Projektformat (16:9 quer, 9:16 hoch), System-Leisten aus, Bildschirm bleibt an; Wiedergabe/Pause, Schieberegler, Timecode und Bildnummer; **„−“/„+“ ein Bild zurück/vor** (gedrückt halten wiederholt, während der Wiedergabe halten sie zuerst an); Bedienelemente blenden sich bei Wiedergabe nach 3 s aus, Tipp ins Bild zeigt sie; Schließen über X oder Zurück, Position bleibt | `PlayerFullscreenUiTest`, Paparazzi |
 | **Bildgenaues Zeitlineal und Zoom-Schaltfläche** | ✅ | Ab etwa 140 % Zoom nummeriert das Lineal die Bilder jeder Sekunde nach der Projekt-Bildrate (bei 2500 % jedes einzelne Bild, z. B. 0–24 bei 25 fps, 0–59 bei 60 fps), Schrift und Abstand passen sich an, das Bild unter dem Abspielkopf ist hinterlegt; Zoom-Schaltfläche wechselt zwischen Gesamtansicht (Symbol: Pfeile nach innen = „maximal hineinzoomen“) und 2500 % (Symbol: Pfeile nach außen = „einpassen“), auch in der Einzelspur-Ansicht | `TimelineScaleTest`, `TimelineZoomUiTest`, `LongProjectUiTest` |
 | **Mehrere Videospuren** | ✅ | Überlagerung auf beliebig vielen Spuren mit Transparenz, Transformation und Effekten; obere Spur liegt oben | `VideoEffectsDeviceTest`, `ExportDeviceTest` (3 Videospuren) |
 | **Mehrere Audiospuren** | ✅ | Echte gleichzeitige Wiedergabe aller Spuren über einen Mixer, Lautstärke/Panorama/stumm/solo je Spur | `MultitrackEngineDeviceTest`, `LongProjectDeviceTest` (4 Spuren, 10 min) |
@@ -172,8 +175,51 @@ Minute, A1–A4 Töne in 4-s-Clips (A1 mit Lautstärke-Keyframes, A2 mit EQ und 
 | **1.10.0** | Projekte duplizieren, Speichern-Animation |
 | **1.11.0** | **Bildstabilisierung** und **Motion Tracking** (Punkt, Objekt, Fläche/Perspektive), Kopplung von Texten und Grafiken, Verdeckungsmasken |
 | **1.12.0** | **Bildgenaues Zeitlineal** (Nummerierung der Bilder nach Projekt-Bildrate, Schritte und Schrift passen sich dem Zoom an, Bild unter dem Abspielkopf hinterlegt) und **Zoom-Schaltfläche** Gesamtansicht ↔ 2500 % mit wechselndem Symbol |
+| **1.13.0** | **Vollbild-Wiedergabe** aus dem Vorschaufenster: randlos im Projektformat, „−“/„+“ für Bild-für-Bild (auch gedrückt halten), Wiedergabe, Schieberegler, Timecode und Bildnummer |
 
 ## 2. Was funktioniert
+
+### Vollbild-Wiedergabe mit Bildschritt (neu in 1.13.0)
+
+**Vorher vorhanden:** der „Vollbild-Schnittmodus“ (Querformat-Bearbeitung mit Timeline) – eine reine
+Ansicht des fertigen Videos über den ganzen Bildschirm gab es nicht. Bildschritte gab es nur als kleine
+Pfeile in der Transportleiste.
+
+**Umsetzung.**
+- **Öffnen:** runde Schaltfläche „Vorschau im Vollbild“ oben rechts im Vorschaufenster (Hoch- und
+  Querformat, nicht im Vorschau-Editor für Farbe/Effekte). Sie liegt über den Bearbeitungs-Ebenen
+  (Text ziehen, Masken, Tracking), damit der Tipp nicht von ihnen geschluckt wird.
+- **Bild:** dieselbe GPU-Bildfläche wie im Vorschaufenster – sie wird verschoben, nicht neu angelegt
+  (`movableContentOf`), daher kein schwarzes Bild und dasselbe Ergebnis: alle Spuren, Farbe, Effekte,
+  Masken, Texte, Übergänge, Stabilisierung und gekoppelte Elemente. Ein Vorher/Nachher-Vergleich der
+  Stabilisierung gilt im Vollbild nicht (immer das fertige Ergebnis). Randlos auf Schwarz im
+  Seitenverhältnis des Projekts.
+- **System:** Leisten ausgeblendet (Wischen vom Rand zeigt sie kurz), Bildschirm bleibt an, Ausrichtung
+  nach dem Projektformat (Querformat-Projekte quer, Hochformat-Projekte hoch, quadratische frei); beim
+  Schließen wird alles zurückgesetzt. Der Editor darunter ruht (nicht gezeichnet).
+- **Bedienung:**
+  - **„−“ und „+“** (große runde Schaltflächen links und rechts von Wiedergabe/Pause): ein Bild zurück
+    bzw. vor, exakt nach Projekt-Bildrate (ganzzahliger Bildindex). Gedrückt halten wiederholt nach
+    0,4 s mit etwa 11 Bildern je Sekunde. Während der Wiedergabe hält ein Tipp zuerst an und geht dann
+    ein Bild weiter. Am Anfang geht „−“ nicht unter Bild 0.
+  - Wiedergabe/Pause, Schieberegler über die ganze Länge (springt bildgenau), Timecode
+    (HH:MM:SS:FF), Bildnummer und Gesamtlänge; oben Projektname, Format und Bildrate.
+  - Bedienelemente blenden sich während der Wiedergabe nach 3 s ohne Berührung aus; Tipp ins Bild
+    zeigt/verbirgt sie; in der Pause bleiben sie stehen. Umgeschaltet wird nur bei einem echten Tipp,
+    den kein Bedienelement verarbeitet hat – Ziehen am Schieberegler oder über das Bild schaltet nicht
+    um (im Gerätetest gefunden: zuerst bekam auch die Bildfläche das Ziehen am Regler als Tipp).
+  - Der Schieberegler ist von der System-Zurück-Geste ausgenommen (er reicht im Querformat bis nah an
+    den Rand).
+  - Schließen über das X oder die Zurück-Geste; der Abspielkopf bleibt, wo er im Vollbild war, das
+    Projekt wird nicht verändert.
+
+**Gemessen (Emulator, Android 10):** 16:9-Projekt dreht auf 2400 × 1080, Bild 1920 × 1080 (volle Höhe,
+16:9); 9:16-Projekt bleibt hoch (1080 × 2400), Bild 1080 × 1920; Position aus dem Editor übernommen
+(Bild 30 = 00:00:01:00); + + + − → Bild 32 (00:00:01:02); „+“ 1,4 s gehalten → 13 Bilder weiter;
+25 × „+“ bei 25 fps = 00:00:01:00; Schieberegler Mitte ≈ 3 s (Bild 88);
+Tipp auf 3/4 ≈ 4,5 s (Bild 136); Wiedergabe und Pause; Schließen → wieder hoch, Leisten sichtbar, Position
+gleich, Projekt unverändert. Das automatische Ausblenden während der Wiedergabe ist umgesetzt, aber nicht
+durch den Gerätetest abgedeckt (Test-Uhr und laufende Wiedergabe lassen sich nicht zuverlässig koppeln).
 
 ### Bildgenaues Zeitlineal und Zoom-Schaltfläche (neu in 1.12.0)
 
@@ -1076,12 +1122,19 @@ UI (Compose) ──Aktion──▶ ViewModel ──ClipEdits/TimelineOps──�
 | **Neu in 1.7.0 (JVM)** | `MaskTest` (12 Tests: Rechteck → Viereck über einzelne Ecken, Scherung und Umkehrabbildung, Kreis rund (< 0,1 %) und Kreis → Ellipse, Standardformen, Punkte einfügen/löschen/rund, Pinsel/Radierer/Strich zurück/löschen/neu, Striche folgen der Maske, Kantenkurve und Grenzen, Animation aller Masken-Eigenschaften inkl. Form-Keyframes und Punkt einfügen, Duplizieren mit Keyframes und Löschen mit Aufräumen, Kopieren/Einfügen von Form-Keyframes, gesperrte Spur/Ton/Look-Einfügen), `FileProjectRepositoryTest.masksStrokesAndMaskKeyframesRoundTrip` |
 | **Neu in 1.6.0 (JVM)** | `TextTest` (12 Tests: Textclips anlegen/ändern, Stilgrenzen, Fade/Slide/Zoom/Schreibmaschine, Lage und Keyframes, Untertitel aus Segmenten mit Zeilenumbrüchen und Ersetzen im Bereich, Teilen an der Wortgrenze, Zusammenfügen, Verschieben, Zeiten setzen, globaler/eigener Stil, SRT schreiben und lesen inkl. Umlaute und mehrzeilig, Spurreihenfolge S1/T/V/A), `ExportTest`/`OriginalSourceTest` (Container–Codec-Tabelle, Audio-Export-Einstellungen, Größenschätzung, Dateiendungen), `MatroskaTest` (3 Tests: EBML-Struktur, NAL-Umwandlung und avcC/hvcC/av1C, WAV-Köpfe 16/24/32f), `FileProjectRepositoryTest.textsSubtitlesAndTheirStylesRoundTrip` |
 | **Unit-Tests (JVM)** | **Originalquelle** (`OriginalSourceTest`, 7 Tests: Hauptvideo nach Anteil, eindeutig/nicht eindeutig, exakte Übernahme, nächstbeste Werte mit Begründung (8K/120 fps/AV1/HDR/32 kHz/5.1/Opus), ganzzahlige Bildraten, Codecwechsel mit umgerechneter Bitrate, unbekannte Werte ohne Absturz, stufenweiser Rückfall bei Encoder-Grenzen), **Sicheres Speichern** (`FileProjectRepositoryTest`: Sicherungskopie, beschädigte und fehlende Projektdatei → Sicherung, vollständiger Projektstand mit Look, LUT, Übergang, Keyframes, Spuren und Ansicht), **Vorschau-Editor** (`LookStudioTest`, 5 Tests: Original ohne Farbe/Effekte mit gleicher Transformation, „Nur Clip“ auch bei verdecktem Clip und ausgeblendeter Spur, Abbrechen stellt Look und Keyframes wieder her, Vorschauposition und Clipreihenfolge, Aufteilung für 16:9/9:16 hoch und quer, kleines Handy, Tablet), **Export** (`ExportTest`, 6 Tests: Bildgrößen für 1080p/4K × 16:9/9:16/1:1 und individuell (gerade Kanten), Prüfung von Bildrate, Bitrate, Größe und Seitenverhältnis, Videobitrate nach Qualität und Codec, Dateigröße, Bildanzahl und Bildzeitpunkte für alle Bildraten (gleich den Bildanfängen der Vorschau, auch 29,97 fps), Restzeit, Dateinamen, Vorgaben aus dem Projekt), **Keyframes** (`KeyframesTest`, 11 Tests: alle vier Verläufe (Endpunkte, Mittelwerte, monoton), Interpolation mit Halten vor/nach den Keyframes und Verlauf je Abschnitt, „Video wächst von 40 % auf 100 %“ linear und mit Ease In/Out, „Musik beginnt laut und wird leiser“, alle Eigenschaften samt Begrenzung, Effektintensität skaliert den Blur-Radius, nicht animiert = fester Wert, nur passende Clips, gesperrte Spur; Setzen ersetzt innerhalb eines halben Bildes, Setzen mit aktuellem Wert verändert das Bild nicht; Verschieben einzeln/gemeinsam/begrenzt/auf einen anderen Keyframe; Löschen, Verlauf, Wert; Kopieren und Einfügen mit Abständen, in Bild und Ton und in einen anderen Clip mit gleichem Effekttyp; Keyframes bleiben beim Trimmen am Inhalt, Teilen ohne Sprung, Effekt entfernen entfernt seine Keyframes; Übernahme alter Lautstärke-Keyframes), **Mixer** (`AudioMixerTest.easedVolumeKeyframesAreSampleExactAndIndependentOfBlockSize`: Ease-In/Out-Lautstärke in 256er-, 2048er- und 333er-Blöcken **bitgleich**, Pegel folgt der Kurve auf 0,05 dB), **Übergänge** (`TransitionsTest`, 5 Tests: Schnittübergang mittig auf dem Schnitt und am folgenden Clip gespeichert, Quellzeiten mit Handles, Begrenzung und Einstellen der Dauer, Art wechseln behält die Dauer, Fades nur am passenden Rand, Randübergänge überschneiden sich nie, Übergang über die Spur darunter, Teilen behält Übergänge außen, auseinandergeschobene Clips → Randübergang, Entfernen, „auf alle Schnitte“), **Farb-Pipeline** (`ColorPipelineTest`, 9 Tests: neutral = unverändert und ohne Shader-Stufen, Belichtung verdoppelt lineares Licht, Temperatur/Tönung, Kontrast/Helligkeit/Schatten/Lichter, Sättigung −100 = grau, Farbton 120° = Rot → Grün, Farbräder (Lift hebt Schwarz, Weiß bleibt), Kurven inkl. Invertieren, LUT mit Intensität und fehlender LUT, Rundung wie eine RGBA8-Fläche), **Bild-Modell** (`VideoLookTest`, 6 Tests: Begrenzung, nur Videoclips, Effektliste/Reihenfolge, Transformation übersteht Teilen, monotone Kurven und Punktbearbeitung, .cube 3D/1D/Rundreise/Fehlerfälle, Werks-LUTs), **Effekte** (`EffectsTest`, 13 Tests, Messsignale mit Goertzel/RMS: gemessener EQ-Frequenzgang = gezeichnete Kurve (± 0,3 dB), Low Cut/High Shelf, flacher EQ bitgenau neutral; Compressor-Kennlinie und Make-up; Limiter überschreitet nie die Obergrenze und klirrt kaum (< −30 dB); Gate schließt/öffnet; Noise Reduction senkt Rauschen > 12 dB und erhält einen Ton (± 1,5 dB); Hall mit Pre-Delay und Abklingen; Delay-Zeit, Feedback und Ping-Pong; Distortion erzeugt Oberwellen; Stereobreite 0 % = mono, 200 % = vierfache Seitenenergie; De-Esser senkt 7 kHz > 6 dB, 200 Hz unverändert; Reihenfolge und Bypass in der Kette, Zustand bleibt bei Parameteränderung, Latenzsumme), **Mixer mit Effekten** (`MixerEffectsTest`, 6 Tests: Spur-EQ wirkt nur auf seine Spur, Master-Compressor und Pegelreduktions-Meldung, Master-Limiter hält −1 dBFS, Latenzausgleich (Clipstart trotz 584 Samples Effektlatenz), Reihenfolge Distortion/Gate, Hall klingt nach dem Clipende aus und wird beim Sprung gelöscht), **Effekt-Modell** (`AudioEffectsTest`, 5 Tests) und **Presets** (`PresetRepositoryTest`: eigene Presets überstehen den Neustart, gleicher Name ersetzt, Effektketten werden mit dem Projekt gespeichert), **Audio-DSP** (`AudioMixerTest`, `ResamplerTest`, 15 Tests: Summe der Spuren, Clip-/Spur-/Master-Verstärkung, stumm/solo/Master stumm, Panorama, samplegenauer Clipstart, Quell-In, Fades, Keyframes, Limiter und Übersteuerung, Glättung von Reglersprüngen, Ein-/Ausblendung ohne Knacken, Pegelanzeige; Resampling 44,1 → 48 kHz mit < 0,3 % Abweichung, Anti-Aliasing > 40 dB, stückweise = am Stück, Kanalabbildung), **Audio-Modell** (`AudioMixTest`, 8 Tests: dB, Panorama-Gesetz, Fade-Kurve, Keyframe-Interpolation und -Verankerung beim Trimmen, Teilen, Fade-Begrenzung, alle Audio-Bearbeitungen), **Schnittfunktionen** (`ClipEditsTest`, 24 Tests: Gruppenverschiebung, Spurwechsel mit Ausweichen, Kollision, Nudge, Trim an Bildgrenzen, Quell- und Nachbargrenzen, Quellende, Mindestlänge, Standbilder, Trim zum Abspielkopf, Teilen mit Quellkontinuität, Ripple-Löschen, Kopieren/Einfügen mit Verknüpfung und Ausweichen, Duplizieren, Verknüpfen, Sperren), Timeline-Operationen, **Multitrack** (Standardspuren, Spuren hinzufügen/löschen, eindeutige IDs, Überlagerung auf verschiedenen Spuren, Kollision auf derselben Spur, Typ- und Sperrprüfung, verknüpfter Ton weicht aus, stumm/solo), Timecode, Formaterkennung, Medienbeschreibungen, alte Projektdateien, Repository |
-| **Screenshots (Paparazzi)** | 123 Bildschirmzustände, darunter (neu in 1.11.0) die Bedienfelder „Stabilisierung“ und „Tracking“ (hoch und quer, mit Flächen-Tracking und Perspektivraster in der Vorschau); (1.10.0) die Speichern-Animation im Editor (hoch, während des Speicherns; quer, bestätigt); (1.8.0) die Werkzeugleiste ohne Auswahl, mit Video-, Audio- und Textclip, die Schnitt-Reihe, das Tempo-Bedienfeld (hoch und quer) sowie die senkrechte Leiste im Querformat (9:16 mit Audioclip, 16:9 ohne Auswahl); (1.7.0) Masken-Bedienfeld mit verzerrtem Rechteck und abgezogener Ellipse (Form, Kante), Freihand mit Pinsel, Maske im Querformat und ohne Maske; (1.6.0) Text-Bedienfeld mit Stil, Animation und quer, ausgewählter Untertitel, Untertitel-Fenster, globaler Untertitelstil, Dialog „Automatische Untertitel“, Export mit Dateiformaten und „Nur Audio“ (hoch und quer); ferner das Export-Fenster mit übernommener Originalquelle (exakt und mit Anpassungen), Hinweis und Liste fehlender Medien, Speicherfehler im Vollbild-Schnittmodus, „Weiter bearbeiten“ auf der Startseite und die Medienquellen-Auswahl; ferner der Vorschau-Editor (Korrektur, Vergleich, LUT mit 9:16-Projekt, Effekte, Rückfrage; Pixel 6 hoch und quer, kleines Handy, Tablet quer, 9:16 quer); ferner die Startseite mit Vorschaubildern und Platzhaltern (hoch und quer), die Pop-ups „Neues Projekt erstellen“, „Projekt umbenennen“ und „Medien übernehmen“, der Import-Fortschritt und der Projektbrowser mit Vorschaubildern; ferner darunter die SFX-Bibliothek (Liste mit Wellenformen und laufender Wiedergabe, Suche mit Kategorie, Löschen mit Projekthinweis, leer, quer), der SFX-Reiter im Editor (hoch und im Querformat-Schnittmodus) und die Startseite mit SFX-Kachel; ferner darunter der Querformat-Schnittmodus mit 9:16- und 16:9-Projekt auf kleinem Handy (Nexus 5), Pixel 6 und Tablet (Pixel C), mit Audio-Bedienfeld, Einzelspur quer (9:16, 16:9) und hoch (kleines Handy), die bisherige Querformat-Ansicht und der Editor auf dem Tablet hochkant; außerdem darunter Export (Einstellungen, individuell mit H.265, Fortschritt, fertig, Fehler), darunter Keyframe-Editor (Skalierung aktiv mit Kurve, Lautstärke aktiv, quer), darunter Übergangsbibliothek und -bearbeitung (hoch und quer) mit Marken in der Timeline, darunter Farbe (Korrektur, Farbräder, Kurven, LUT, quer) und Effekte (Liste, Transform), darunter Effektkette, EQ-Editor (hoch und quer), Compressor-Editor und Master-Kette, darunter Audio-Bereich Clip und Mixer (hoch und quer), darunter Einzelspur-Ansicht Video (hoch) und Audio (quer), darunter Mehrfachauswahl mit Trim-Griffen, darunter Multitrack-Editor hoch/quer mit Filmstreifen, Wellenformen und Überlagerung sowie Platzhalter-Zustand |
+| **Screenshots (Paparazzi)** | 124 Bildschirmzustände, darunter (neu in 1.13.0) die Vollbild-Wiedergabe; (1.11.0) die Bedienfelder „Stabilisierung“ und „Tracking“ (hoch und quer, mit Flächen-Tracking und Perspektivraster in der Vorschau); (1.10.0) die Speichern-Animation im Editor (hoch, während des Speicherns; quer, bestätigt); (1.8.0) die Werkzeugleiste ohne Auswahl, mit Video-, Audio- und Textclip, die Schnitt-Reihe, das Tempo-Bedienfeld (hoch und quer) sowie die senkrechte Leiste im Querformat (9:16 mit Audioclip, 16:9 ohne Auswahl); (1.7.0) Masken-Bedienfeld mit verzerrtem Rechteck und abgezogener Ellipse (Form, Kante), Freihand mit Pinsel, Maske im Querformat und ohne Maske; (1.6.0) Text-Bedienfeld mit Stil, Animation und quer, ausgewählter Untertitel, Untertitel-Fenster, globaler Untertitelstil, Dialog „Automatische Untertitel“, Export mit Dateiformaten und „Nur Audio“ (hoch und quer); ferner das Export-Fenster mit übernommener Originalquelle (exakt und mit Anpassungen), Hinweis und Liste fehlender Medien, Speicherfehler im Vollbild-Schnittmodus, „Weiter bearbeiten“ auf der Startseite und die Medienquellen-Auswahl; ferner der Vorschau-Editor (Korrektur, Vergleich, LUT mit 9:16-Projekt, Effekte, Rückfrage; Pixel 6 hoch und quer, kleines Handy, Tablet quer, 9:16 quer); ferner die Startseite mit Vorschaubildern und Platzhaltern (hoch und quer), die Pop-ups „Neues Projekt erstellen“, „Projekt umbenennen“ und „Medien übernehmen“, der Import-Fortschritt und der Projektbrowser mit Vorschaubildern; ferner darunter die SFX-Bibliothek (Liste mit Wellenformen und laufender Wiedergabe, Suche mit Kategorie, Löschen mit Projekthinweis, leer, quer), der SFX-Reiter im Editor (hoch und im Querformat-Schnittmodus) und die Startseite mit SFX-Kachel; ferner darunter der Querformat-Schnittmodus mit 9:16- und 16:9-Projekt auf kleinem Handy (Nexus 5), Pixel 6 und Tablet (Pixel C), mit Audio-Bedienfeld, Einzelspur quer (9:16, 16:9) und hoch (kleines Handy), die bisherige Querformat-Ansicht und der Editor auf dem Tablet hochkant; außerdem darunter Export (Einstellungen, individuell mit H.265, Fortschritt, fertig, Fehler), darunter Keyframe-Editor (Skalierung aktiv mit Kurve, Lautstärke aktiv, quer), darunter Übergangsbibliothek und -bearbeitung (hoch und quer) mit Marken in der Timeline, darunter Farbe (Korrektur, Farbräder, Kurven, LUT, quer) und Effekte (Liste, Transform), darunter Effektkette, EQ-Editor (hoch und quer), Compressor-Editor und Master-Kette, darunter Audio-Bereich Clip und Mixer (hoch und quer), darunter Einzelspur-Ansicht Video (hoch) und Audio (quer), darunter Mehrfachauswahl mit Trim-Griffen, darunter Multitrack-Editor hoch/quer mit Filmstreifen, Wellenformen und Überlagerung sowie Platzhalter-Zustand |
 | **Hinweis Screenshots** | Beim Qualitätscheck 1.1.0 fiel auf, dass die Paparazzi-Screenshots seit etwa Build 31 nicht mehr gerendert wurden: Ein Kompilierfehler im Testcode wurde durch `continue-on-error` in der CI verschluckt, die „51 Screenshot-Zustände“ in 1.0.0 waren also nicht aktuell geprüft. Behoben in Build 73; der Schritt bricht den CI-Lauf jetzt bei Fehlern ab. |
 | **Hinweis Stabilität (1.5.0)** | Beim Qualitätscheck fielen zwei Ursachen sporadischer Fehler auf und wurden behoben: (1) Der CI-Emulator lief ohne Angabe teils mit nur 16 MB Java-Heap („growth limit 16777216“) – der 1080p-Exporttest brach dann zufällig mit OutOfMemoryError ab; der Emulator bekommt jetzt `vm.heapSize=512` (wie echte Handys). (2) Speicherstand, Meldungen, Importfortschritt und Exportstand wurden aus Hintergrund-Threads in den Oberflächenzustand geschrieben – in der App unkritisch, unter dem Compose-Testframework aber Ursache von „CalledFromWrongThreadException“; sie gehen jetzt über den Hauptthread. Danach Build 94 mit 60 von 60 Gerätetests. **1.6.0:** In Lauf 100 kam der 16-MB-Heap trotz `vm.heapSize` wieder vor (2 Export-Tests mit OutOfMemoryError). Die CI liest jetzt nach dem Start `dalvik.vm.heapgrowthlimit`/`heapsize` aus und setzt sie bei zu kleinem Wert per root neu (Lauf 101: 74 von 74). |
 | **Gerätetests (Emulator, Android 10)** | Mit echten, per ffmpeg erzeugten Dateien in allen 7 Formaten (`app/src/androidTest/assets/media`). Siehe unten. |
 
 **Gerätetests im Detail**
+
+- **Neu in 1.13.0** (`PlayerFullscreenUiTest`, 2 Tests): Vollbild aus dem Vorschaufenster öffnen,
+  Ausrichtung und Bildgröße je Format (16:9, 9:16), System-Leisten aus, Position übernommen; „−“/„+“
+  einzeln und gedrückt gehalten mit Abgleich von Bildnummer und Timecode, Untergrenze Bild 0;
+  Schieberegler (Ziehen am Griff, Tipp auf 3/4); Wiedergabe und Pause; Ziehen über das Bild schaltet
+  nicht um, Tipp ins Bild aus/ein; Schließen über X und über die Zurück-Geste (nur das Vollbild
+  schließt), danach Hochformat, Leisten sichtbar, Position gleich, Projekt unverändert.
 
 - **Neu in 1.12.0** (`TimelineZoomUiTest`, `LongProjectUiTest`): Zoom-Schaltfläche per Touch –
   100 % → Gesamtansicht (Symbol „maximal hineinzoomen“) → 2500 % (Abspielkopf mittig) → zurück, zehnmal
@@ -1551,6 +1604,11 @@ Store-Veröffentlichung ist er durch einen geheimen Schlüssel zu ersetzen.
 **Lokal:** `./gradlew assembleRelease`; Gerätetests mit `./gradlew connectedDebugAndroidTest`.
 
 ## 6. Bekannte Einschränkungen
+
+- **Vollbild-Wiedergabe (1.13.0):** Die Ausrichtung folgt dem Projektformat; wer ein Querformat-Projekt
+  hochkant ansehen möchte, kann das nicht umschalten. Nur auf dem Emulator geprüft (dort mit
+  Drei-Tasten-Navigation; die Ausnahme des Schiebereglers von der Zurück-Geste bei Gestennavigation ist
+  nicht auf einem Gerät mit Gestennavigation geprüft).
 
 - **Zeitlineal/Zoom (1.12.0):** Bei 23,976 und 29,97 fps folgt die Nummerierung dem Non-Drop-Frame-Timecode
   der Positionsanzeige; die Sekunden-Beschriftung „00:02“ liegt dann bei 2,002 s statt genau 2,000 s
