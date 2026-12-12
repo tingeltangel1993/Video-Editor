@@ -305,7 +305,7 @@ class FrameAccurateFullscreenUiTest {
 
             // Ende: über das letzte Bild hinaus bleibt die Position gültig (Bild 149 = 00:00:05:24)
             // (Tipp auf das rechte Reglerende, nicht auf den äußersten Pixel – dort trifft er das Bild)
-            seekTap(0.995f)
+            seekTap(0.985f)
             repeat(6) { compose.onNodeWithTag("player_step_forward").performClick() }
             val last = FrameStep.lastFrame(timeline.durationUs, rate)
             assertEquals(149L, last)
@@ -315,7 +315,7 @@ class FrameAccurateFullscreenUiTest {
             assertEquals(148L, shownFrame())
 
             // Anfang: nie vor Bild 0
-            seekTap(0.005f)
+            seekTap(0.015f)
             assertShown(scenario, timeline, rate, 0)
             step(scenario, timeline, rate, forward = false)
             assertEquals(0L, shownFrame())
