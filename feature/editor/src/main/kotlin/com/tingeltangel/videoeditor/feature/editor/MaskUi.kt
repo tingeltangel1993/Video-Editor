@@ -796,7 +796,7 @@ private fun BoxScope.MaskEditLayer(project: Project, state: EditorUiState, actio
     }
 }
 
-/** Kleine Anzeige oben links im Bild: Bearbeitung (Originalbild) oder Vorschau (Ergebnis); blendet beim Umschalten über. */
+/** Kleine Anzeige unten links im Bild (oben links steht die Ebenen-Info): Bearbeitung (Originalbild) oder Vorschau (Ergebnis); blendet beim Umschalten über. */
 @Composable
 private fun BoxScope.MaskModeBadge(preview: Boolean) {
     Crossfade(
@@ -804,7 +804,7 @@ private fun BoxScope.MaskModeBadge(preview: Boolean) {
         animationSpec = tween(220),
         label = "maskMode",
         modifier = Modifier
-            .align(Alignment.TopStart)
+            .align(Alignment.BottomStart)
             .padding(8.dp)
             .semantics { contentDescription = "Maskenmodus"; stateDescription = if (preview) "Vorschau" else "Bearbeiten" }
             .testTag("mask_mode_badge"),

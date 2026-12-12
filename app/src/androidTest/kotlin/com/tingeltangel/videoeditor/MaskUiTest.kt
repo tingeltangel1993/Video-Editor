@@ -235,13 +235,11 @@ class MaskUiTest {
     /**
      * Anteile im Vorschaubild (echtes Bildschirmfoto, Raster): Rot, abgedunkeltes Rot (Überlagerung
      * der Maskenbearbeitung), Blau (Spur darunter), Grau (Schachbrett) und x-Schwerpunkt des Rots.
+     * [original] = jedes Pixel mit rotem Farbton, hell oder abgedunkelt (das Originalbild ist zu sehen).
      */
-    private data class Shot(val red: Float, val dimRed: Float, val blue: Float, val gray: Float, val redCenterX: Float) {
-        /** Originalbild sichtbar: rot oder abgedunkelt rot. */
-        val original: Float get() = red + dimRed
-    }
+    private data class Shot(val red: Float, val dimRed: Float, val blue: Float, val gray: Float, val redCenterX: Float, val original: Float, val other: String)
 
-    private fun shot(): Shot {
+    private fun shot(label: String? = null): Shot {
         Thread.sleep(700)
         val b = compose.bounds("video_surface")
         val bitmap = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
@@ -249,8 +247,10 @@ class MaskUiTest {
         var dim = 0
         var blue = 0
         var gray = 0
+        var hue = 0
         var all = 0
         var sumX = 0.0
+        val others = HashMap<Int, Int>()
         var y = b.top + 2
         while (y < b.bottom - 2) {
             var x = b.left + 2
@@ -259,11 +259,13 @@ class MaskUiTest {
                 val r = (p shr 16) and 0xFF
                 val g = (p shr 8) and 0xFF
                 val bl = p and 0xFF
+                if (r > 40 && r > 2 * g + 20 && r > 2 * bl + 20) hue++
                 when {
                     r > 150 && g < 90 && bl < 90 -> { red++; sumX += (x - b.left) / b.width }
                     r in 60..150 && g < 50 && bl < 50 -> dim++
                     bl > 150 && r < 90 && g < 90 -> blue++
                     abs(r - g) < 14 && abs(g - bl) < 14 && r in 90..175 -> gray++
+                    else -> (((r shr 5) shl 6) or ((g shr 5) shl 3) or (bl shr 5)).let { k -> others[k] = (others[k] ?: 0) + 1 }
                 }
                 all++
                 x += 6
@@ -272,7 +274,16 @@ class MaskUiTest {
         }
         bitmap.recycle()
         val n = all.toFloat()
-        return Shot(red / n, dim / n, blue / n, gray / n, if (red > 0) (sumX / red).toFloat() else Float.NaN)
+        // Häufigste übrige Farben (je Kanal in Achteln) – zeigt, was das Bild sonst bedeckt
+        val other = others.entries.sortedByDescending { it.value }.take(4).joinToString { (k, c) ->
+            "(${(k shr 6) * 32},${((k shr 3) and 7) * 32},${(k and 7) * 32})=${"%.3f".format(c / n)}"
+        }
+        val result = Shot(red / n, dim / n, blue / n, gray / n, if (red > 0) (sumX / red).toFloat() else Float.NaN, hue / n, other)
+        if (label != null) {
+            log("$label: Rot ${"%.3f".format(result.red)}, abgedunkelt ${"%.3f".format(result.dimRed)}, Original ${"%.3f".format(result.original)}, Blau ${"%.3f".format(result.blue)}, Grau ${"%.3f".format(result.gray)}; sonst $other")
+            TestMedia.screenshot("maske_$label".replace(' ', '_'))
+        }
+        return result
     }
 
     private fun redFraction(): Float = shot().red
@@ -285,7 +296,8 @@ class MaskUiTest {
             open()
             selectClip()
             seek(1.0)
-            val full = redFraction()
+            // Ausgangswert: ganzer Clip ohne Maske (Ebenen-Info und Auflösung liegen über dem Bild)
+            val full = shot("normal ohne Maske").original
             openMaskPanel()
 
             // 1. Rechteck anlegen und an der Ecke unten rechts zum unregelmäßigen Viereck ziehen
@@ -293,11 +305,11 @@ class MaskUiTest {
             waitDraft("Rechteck angelegt") { it.masks.singleOrNull()?.shape == MaskShape.RECTANGLE }
             val rect = draftMasks().single()
             assertTrue("Projekt noch ohne Maske", masks().isEmpty())
-            val editing = shot()
-            log("Bearbeiten: Original ${"%.3f".format(editing.original)}, davon unverdeckt ${"%.3f".format(editing.red)}")
-            assertTrue("Originalbild vollständig sichtbar", editing.original > 0.9f)
+            val editing = shot("Bearbeiten Rechteck")
+            assertTrue("Originalbild vollständig sichtbar (${editing.original} von $full)", editing.original > full - 0.06f)
+            assertTrue("außerhalb abgedunkelt", editing.dimRed > 0.4f)
             preview(on = true)
-            val rectRed = redFraction()
+            val rectRed = shot("Vorschau Rechteck").red
             log("Rot ohne Maske ${"%.3f".format(full)}, Rechteck (Vorschau) ${"%.3f".format(rectRed)}")
             assertTrue("Rechteck maskiert (0,6 × 0,6 der Fläche)", abs(rectRed - 0.36f) < 0.06f && full > 0.9f)
             preview(on = false)
@@ -305,7 +317,7 @@ class MaskUiTest {
             val b = compose.bounds("mask_overlay")
             drag(corner, corner + Offset(b.width * 0.12f, b.height * 0.15f))
             waitDraft("Ecke verschoben") { d -> d.masks.single().points.let { p -> p[2].x > 0.6f && p[2].y > 0.6f && p[0].x == -0.5f && p[0].y == -0.5f && p[1].x == 0.5f } }
-            assertTrue("Originalbild auch beim Anpassen vollständig", shot().original > 0.9f)
+            shot("Bearbeiten Viereck").let { assertTrue("Originalbild auch beim Anpassen vollständig (${it.original})", it.original > full - 0.06f) }
             preview(on = true)
             val quadRed = redFraction()
             log("Viereck: Rot ${"%.3f".format(quadRed)}, Ecke ${draftMasks().single().points[2]}")
@@ -431,14 +443,14 @@ class MaskUiTest {
             open()
             selectClip("V2", 2.0)
             seek(1.0)
+            val full = shot("normal Rot über Blau").original
 
             // Test 1: Maskenbearbeitung öffnen → vollständiges Originalbild, Modus „Bearbeiten“
             openMaskPanel()
             assertFalse(edit()!!.preview)
             preview(on = false)
-            val opened = shot()
-            log("Geöffnet: Original ${"%.3f".format(opened.original)}, Blau ${"%.3f".format(opened.blue)}")
-            assertTrue("Originalbild vollständig", opened.original > 0.95f)
+            val opened = shot("geoeffnet")
+            assertTrue("Originalbild vollständig (${opened.original} von $full)", opened.original > full - 0.03f)
 
             // Test 2: Maske zeichnen → Originalbild bleibt vollständig sichtbar, Projekt unverändert
             tag("mask_add_rectangle")
@@ -448,24 +460,22 @@ class MaskUiTest {
             val corner = overlayPoint(rect, 0.5f, 0.5f)
             drag(corner, corner + Offset(b.width * 0.05f, b.height * 0.05f))
             waitDraft("angepasst") { it.masks.single().points[2].x > 0.55f }
-            val drawn = shot()
-            log("Gezeichnet: Original ${"%.3f".format(drawn.original)}, unverdeckt ${"%.3f".format(drawn.red)}, Blau ${"%.3f".format(drawn.blue)}")
-            assertTrue("Originalbild bleibt vollständig", drawn.original > 0.9f)
+            val drawn = shot("gezeichnet")
+            assertTrue("Originalbild bleibt vollständig (${drawn.original} von $full)", drawn.original > full - 0.06f)
             assertTrue("Spur darunter nicht sichtbar beim Bearbeiten", drawn.blue < 0.05f)
             assertTrue("Projekt noch ohne Maske", masks().isEmpty())
             TestMedia.screenshot("98_maske_bearbeiten_original")
 
             // Test 3: Vorschau → nur der maskierte Bereich, außen die Spur darunter
             preview(on = true)
-            val shown = shot()
-            log("Vorschau: Rot ${"%.3f".format(shown.red)}, Blau ${"%.3f".format(shown.blue)}")
+            val shown = shot("Vorschau Rot ueber Blau")
             assertTrue("nur maskierter Bereich sichtbar", shown.red in 0.3f..0.5f && shown.dimRed < 0.02f)
             assertTrue("Spur darunter scheint durch", shown.blue > 0.45f)
             TestMedia.screenshot("98_maske_vorschau")
 
             // Test 4: Vorschau erneut antippen → zurück zur Bearbeitung
             preview(on = false)
-            assertTrue("wieder Originalbild", shot().let { it.original > 0.9f && it.blue < 0.05f })
+            assertTrue("wieder Originalbild", shot("zurueck").let { it.original > full - 0.06f && it.blue < 0.05f })
 
             // Test 5: mehrfach umschalten – der Entwurf bleibt
             val kept = draft()
@@ -484,11 +494,11 @@ class MaskUiTest {
             drag(body, body + Offset(-b.width * 0.2f, 0f))
             waitDraft("Keyframe 2") { it.keyframes[pos.key]?.size == 2 }
             preview(on = true)
-            val late = shot()
+            val late = shot("dynamisch 4s")
             seek(1.0)
-            val early = shot()
+            val early = shot("dynamisch 1s")
             seek(2.5)
-            val middle = shot()
+            val middle = shot("dynamisch 2_5s")
             log("Dynamisch: Schwerpunkt x 1 s ${early.redCenterX}, 2,5 s ${middle.redCenterX}, 4 s ${late.redCenterX}; Schachbrett bei 4 s ${"%.3f".format(late.gray)}, Blau ${"%.3f".format(late.blue)}")
             assertTrue("Maske wandert mit", early.redCenterX > middle.redCenterX + 0.03f && middle.redCenterX > late.redCenterX + 0.03f)
             assertTrue("ohne Spur darunter: Schachbrett", late.gray > 0.3f && late.blue < 0.02f)
@@ -510,7 +520,7 @@ class MaskUiTest {
             compose.waitGone(hasTestTag("mask_panel"))
             Thread.sleep(4_000) // Meldung über der Vorschau verschwindet
             assertTrue("Entwurf nicht angewendet", masks().isEmpty() && stored().findClip("rot")!!.keyframes.isEmpty())
-            assertTrue("Clip unverändert sichtbar", shot().red > 0.9f)
+            assertTrue("Clip unverändert sichtbar", shot("verworfen normal").red > full - 0.04f)
 
             // Test 6: Häkchen → Maske übernommen, normale Vorschau und Projekt zeigen sie
             openMaskPanel()
@@ -522,26 +532,25 @@ class MaskUiTest {
             compose.waitGone(hasTestTag("mask_panel"))
             val applied = masks().single()
             Thread.sleep(4_000)
-            val normal = shot()
-            log("Übernommen, normale Vorschau: Rot ${"%.3f".format(normal.red)}, Blau ${"%.3f".format(normal.blue)}")
+            val normal = shot("uebernommen normal")
             assertTrue("normale Vorschau mit Maske", normal.red in 0.3f..0.45f && normal.blue > 0.45f)
 
             // Test 8: vorhandene Maske bearbeiten – die alte bleibt bis zur Bestätigung aktiv
             openMaskPanel()
             assertEquals(listOf(applied), draftMasks())
             assertFalse(edit()!!.dirty)
-            assertTrue("Bearbeiten zeigt wieder das ganze Original", shot().let { it.original > 0.9f && it.blue < 0.05f })
+            assertTrue("Bearbeiten zeigt wieder das ganze Original", shot("vorhandene Maske bearbeiten").let { it.original > full - 0.06f && it.blue < 0.05f })
             tag("mask_delete")
             waitDraft("im Entwurf gelöscht") { it.masks.isEmpty() }
             assertEquals(listOf(applied), masks())
             preview(on = true)
-            assertTrue("Vorschau ohne Maske: ganzer Clip", shot().red > 0.9f)
+            assertTrue("Vorschau ohne Maske: ganzer Clip", shot("Vorschau ohne Maske").red > full - 0.05f)
             // Abbrechen: bestätigte Maske bleibt
             tag("mask_cancel")
             compose.waitGone(hasTestTag("mask_panel"))
             assertEquals(listOf(applied), masks())
             Thread.sleep(4_000)
-            assertTrue("bestätigte Maske weiter aktiv", shot().red in 0.3f..0.45f)
+            assertTrue("bestätigte Maske weiter aktiv", shot("abgebrochen normal").red in 0.3f..0.45f)
 
             // Zurück mit unbestätigter Änderung: Rückfrage, „Übernehmen“ wendet sie an
             openMaskPanel()
