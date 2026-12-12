@@ -9,6 +9,8 @@ import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelected
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.printToLog
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -126,9 +128,17 @@ class CutoutUiTest {
             compose.waitUntil(5_000) { stored().timeline.findClip("v")!!.cutout!!.enabled }
 
             // Zoom in der Vorschau
-            chip("cutout_zoom_2")
+            compose.onNodeWithTag("cutout_panel").performScrollToNode(hasTestTag("cutout_zoom_2"))
+            compose.waitForIdle()
+            compose.onNodeWithTag("cutout_zoom_2").performClick()
+            compose.waitForIdle()
             // Zustand im Bedienfeld (Chip gewählt), dann die vergrößerte Vorschau
-            compose.waitUntil(5_000) { compose.exists(hasTestTag("cutout_zoom_2") and isSelected()) }
+            val zoomed = runCatching { compose.waitUntil(5_000) { compose.exists(hasTestTag("cutout_zoom_2") and isSelected()) } }
+            if (zoomed.isFailure) {
+                TestMedia.screenshot("132_ausschneiden_zoom_fehler")
+                compose.onRoot(useUnmergedTree = true).printToLog("Freistellung-UI")
+            }
+            zoomed.getOrThrow()
             compose.waitFor(hasTestTag("viewer_zoomed"))
             Thread.sleep(600)
             TestMedia.screenshot("132_ausschneiden_zoom")

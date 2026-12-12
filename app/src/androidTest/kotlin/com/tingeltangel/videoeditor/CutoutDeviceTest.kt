@@ -378,7 +378,19 @@ class CutoutDeviceTest {
             assertTrue("Kopf an Bild 20 entfernt", headCover(cm[20], 20) < headBefore * 0.2)
             assertTrue("Korrektur an Bild 21 mit dem Objekt mitgeführt", headCover(cm[21], 21) < headCover(masks[21], 21) * 0.6)
             org.junit.Assert.assertArrayEquals("Bild 30 unverändert", masks[30]!!.mask!!.data, cm[30]!!.mask!!.data)
-            assertTrue("Rest der Person bleibt", iou(raster(cm[20], w, h), g20) > 0.7)
+            // Rest der Person bleibt: Vergleich mit der Grundwahrheit ohne den übermalten Bereich
+            val r = stroke.radius * h
+            val (sx0, sy) = (stroke.points[0] * w) to (stroke.points[1] * h)
+            val sx1 = stroke.points[2] * w
+            val rest = BooleanArray(w * h) { i ->
+                val x = i % w + 0.5f; val y = i / w + 0.5f
+                val dx = x - x.coerceIn(sx0, sx1); val dy = y - sy
+                g20[i] && dx * dx + dy * dy > (r + 1) * (r + 1)
+            }
+            val restIou = iou(raster(cm[20], w, h), rest)
+            log("Korrektur: IoU Bild 20 zur Grundwahrheit ohne übermalten Bereich $restIou; Bilder 16–24 vorher/nachher " +
+                (16..24).joinToString { k -> "%.2f/%.2f".format(iou(raster(masks[k], w, h), truth(k, w, h)), iou(raster(cm[k], w, h), truth(k, w, h))) })
+            assertTrue("Rest der Person bleibt ($restIou)", restIou > 0.85)
             // Korrekturen verwerfen: ursprünglicher Stand zurück
             p = withCutout(p, "v") { CutoutEdits.setAnalysis(CutoutEdits.clearStrokes(it, "v")!!, "v", corrected) }
             val restored = masks(engine.recompute(p, "v", stroke.sourceUs, range.first, range.last), personFps)
