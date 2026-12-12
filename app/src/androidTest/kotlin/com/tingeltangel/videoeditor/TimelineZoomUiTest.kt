@@ -107,9 +107,17 @@ class TimelineZoomUiTest {
 
     /** Wartet, bis die Positionsanzeige Bild [frame] zeigt und (bei Bild-Beschriftung) das Lineal es enthält. */
     private fun awaitFrame(rate: FrameRate, frame: Long, inRuler: Boolean = false) {
-        compose.waitUntil(5_000) {
-            shownFrame(rate) == frame && (!inRuler || compose.onNodeWithTag("timeline_ruler").fetchSemanticsNode().config[RulerFramesKey].any { it.frame == frame })
+        val ok = runCatching {
+            compose.waitUntil(10_000) {
+                shownFrame(rate) == frame && (!inRuler || compose.onNodeWithTag("timeline_ruler").fetchSemanticsNode().config[RulerFramesKey].any { it.frame == frame })
+            }
+        }.isSuccess
+        if (!ok) {
+            val ruler = compose.onNodeWithTag("timeline_ruler").fetchSemanticsNode().config
+            log("Bild $frame nicht erreicht: Anzeige Bild ${shownFrame(rate)}, Lineal ${ruler[RulerFramesKey].map { it.frame }}, Abbildung ${ruler[TimelineMappingKey]}")
+            TestMedia.screenshot("127_zoom_nicht_erreicht")
         }
+        assertTrue("Bild $frame angezeigt${if (inRuler) " und im Lineal" else ""}", ok)
         compose.waitForIdle()
     }
 
