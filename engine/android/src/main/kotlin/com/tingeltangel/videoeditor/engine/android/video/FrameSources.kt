@@ -127,6 +127,7 @@ class DecoderFrameSource(context: Context, asset: MediaAsset, private val callba
     private var currentPts = Long.MIN_VALUE
     /** Ausgegebenes Bild, dessen Ankunft in der Textur noch nicht gemeldet war. */
     private var pendingPts = Long.MIN_VALUE
+    private var pendingSince = 0L
     private var inputDone = false
     private var outputDone = false
     private val info = MediaCodec.BufferInfo()
@@ -178,9 +179,22 @@ class DecoderFrameSource(context: Context, asset: MediaAsset, private val callba
         // Bild, dessen Ankunft beim letzten Mal nicht rechtzeitig gemeldet wurde (ausgelastetes Gerät):
         // nicht verwerfen, sondern jetzt übernehmen – sonst ginge es verloren und der Dekoder liefe am
         // Ziel vorbei bis zum nächsten Bild bzw. müsste erneut ab dem Schlüsselbild dekodieren
-        if (pendingPts != Long.MIN_VALUE) {
-            if (awaitFrame(budgetMs)) latch(pendingPts)
+        // Liegt das neue Ziel hinter dem ausstehenden Bild oder weit davor, wird ohnehin gesprungen
+        if (pendingPts != Long.MIN_VALUE && (sourceUs <= pendingPts - half || sourceUs > pendingPts + SEEK_AHEAD_US)) {
             pendingPts = Long.MIN_VALUE
+        }
+        if (pendingPts != Long.MIN_VALUE) {
+            when {
+                awaitFrame(budgetMs) -> {
+                    latch(pendingPts)
+                    pendingPts = Long.MIN_VALUE
+                }
+                // Kommt es gar nicht mehr (Ausnahmefall), nach großzügiger Frist als verloren werten
+                SystemClock.elapsedRealtime() - pendingSince > PENDING_GIVE_UP_MS -> pendingPts = Long.MIN_VALUE
+                // Solange es aussteht, nicht weiterdekodieren: sonst liefe der Dekoder am Ziel vorbei
+                // und müsste ab dem Schlüsselbild neu beginnen
+                else -> return hasFrame
+            }
         }
         // Gezeigt wird immer das erste Bild mit pts ≥ sourceUs − ½ Bild – beim Springen wie beim
         // fortlaufenden Dekodieren (Wiedergabe, Export). Das aktuelle Bild ist es also genau dann,
@@ -214,7 +228,12 @@ class DecoderFrameSource(context: Context, asset: MediaAsset, private val callba
             }
             synchronized(lock) { frameAvailable = false }
             codec.releaseOutputBuffer(index, true)
-            if (awaitFrame(FRAME_WAIT_MS)) latch(pts) else pendingPts = pts
+            if (awaitFrame(FRAME_WAIT_MS)) {
+                latch(pts)
+            } else {
+                pendingPts = pts
+                pendingSince = SystemClock.elapsedRealtime()
+            }
             if (end) outputDone = true
             return hasFrame
         }
@@ -308,6 +327,9 @@ class DecoderFrameSource(context: Context, asset: MediaAsset, private val callba
     companion object {
         /** So lange wird auf die Ankunft eines ausgegebenen Bilds in der Textur gewartet. */
         const val FRAME_WAIT_MS = 200L
+
+        /** Ein ausgegebenes Bild gilt erst nach so langer Wartezeit als verloren. */
+        const val PENDING_GIVE_UP_MS = 3_000L
 
         /** Weiter voraus als 1,5 s: springen statt durchdekodieren. */
         const val SEEK_AHEAD_US = 1_500_000L
