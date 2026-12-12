@@ -205,10 +205,16 @@ class MaskUiTest {
 
     private fun preview(on: Boolean) {
         if (edit()?.preview != on) tag("mask_preview")
-        compose.waitUntil(3_000) { edit()?.preview == on }
+        // Ohne erneutes Antippen: ein verlorener Tipp soll auffallen. Auf dem Emulator (Software-Grafik)
+        // kann das Umschalten samt neuer Bildberechnung länger als 3 s dauern (Lauf 169).
+        runCatching { compose.waitUntil(8_000) { edit()?.preview == on } }.onFailure {
+            log("Vorschau nicht umgeschaltet: gewünscht $on, Zustand ${edit()?.let { e -> "preview=${e.preview}, dirty=${e.dirty}" }}")
+            TestMedia.screenshot("maske_umschalten_fehler")
+            throw it
+        }
         val state = compose.onNodeWithTag("mask_preview", useUnmergedTree = true).fetchSemanticsNode().config[SemanticsProperties.StateDescription]
         assertEquals(if (on) "Vorschau an" else "Vorschau aus", state)
-        compose.waitUntil(3_000) {
+        compose.waitUntil(8_000) {
             compose.onAllNodes(hasTestTag("mask_mode_badge"), useUnmergedTree = true).fetchSemanticsNodes()
                 .any { it.config.getOrNull(SemanticsProperties.StateDescription) == if (on) "Vorschau" else "Bearbeiten" }
         }
