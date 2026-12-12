@@ -125,6 +125,8 @@ class DecoderFrameSource(context: Context, asset: MediaAsset, private val callba
     private var frameAvailable = false
     private var hasFrame = false
     private var currentPts = Long.MIN_VALUE
+    /** Ausgegebenes Bild, dessen Ankunft in der Textur noch nicht gemeldet war. */
+    private var pendingPts = Long.MIN_VALUE
     private var inputDone = false
     private var outputDone = false
     private val info = MediaCodec.BufferInfo()
@@ -173,6 +175,13 @@ class DecoderFrameSource(context: Context, asset: MediaAsset, private val callba
 
     override fun prepare(sourceUs: Long, budgetMs: Long): Boolean {
         val half = frameDurationUs / 2
+        // Bild, dessen Ankunft beim letzten Mal nicht rechtzeitig gemeldet wurde (ausgelastetes Gerät):
+        // nicht verwerfen, sondern jetzt übernehmen – sonst ginge es verloren und der Dekoder liefe am
+        // Ziel vorbei bis zum nächsten Bild bzw. müsste erneut ab dem Schlüsselbild dekodieren
+        if (pendingPts != Long.MIN_VALUE) {
+            if (awaitFrame(budgetMs)) latch(pendingPts)
+            pendingPts = Long.MIN_VALUE
+        }
         // Gezeigt wird immer das erste Bild mit pts ≥ sourceUs − ½ Bild – beim Springen wie beim
         // fortlaufenden Dekodieren (Wiedergabe, Export). Das aktuelle Bild ist es also genau dann,
         // wenn sourceUs in (pts − ½, pts + ½] liegt.
@@ -205,12 +214,7 @@ class DecoderFrameSource(context: Context, asset: MediaAsset, private val callba
             }
             synchronized(lock) { frameAvailable = false }
             codec.releaseOutputBuffer(index, true)
-            if (awaitFrame()) {
-                surfaceTexture.updateTexImage()
-                surfaceTexture.getTransformMatrix(texMatrix)
-                hasFrame = true
-                currentPts = pts
-            }
+            if (awaitFrame(FRAME_WAIT_MS)) latch(pts) else pendingPts = pts
             if (end) outputDone = true
             return hasFrame
         }
@@ -261,7 +265,16 @@ class DecoderFrameSource(context: Context, asset: MediaAsset, private val callba
         return ex.sampleTime
     }
 
+    /** Das in der SurfaceTexture eingetroffene Bild übernehmen. */
+    private fun latch(pts: Long) {
+        surfaceTexture.updateTexImage()
+        surfaceTexture.getTransformMatrix(texMatrix)
+        hasFrame = true
+        currentPts = pts
+    }
+
     private fun seek(sourceUs: Long) {
+        pendingPts = Long.MIN_VALUE
         extractor.seekTo(max(0L, sourceUs), MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
         codec.flush()
         inputDone = false
@@ -269,8 +282,8 @@ class DecoderFrameSource(context: Context, asset: MediaAsset, private val callba
         currentPts = Long.MIN_VALUE
     }
 
-    private fun awaitFrame(): Boolean {
-        val until = SystemClock.elapsedRealtime() + 200
+    private fun awaitFrame(timeoutMs: Long): Boolean {
+        val until = SystemClock.elapsedRealtime() + timeoutMs
         synchronized(lock) {
             while (!frameAvailable) {
                 val left = until - SystemClock.elapsedRealtime()
@@ -293,6 +306,9 @@ class DecoderFrameSource(context: Context, asset: MediaAsset, private val callba
     }
 
     companion object {
+        /** So lange wird auf die Ankunft eines ausgegebenen Bilds in der Textur gewartet. */
+        const val FRAME_WAIT_MS = 200L
+
         /** Weiter voraus als 1,5 s: springen statt durchdekodieren. */
         const val SEEK_AHEAD_US = 1_500_000L
 
