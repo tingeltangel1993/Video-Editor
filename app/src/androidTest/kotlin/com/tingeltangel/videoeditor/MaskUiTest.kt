@@ -235,9 +235,15 @@ class MaskUiTest {
     /**
      * Anteile im Vorschaubild (echtes Bildschirmfoto, Raster): Rot, abgedunkeltes Rot (Überlagerung
      * der Maskenbearbeitung), Blau (Spur darunter), Grau (Schachbrett) und x-Schwerpunkt des Rots.
-     * [original] = jedes Pixel mit rotem Farbton, hell oder abgedunkelt (das Originalbild ist zu sehen).
+     * [original] = Anteil der Pixel mit rotem Farbton (hell oder abgedunkelt – das Originalbild ist zu
+     * sehen) unter allen Pixeln, die nicht zum Umriss/zu den Griffen gehören ([deco]: Akzentblau und
+     * Weiß). Der Umriss ist gewollt (Kontur über dem Bild); gemessen wird, ob das Bild darunter überall
+     * zu sehen ist. [blueHue] = blauer Farbton, auch unter den halbtransparenten Bildbeschriftungen.
      */
-    private data class Shot(val red: Float, val dimRed: Float, val blue: Float, val gray: Float, val redCenterX: Float, val original: Float, val other: String)
+    private data class Shot(
+        val red: Float, val dimRed: Float, val blue: Float, val gray: Float, val redCenterX: Float,
+        val original: Float, val blueHue: Float, val deco: Float, val other: String,
+    )
 
     private fun shot(label: String? = null): Shot {
         Thread.sleep(700)
@@ -248,6 +254,8 @@ class MaskUiTest {
         var blue = 0
         var gray = 0
         var hue = 0
+        var blueHue = 0
+        var deco = 0
         var all = 0
         var sumX = 0.0
         val others = HashMap<Int, Int>()
@@ -259,7 +267,11 @@ class MaskUiTest {
                 val r = (p shr 16) and 0xFF
                 val g = (p shr 8) and 0xFF
                 val bl = p and 0xFF
-                if (r > 25 && r > 2 * g + 10 && r > 2 * bl + 10) hue++
+                when {
+                    r > 25 && r > 2 * g + 10 && r > 2 * bl + 10 -> hue++
+                    bl > 25 && bl > 2 * r + 10 && bl > 2 * g + 10 -> blueHue++
+                    (bl > r + 40 && g > 70) || minOf(r, g, bl) > 170 -> deco++
+                }
                 when {
                     r > 150 && g < 90 && bl < 90 -> { red++; sumX += (x - b.left) / b.width }
                     r in 60..150 && g < 50 && bl < 50 -> dim++
@@ -278,9 +290,12 @@ class MaskUiTest {
         val other = others.entries.sortedByDescending { it.value }.take(4).joinToString { (k, c) ->
             "(${(k shr 6) * 32},${((k shr 3) and 7) * 32},${(k and 7) * 32})=${"%.3f".format(c / n)}"
         }
-        val result = Shot(red / n, dim / n, blue / n, gray / n, if (red > 0) (sumX / red).toFloat() else Float.NaN, hue / n, other)
+        val result = Shot(
+            red / n, dim / n, blue / n, gray / n, if (red > 0) (sumX / red).toFloat() else Float.NaN,
+            hue / (n - deco).coerceAtLeast(1f), blueHue / n, deco / n, other,
+        )
         if (label != null) {
-            log("$label: Rot ${"%.3f".format(result.red)}, abgedunkelt ${"%.3f".format(result.dimRed)}, Original ${"%.3f".format(result.original)}, Blau ${"%.3f".format(result.blue)}, Grau ${"%.3f".format(result.gray)}; sonst $other")
+            log("$label: Rot ${"%.3f".format(result.red)}, abgedunkelt ${"%.3f".format(result.dimRed)}, Original ${"%.3f".format(result.original)} (Umriss/Griffe ${"%.3f".format(result.deco)}), Blau ${"%.3f".format(result.blue)} (Farbton ${"%.3f".format(result.blueHue)}), Grau ${"%.3f".format(result.gray)}; sonst $other")
             TestMedia.screenshot("maske_$label".replace(' ', '_'))
         }
         return result
@@ -290,10 +305,11 @@ class MaskUiTest {
 
     private companion object {
         /**
-         * Beim Bearbeiten verdecken Umriss, Griffe und Bildbeschriftungen einen Teil des Bilds (in
-         * Lauf 166 gemessen: 3–5 %); alles andere muss rot bzw. abgedunkelt rot zu sehen sein.
+         * Erlaubte Abweichung des sichtbaren Originalbilds beim Bearbeiten gegenüber dem Ausgangsbild
+         * (Umriss und Griffe sind herausgerechnet; Rest: Kantenglättung, Bildbeschriftungen).
+         * Lauf 167 (nachgemessen auf den Bildschirmfotos): 0,976–0,991 gegenüber 0,98.
          */
-        const val EDIT_TOLERANCE = 0.09f
+        const val EDIT_TOLERANCE = 0.03f
     }
 
     @Test
@@ -459,7 +475,7 @@ class MaskUiTest {
             assertFalse(edit()!!.preview)
             preview(on = false)
             val opened = shot("geoeffnet")
-            assertTrue("Originalbild vollständig (${opened.original} von $full)", opened.original > full - 0.03f)
+            assertTrue("Originalbild vollständig (${opened.original} von $full)", opened.original > full - EDIT_TOLERANCE)
 
             // Test 2: Maske zeichnen → Originalbild bleibt vollständig sichtbar, Projekt unverändert
             tag("mask_add_rectangle")
@@ -479,7 +495,7 @@ class MaskUiTest {
             preview(on = true)
             val shown = shot("Vorschau Rot ueber Blau")
             assertTrue("nur maskierter Bereich sichtbar", shown.red in 0.3f..0.5f && shown.dimRed < 0.02f)
-            assertTrue("Spur darunter scheint durch", shown.blue > 0.45f)
+            assertTrue("Spur darunter scheint durch (${shown.blueHue})", shown.blueHue > 0.45f && shown.red + shown.blueHue > 0.9f)
             TestMedia.screenshot("98_maske_vorschau")
 
             // Test 4: Vorschau erneut antippen → zurück zur Bearbeitung
@@ -542,7 +558,7 @@ class MaskUiTest {
             val applied = masks().single()
             Thread.sleep(4_000)
             val normal = shot("uebernommen normal")
-            assertTrue("normale Vorschau mit Maske", normal.red in 0.3f..0.45f && normal.blue > 0.45f)
+            assertTrue("normale Vorschau mit Maske", normal.red in 0.3f..0.45f && normal.blueHue > 0.45f)
 
             // Test 8: vorhandene Maske bearbeiten – die alte bleibt bis zur Bestätigung aktiv
             openMaskPanel()
