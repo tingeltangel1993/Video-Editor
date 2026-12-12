@@ -311,7 +311,7 @@ class GlVideoPreview(
 
     /** Zeichnet alle Ebenen in den Framebuffer [fbo]. Liefert true, wenn jede Ebene ihr genaues Bild hat. */
     private fun render(p: Project, position: Long, isPlaying: Boolean, width: Int, height: Int, fbo: Int): Boolean =
-        timeline?.render(p, position, if (isPlaying) PLAY_BUDGET_MS else STILL_BUDGET_MS, width, height, fbo) ?: true
+        timeline?.render(p, position, if (isPlaying) PLAY_BUDGET_MS else if (retries > 0) STILL_RETRY_BUDGET_MS else STILL_BUDGET_MS, width, height, fbo) ?: true
 
     override suspend fun snapshot(positionUs: Long, width: Int, height: Int): VideoSnapshot? = suspendCancellableCoroutine { cont ->
         handler.post {
@@ -375,6 +375,13 @@ class GlVideoPreview(
         private const val TAG = "VideoPreview"
         private const val PLAY_BUDGET_MS = 30L
         private const val STILL_BUDGET_MS = TimelineRenderer.EXACT_BUDGET_MS
+        /**
+         * Folgedurchgänge eines Standbilds: mehr Zeit zum Dekodieren je Durchgang. Ein Durchgang zeichnet
+         * jedes Mal alle Ebenen mit Effekten; bei schweren Effekten auf langsamer Hardware bestünde er sonst
+         * fast nur aus Zeichnen und das genaue Bild (z. B. nach einem Rücksprung zum Schlüsselbild) käme
+         * erst nach vielen Durchgängen.
+         */
+        private const val STILL_RETRY_BUDGET_MS = 1_500L
 
         /** So oft wird ein Standbild nachdekodiert, bis jede Ebene ihr genaues Bild hat. */
         private const val MAX_STILL_RETRIES = 20

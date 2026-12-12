@@ -185,10 +185,7 @@ class DecoderFrameSource(context: Context, asset: MediaAsset, private val callba
         }
         if (pendingPts != Long.MIN_VALUE) {
             when {
-                awaitFrame(budgetMs) -> {
-                    latch(pendingPts)
-                    pendingPts = Long.MIN_VALUE
-                }
+                latchFrame(pendingPts, budgetMs) -> pendingPts = Long.MIN_VALUE
                 // Kommt es gar nicht mehr (Ausnahmefall), nach großzügiger Frist als verloren werten
                 SystemClock.elapsedRealtime() - pendingSince > PENDING_GIVE_UP_MS -> pendingPts = Long.MIN_VALUE
                 // Solange es aussteht, nicht weiterdekodieren: sonst liefe der Dekoder am Ziel vorbei
@@ -228,9 +225,7 @@ class DecoderFrameSource(context: Context, asset: MediaAsset, private val callba
             }
             synchronized(lock) { frameAvailable = false }
             codec.releaseOutputBuffer(index, true)
-            if (awaitFrame(FRAME_WAIT_MS)) {
-                latch(pts)
-            } else {
+            if (!latchFrame(pts, FRAME_WAIT_MS)) {
                 pendingPts = pts
                 pendingSince = SystemClock.elapsedRealtime()
             }
@@ -284,12 +279,36 @@ class DecoderFrameSource(context: Context, asset: MediaAsset, private val callba
         return ex.sampleTime
     }
 
-    /** Das in der SurfaceTexture eingetroffene Bild übernehmen. */
-    private fun latch(pts: Long) {
-        surfaceTexture.updateTexImage()
-        surfaceTexture.getTransformMatrix(texMatrix)
-        hasFrame = true
-        currentPts = pts
+    /**
+     * Wartet höchstens [timeoutMs], bis das ausgegebene Bild [pts] in der Textur liegt, und übernimmt es.
+     * Maßgeblich ist der Zeitstempel der SurfaceTexture (MediaCodec setzt ihn auf die pts des Bildes),
+     * nicht nur die Ankunftsmeldung: Unter Last können Meldungen verspätet oder gebündelt eintreffen,
+     * und ein früheres Bild darf nicht für das gesuchte gehalten werden. Liefert die Textur keinen
+     * Zeitstempel (0), gilt wie bisher die Meldung.
+     */
+    private fun latchFrame(pts: Long, timeoutMs: Long): Boolean {
+        val until = SystemClock.elapsedRealtime() + timeoutMs
+        while (true) {
+            val signalled = awaitFrame(minOf(20L, max(1L, until - SystemClock.elapsedRealtime())))
+            surfaceTexture.updateTexImage()
+            val stamp = surfaceTexture.timestamp / 1_000
+            val arrived = if (stamp > 0) abs(stamp - pts) <= 1_000 else signalled
+            if (arrived) {
+                surfaceTexture.getTransformMatrix(texMatrix)
+                hasFrame = true
+                currentPts = pts
+                return true
+            }
+            if (SystemClock.elapsedRealtime() >= until) {
+                // Was jetzt in der Textur liegt, ist ein früheres Bild – so auch vermerken
+                if (stamp > 0 && stamp < pts) {
+                    surfaceTexture.getTransformMatrix(texMatrix)
+                    hasFrame = true
+                    currentPts = stamp
+                }
+                return false
+            }
+        }
     }
 
     private fun seek(sourceUs: Long) {
