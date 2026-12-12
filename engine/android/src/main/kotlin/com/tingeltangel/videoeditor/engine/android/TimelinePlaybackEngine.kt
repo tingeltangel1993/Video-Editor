@@ -29,6 +29,8 @@ class TimelinePlaybackEngine(private val audio: AudioTransport? = null) : Playba
     private val _state = MutableStateFlow(PlaybackState())
     override val state: StateFlow<PlaybackState> = _state.asStateFlow()
     private var ticker: Job? = null
+    /** Zählt Start/Stopp der Wiedergabe; ein Uhr-Durchlauf schreibt nur in „seiner“ Wiedergabe. */
+    @Volatile private var generation = 0L
 
     override fun load(project: Project) {
         val duration = project.timeline.durationUs
@@ -50,6 +52,7 @@ class TimelinePlaybackEngine(private val audio: AudioTransport? = null) : Playba
         audio?.start(_state.value.positionUs)
 
         ticker?.cancel()
+        val run = ++generation
         ticker = scope.launch {
             var last = System.nanoTime()
             while (isActive) {
@@ -60,8 +63,14 @@ class TimelinePlaybackEngine(private val audio: AudioTransport? = null) : Playba
                 // Master-Uhr: hörbare Audioposition; ohne Audio die Systemzeit
                 val next = audio?.clockUs() ?: (_state.value.positionUs + elapsedUs)
                 val reachedEnd = next >= _state.value.durationUs
+                // Nur schreiben, solange diese Wiedergabe läuft: ein Durchlauf, der beim Anhalten schon
+                // gerechnet hatte, darf die Position nach Pause bzw. Sprung nicht mehr verschieben
                 _state.update {
-                    if (reachedEnd) it.copy(positionUs = it.durationUs, isPlaying = false) else it.copy(positionUs = next)
+                    when {
+                        run != generation || !it.isPlaying -> it
+                        reachedEnd -> it.copy(positionUs = it.durationUs, isPlaying = false)
+                        else -> it.copy(positionUs = next)
+                    }
                 }
                 if (reachedEnd) {
                     audio?.stop()
@@ -72,6 +81,7 @@ class TimelinePlaybackEngine(private val audio: AudioTransport? = null) : Playba
     }
 
     override fun pause() {
+        generation++
         ticker?.cancel()
         ticker = null
         val wasPlaying = _state.value.isPlaying
