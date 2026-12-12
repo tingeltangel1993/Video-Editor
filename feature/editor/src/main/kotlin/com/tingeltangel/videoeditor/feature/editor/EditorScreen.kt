@@ -351,6 +351,10 @@ fun EditorScreen(
     val videoSurface: @Composable (Modifier) -> Unit = { modifier -> VideoSurface(viewModel, modifier) }
 
     // System-Zurück (Taste oder Wischgeste vom Rand) verlässt zuerst die Einzelspur-Ansicht.
+    // Maskenbearbeitung mit unbestätigten Änderungen: Zurück fragt nach (verwerfen oder weiter bearbeiten)
+    BackHandler(enabled = state.maskEdit?.dirty == true && state.panelCategory == ToolCategory.MASK) {
+        viewModel.requestMaskLeave { viewModel.selectCategory(ToolCategory.EDIT) }
+    }
     BackHandler(enabled = state.focusedTrackId != null) { viewModel.exitFocus() }
     BackHandler(enabled = state.openEffectId != null) { viewModel.closeEffect() }
     // Zuletzt angemeldet = Vorrang: im Vorschau-Editor fragt Zurück bei offenen Änderungen nach
@@ -360,7 +364,8 @@ fun EditorScreen(
 
     val actions = remember(viewModel) {
         EditorActions(
-            onBack = onBack,
+            // Editor verlassen: unbestätigte Masken erst nachfragen
+            onBack = { viewModel.requestMaskLeave(onBack) },
             onOpenSettings = onOpenSettings,
             onExport = viewModel::export,
             onUndo = viewModel::undo,
@@ -573,6 +578,12 @@ fun EditorScreen(
                 onOccluder = viewModel::setMaskOccluder,
                 onTrack = viewModel::setMaskTrack,
                 onSeekAnchor = viewModel::seekToMaskAnchor,
+                onTogglePreview = viewModel::toggleMaskPreview,
+                onConfirm = viewModel::confirmMaskEdit,
+                onCancel = viewModel::cancelMaskEdit,
+                onLeaveContinue = viewModel::continueMaskEdit,
+                onLeaveDiscard = viewModel::cancelMaskEdit,
+                onLeaveApply = viewModel::confirmMaskEdit,
             ),
             motion = MotionActions(
                 state = viewModel.motionState,
@@ -695,6 +706,8 @@ fun EditorScreen(
             if (!state.exportOpen) ExportBanner(exportState, viewModel::openExport)
         }
     }
+    // Maskenbearbeitung verlassen ohne Übernehmen: Rückfrage
+    MaskLeaveDialog(state, actions.mask)
     // Texte und Untertitel: Bearbeitungsfenster, gemeinsamer Stil, automatische Erkennung
     state.project?.let { p ->
         state.subtitleDialogClipId?.let { id -> SubtitleEditDialog(p, id, playback.positionUs, actions.text) }

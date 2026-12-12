@@ -767,6 +767,12 @@ class ScreenshotTest {
     fun editor_mask_landscape() = editorSnap(LANDSCAPE, "editor_mask_landscape", SampleData.maskState(MaskTab.SHAPE))
 
     @Test
+    fun editor_mask_draft() = editorSnap(PORTRAIT, "editor_mask_draft", SampleData.maskDraftState(preview = false))
+
+    @Test
+    fun editor_mask_preview() = editorSnap(PORTRAIT, "editor_mask_preview", SampleData.maskDraftState(preview = true))
+
+    @Test
     fun editor_mask_empty() = editorSnap(PORTRAIT, "editor_mask_empty", SampleData.editorState(category = ToolCategory.MASK))
 
     @Test
@@ -1327,6 +1333,21 @@ private object SampleData {
             selectedMaskPoint = if (freehand) null else 2,
             maskTab = tab,
             maskTool = if (freehand) MaskTool.BRUSH else MaskTool.MOVE,
+        )
+    }
+
+    /**
+     * Maskenbearbeitung mit Entwurf: Im Projekt hat der Clip noch keine Maske, der Entwurf enthält
+     * Rechteck und abgezogene Ellipse – Bearbeiten (Umriss + Abdunklung) bzw. Vorschau (Ergebnis).
+     */
+    fun maskDraftState(preview: Boolean): EditorUiState {
+        val drafted = maskState(MaskTab.SHAPE)
+        val clip = drafted.maskClip!!
+        val draft = com.tingeltangel.videoeditor.core.model.MaskDrafts.capture(clip)
+        val committed = com.tingeltangel.videoeditor.core.model.MaskDrafts.apply(drafted.project!!.timeline, com.tingeltangel.videoeditor.core.model.MaskDraft(clip.id))!!
+        return drafted.copy(
+            project = drafted.project!!.copy(timeline = committed),
+            maskEdit = com.tingeltangel.videoeditor.feature.editor.MaskEditState(base = com.tingeltangel.videoeditor.core.model.MaskDraft(clip.id), draft = draft, preview = preview),
         )
     }
 

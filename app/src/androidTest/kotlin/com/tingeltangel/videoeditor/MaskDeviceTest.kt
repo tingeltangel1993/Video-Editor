@@ -17,6 +17,7 @@ import com.tingeltangel.videoeditor.core.model.ExportResolution
 import com.tingeltangel.videoeditor.core.model.ExportSettings
 import com.tingeltangel.videoeditor.core.model.FrameRate
 import com.tingeltangel.videoeditor.core.model.KeyframeEdits
+import com.tingeltangel.videoeditor.core.model.MaskDrafts
 import com.tingeltangel.videoeditor.core.model.MaskEdits
 import com.tingeltangel.videoeditor.core.model.MaskGeometry
 import com.tingeltangel.videoeditor.core.model.MaskMode
@@ -27,6 +28,7 @@ import com.tingeltangel.videoeditor.core.model.ProjectSettings
 import com.tingeltangel.videoeditor.core.model.Timeline
 import com.tingeltangel.videoeditor.core.model.TimelineOps
 import com.tingeltangel.videoeditor.core.model.maskAt
+import com.tingeltangel.videoeditor.core.model.sourceAt
 import com.tingeltangel.videoeditor.engine.android.AndroidMediaProbe
 import com.tingeltangel.videoeditor.engine.android.PreviewEditorEngine
 import com.tingeltangel.videoeditor.engine.android.export.AndroidExportEngine
@@ -372,6 +374,90 @@ class MaskDeviceTest {
             }
         }
         log("Gespeichert und geladen: ${loaded.timeline.findClip("r")!!.look.masks.map { "${it.name} (${it.points.size} Punkte, ${it.strokes.size} Striche)" }}")
+    }
+
+    /**
+     * Maskenbearbeitung mit Entwurf: Die Bearbeitungsansicht zeigt das vollständige Originalbild,
+     * die Maskenvorschau (Projekt + Entwurf) ist Bild für Bild identisch mit dem bestätigten,
+     * gespeicherten und neu geladenen Projekt, und der Export entspricht ihr – auch bei einer Maske,
+     * die sich von Bild zu Bild bewegt. Vor dem Bestätigen bleibt das Projekt ohne Maske.
+     */
+    @Test
+    fun draftPreviewEqualsConfirmedProjectAndExport(): Unit = runBlocking {
+        val dir = File(context.cacheDir, "mask-draft-projects").apply { deleteRecursively(); mkdirs() }
+        val repo = FileProjectRepository(dir)
+        val created = repo.createProject("Maskenentwurf", ProjectSettings())
+        val base = project().let { created.copy(timeline = it.timeline, mediaPool = it.mediaPool) }
+        // Entwurf wie im Editor: auf „Projekt + Entwurf“ rechnen, Ergebnis zurück in den Entwurf
+        var draft = MaskDrafts.capture(base.timeline.findClip("r")!!)
+        fun edit(change: (Timeline) -> Timeline?) {
+            draft = MaskDrafts.extract(change(MaskDrafts.apply(base.timeline, draft)!!)!!, "r")!!
+        }
+        edit { MaskEdits.add(it, "r", mask(MaskShape.ELLIPSE).copy(width = 0.7f, height = 0.5f)) }
+        val pos = AnimTarget.mask(AnimProperty.MASK_POSITION, "m")
+        edit { KeyframeEdits.setKey(it, "r", pos, 0, -0.45f, -0.05f) }
+        edit { KeyframeEdits.setKey(it, "r", pos, 2_000_000, 0.45f, 0.1f) }
+        assertTrue("Projekt vor dem Bestätigen ohne Maske", base.timeline.findClip("r")!!.look.masks.isEmpty())
+        val preview = base.copy(timeline = MaskDrafts.apply(base.timeline, draft)!!)
+        val editing = base.copy(timeline = MaskDrafts.editView(base.timeline, "r")!!)
+        // Bestätigen = denselben Entwurf ins Projekt schreiben, speichern, neu laden
+        val confirmed = base.copy(timeline = MaskDrafts.apply(base.timeline, draft)!!).revised()
+        repo.saveProject(confirmed)
+        val loaded = FileProjectRepository(dir).getProject(confirmed.id)!!
+        assertEquals(confirmed.timeline, loaded.timeline)
+        val times = listOf(200_000L, 1_000_000L, 1_800_000L)
+        val previews = withEngine { engine ->
+            // Bearbeiten: nur der Clip, vollständig und ohne Maske (kein Weiß der Spur darunter)
+            val original = engine.render(editing, 1_000_000)
+            var red = 0
+            for (i in original.argb.indices) if (alpha(original, i % w, i / w) > 0.9f) red++
+            log("Bearbeitungsansicht: ${"%.2f".format(red * 100f / original.argb.size)} % Originalbild")
+            assertTrue("Originalbild vollständig", red > original.argb.size * 0.995f)
+            // Normale Vorschau vor dem Bestätigen: Clip ohne Maske
+            val unconfirmed = engine.render(base, 1_000_000)
+            assertTrue("Entwurf wirkt nicht im Projekt", (0 until unconfirmed.argb.size step 7).all { alpha(unconfirmed, it % w, it / w) > 0.9f })
+            times.map { us ->
+                val shown = engine.render(preview, us)
+                val after = engine.render(loaded, us)
+                assertArrayEquals("Vorschau = bestätigtes Projekt bei $us", shown.argb, after.argb)
+                val clip = loaded.timeline.findClip("r")!!
+                val m = clip.maskAt(clip.look.masks.single(), clip.sourceAt(us))
+                assertTrue("Maske bei $us", compare(shown, MaskGeometry.tester(m), "Entwurf ${us / 1000} ms") < 0.003f)
+                shown
+            }
+        }
+        // Die Maske bewegt sich wirklich: Schwerpunkt der roten Fläche wandert nach rechts
+        val centers = previews.map { s ->
+            var sum = 0.0
+            var n = 0
+            for (y in 0 until h step 3) for (x in 0 until w step 3) if (alpha(s, x, y) > 0.5f) { sum += x; n++ }
+            sum / n
+        }
+        log("Schwerpunkt x: ${centers.map { "%.0f".format(it) }}")
+        assertTrue(centers[0] < centers[1] - 40 && centers[1] < centers[2] - 40)
+        // Export des bestätigten Projekts = Maskenvorschau
+        val settings = ExportSettings(resolution = ExportResolution.CUSTOM, customWidth = w, customHeight = h, frameRate = FrameRate.FPS_30, fileName = "Maskenentwurf Export")
+        val success = AndroidExportEngine(context, null).export(loaded, settings) as? ExportResult.Success ?: throw AssertionError("Export fehlgeschlagen")
+        val retriever = MediaMetadataRetriever()
+        retriever.setDataSource(context, Uri.parse(success.uri))
+        times.forEachIndexed { i, us ->
+            val bmp = retriever.getFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST)!!
+            val px = IntArray(w * h)
+            bmp.getPixels(px, 0, w, 0, 0, w, h)
+            var same = 0
+            var total = 0
+            for (y in 0 until h step 2) for (x in 0 until w step 2) {
+                val exported = 1f - Color.green(px[y * w + x]) / 255f
+                if (abs(exported - alpha(previews[i], x, y)) < 0.12f) same++
+                total++
+            }
+            val agree = same.toFloat() / total
+            log("Export ${us / 1000} ms: ${"%.2f".format(agree * 100)} % wie Maskenvorschau")
+            assertTrue("Export = Maskenvorschau bei $us", agree > 0.97f)
+            if (i == 1) TestMedia.saveBitmap(bmp, "mask_draft_export")
+        }
+        retriever.release()
+        runCatching { context.contentResolver.delete(Uri.parse(success.uri), null, null) }
     }
 
     @Test

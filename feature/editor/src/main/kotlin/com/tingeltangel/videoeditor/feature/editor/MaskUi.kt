@@ -1,6 +1,23 @@
 package com.tingeltangel.videoeditor.feature.editor
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.border
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -140,6 +157,16 @@ class MaskActions(
     /** Maske folgt einem Tracking des Clips (null = nicht). */
     val onTrack: (maskId: String, trackId: String?) -> Unit = { _, _ -> },
     val onSeekAnchor: (String) -> Unit = {},
+    /** Vorschau (Auge): Ergebnis ansehen bzw. zurück zur Bearbeitung. */
+    val onTogglePreview: () -> Unit = {},
+    /** Häkchen: Maske übernehmen. */
+    val onConfirm: () -> Unit = {},
+    /** Abbrechen: Entwurf verwerfen, bestätigte Maske bleibt. */
+    val onCancel: () -> Unit = {},
+    /** Rückfrage beim Verlassen: weiter bearbeiten, verwerfen, übernehmen. */
+    val onLeaveContinue: () -> Unit = {},
+    val onLeaveDiscard: () -> Unit = {},
+    val onLeaveApply: () -> Unit = {},
 )
 
 private fun shapeIcon(shape: MaskShape): ImageVector = when (shape) {
@@ -174,6 +201,7 @@ fun MaskPanel(project: Project, state: EditorUiState, playback: PlaybackState, a
             )
             return@Column
         }
+        MaskEditBar(state, mask)
         // Neue Maske
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp),
@@ -232,6 +260,101 @@ fun MaskPanel(project: Project, state: EditorUiState, playback: PlaybackState, a
             }
         }
     }
+}
+
+/** Für Gerätetests: offene Maskenbearbeitung (Entwurf, Vorschau) an der Kopfzeile des Bedienfelds. */
+val MaskEditKey = SemanticsPropertyKey<MaskEditState?>("MaskEdit")
+
+/**
+ * Kopfzeile der Maskenbearbeitung: **Vorschau** (Auge, schaltet zwischen Bearbeitung und Ergebnis),
+ * Stand des Entwurfs, **Abbrechen** (✕) und **Übernehmen** (Häkchen). Vorschau zeigt nur an,
+ * erst das Häkchen wendet die Maske auf den Clip an.
+ */
+@Composable
+private fun MaskEditBar(state: EditorUiState, mask: MaskActions) {
+    val edit = state.maskEdit
+    val preview = edit?.preview == true
+    val dirty = edit?.dirty == true
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 2.dp)
+            .semantics { set(MaskEditKey, edit) }
+            .testTag("mask_edit_bar"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val tint by animateColorAsState(if (preview) VeColors.Accent else VeColors.TextSecondary, label = "maskPreviewTint")
+        val fill by animateColorAsState(if (preview) VeColors.Accent.copy(alpha = 0.22f) else VeColors.SurfaceHigh, label = "maskPreviewFill")
+        Row(
+            Modifier
+                .height(36.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(fill)
+                .border(1.dp, if (preview) VeColors.Accent else Color.Transparent, RoundedCornerShape(18.dp))
+                .toggleable(value = preview, role = Role.Switch, onValueChange = { mask.onTogglePreview() })
+                .semantics { contentDescription = "Maskenvorschau"; stateDescription = if (preview) "Vorschau an" else "Vorschau aus" }
+                .padding(horizontal = 12.dp)
+                .testTag("mask_preview"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(if (preview) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Vorschau", style = MaterialTheme.typography.labelMedium, color = if (preview) VeColors.Accent else VeColors.TextPrimary)
+        }
+        Text(
+            when {
+                dirty -> "Entwurf · noch nicht übernommen"
+                preview -> "Ergebnis"
+                else -> "Originalbild"
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = if (dirty) VeColors.Accent else VeColors.TextTertiary,
+            maxLines = 1,
+            modifier = Modifier.weight(1f).padding(horizontal = 10.dp).testTag("mask_draft_status"),
+        )
+        IconAction(Icons.Rounded.Close, "Maskenbearbeitung abbrechen", "mask_cancel") { mask.onCancel() }
+        Spacer(Modifier.width(6.dp))
+        Box(
+            Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(VeColors.Accent)
+                .clickable(onClick = mask.onConfirm)
+                .semantics { contentDescription = "Maske übernehmen" }
+                .testTag("mask_confirm"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
+        }
+    }
+}
+
+/** Rückfrage beim Verlassen der Maskenbearbeitung mit unbestätigten Änderungen. */
+@Composable
+fun MaskLeaveDialog(state: EditorUiState, mask: MaskActions) {
+    val edit = state.maskEdit ?: return
+    if (!edit.confirmLeave) return
+    val name = state.project?.timeline?.findClip(edit.clipId)?.name
+    AlertDialog(
+        onDismissRequest = mask.onLeaveContinue,
+        modifier = Modifier.testTag("mask_leave_dialog"),
+        title = { Text("Maske nicht übernommen") },
+        text = {
+            Text(
+                (if (name != null) "Die Änderungen an der Maske von „$name“" else "Die Änderungen an der Maske") +
+                    " sind noch nicht übernommen. Verwerfen lässt die bisherige Maske unverändert.",
+            )
+        },
+        confirmButton = {
+            Row {
+                TextButton(onClick = mask.onLeaveDiscard, modifier = Modifier.testTag("mask_leave_discard")) { Text("Verwerfen") }
+                TextButton(onClick = mask.onLeaveApply, modifier = Modifier.testTag("mask_leave_apply")) { Text("Übernehmen") }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = mask.onLeaveContinue, modifier = Modifier.testTag("mask_leave_continue")) { Text("Weiter bearbeiten") }
+        },
+    )
 }
 
 @Composable
@@ -502,6 +625,11 @@ private fun MaskMapping.rotateHandle(m: ClipMask, distance: Float): Offset {
  * Über der Vorschau (Kategorie „Maske“): Umrisse aller Masken des Clips, Griffe der gewählten.
  * Ein Finger verschiebt Fläche, Punkte und Griffe, zwei Finger ändern Größe und Drehung; bei
  * Freihandmasken malen bzw. radieren Pinsel und Radierer direkt ins Bild.
+ *
+ * Bei offener Maskenbearbeitung zeigt das Bild darunter den Clip unverändert und vollständig
+ * (eingepasst, ohne Lage, Größe und Drehung des Clips); die Masken liegen als Umriss und
+ * halbtransparente Abdunklung der ausgeblendeten Bereiche darüber. In der **Vorschau** ist das Bild
+ * das echte Ergebnis – dann ohne Umrisse und ohne Bearbeitung per Finger.
  */
 @Composable
 fun BoxScope.MaskOverlay(project: Project, state: EditorUiState, playback: PlaybackState, actions: EditorActions) {
@@ -509,7 +637,18 @@ fun BoxScope.MaskOverlay(project: Project, state: EditorUiState, playback: Playb
     val clip = state.maskClip ?: return
     val position = playback.positionUs
     if (position < clip.startUs || position >= clip.endUs) return
+    val edit = state.maskEdit
+    if (edit?.preview != true) MaskEditLayer(project, state, actions, clip, position, edit)
+    // An fester Stelle, damit der Wechsel Bearbeiten ↔ Vorschau überblendet
+    if (edit != null) MaskModeBadge(preview = edit.preview)
+}
+
+/** Umrisse, Griffe, Abdunklung und Gesten der Maskenbearbeitung (nicht in der Vorschau). */
+@Composable
+private fun BoxScope.MaskEditLayer(project: Project, state: EditorUiState, actions: EditorActions, clip: Clip, position: Long, edit: MaskEditState?) {
     val look = clip.lookAt(clip.sourceAt(position))
+    // Bearbeitung: Die Vorschau zeigt das Originalbild eingepasst (siehe MaskDrafts.editView)
+    val layerTransform = if (edit != null) ClipTransform() else look.transform
     val masks = look.masks
     val selectedId = state.selectedMask?.id
     val selected = masks.firstOrNull { it.id == selectedId }
@@ -528,7 +667,7 @@ fun BoxScope.MaskOverlay(project: Project, state: EditorUiState, playback: Playb
     // In der Geste immer die aktuellen Werte
     val currentMasks by rememberUpdatedState(masks)
     val currentSelected by rememberUpdatedState(selected)
-    val currentTransform by rememberUpdatedState(look.transform)
+    val currentTransform by rememberUpdatedState(layerTransform)
     val currentTool by rememberUpdatedState(state.maskTool)
     val currentRadius by rememberUpdatedState(state.brushRadius)
     val currentPoint by rememberUpdatedState(state.selectedMaskPoint)
@@ -629,7 +768,9 @@ fun BoxScope.MaskOverlay(project: Project, state: EditorUiState, playback: Playb
             },
     ) {
         Canvas(Modifier.matchParentSize()) {
-            val map = MaskMapping(size.width, size.height, aspect, look.transform)
+            val map = MaskMapping(size.width, size.height, aspect, layerTransform)
+            // Halbtransparente Überlagerung: was die Masken ausblenden, wird abgedunkelt
+            if (edit != null) drawMaskCoverage(masks, map, aspect)
             for (m in masks) {
                 val isSelected = m.id == selectedId
                 drawMaskOutline(m, map, isSelected)
@@ -651,6 +792,42 @@ fun BoxScope.MaskOverlay(project: Project, state: EditorUiState, playback: Playb
             cursor?.let { c ->
                 drawCircle(Color.White, map.pixels(state.brushRadius), c, style = Stroke(width = 1.5.dp.toPx()))
             }
+        }
+    }
+}
+
+/** Kleine Anzeige oben links im Bild: Bearbeitung (Originalbild) oder Vorschau (Ergebnis); blendet beim Umschalten über. */
+@Composable
+private fun BoxScope.MaskModeBadge(preview: Boolean) {
+    Crossfade(
+        targetState = preview,
+        animationSpec = tween(220),
+        label = "maskMode",
+        modifier = Modifier
+            .align(Alignment.TopStart)
+            .padding(8.dp)
+            .semantics { contentDescription = "Maskenmodus"; stateDescription = if (preview) "Vorschau" else "Bearbeiten" }
+            .testTag("mask_mode_badge"),
+    ) { showing ->
+        Row(
+            Modifier
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color.Black.copy(alpha = 0.55f))
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                if (showing) Icons.Rounded.Visibility else Icons.Rounded.Gesture,
+                contentDescription = null,
+                tint = if (showing) VeColors.Accent else Color.White,
+                modifier = Modifier.size(14.dp),
+            )
+            Spacer(Modifier.width(5.dp))
+            Text(
+                if (showing) "Vorschau" else "Bearbeiten",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White,
+            )
         }
     }
 }
@@ -723,20 +900,14 @@ private fun drag(m0: ClipMask, handle: MaskHandle, map: MaskMapping, from: Offse
     }
 }
 
-private fun DrawScope.drawMaskOutline(m: ClipMask, map: MaskMapping, selected: Boolean) {
-    val accent = Color(0xFF4F8CFF)
-    val color = if (selected) accent else Color.White.copy(alpha = 0.55f)
-    val width = if (selected) 2.dp.toPx() else 1.dp.toPx()
-    val dash = if (!m.enabled || m.mode == MaskMode.SUBTRACT || m.inverted) PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 5.dp.toPx())) else null
-    if (m.shape.isFreehand) {
-        // Rahmen um das Maskenfeld (die gemalte Fläche selbst zeigt das Bild)
-        val box = MaskGeometry.box(m).map { map.toScreen(it[0], it[1]) }
-        val path = Path().apply { moveTo(box[0].x, box[0].y); box.drop(1).forEach { lineTo(it.x, it.y) }; close() }
-        drawPath(path, color.copy(alpha = if (selected) 0.8f else 0.4f), style = Stroke(width, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))))
-        return
-    }
+/** Abdunklung der Bereiche, die die Masken ausblenden (Bearbeitung über dem Originalbild). */
+private val MASK_DIM = Color(0xFF05070C).copy(alpha = 0.5f)
+
+/** Umriss einer Formmaske als Pfad in Bildschirmpunkten (null bei Freihand oder ohne Punkte). */
+private fun outlinePath(m: ClipMask, map: MaskMapping): Path? {
+    if (m.shape.isFreehand) return null
     val o = MaskGeometry.outline(m)
-    if (o.isEmpty()) return
+    if (o.isEmpty()) return null
     val path = Path()
     val start = map.toScreen(o[0], o[1])
     path.moveTo(start.x, start.y)
@@ -749,6 +920,93 @@ private fun DrawScope.drawMaskOutline(m: ClipMask, map: MaskMapping, selected: B
         i += 6
     }
     path.close()
+    return path
+}
+
+/** Deckung einer Maske (weiß) zeichnen: Formfläche bzw. Pinselstriche, Radierer löscht. */
+private fun DrawScope.drawMaskShape(m: ClipMask, map: MaskMapping) {
+    outlinePath(m, map)?.let { drawPath(it, Color.White); return }
+    for (s in MaskGeometry.strokesInLayer(m)) {
+        val r = map.pixels(s.radius)
+        val blend = if (s.erase) BlendMode.Clear else BlendMode.SrcOver
+        if (s.pointCount < 1) continue
+        if (s.pointCount == 1) {
+            drawCircle(Color.White, r, map.toScreen(s.points[0], s.points[1]), blendMode = blend)
+            continue
+        }
+        val path = Path()
+        val first = map.toScreen(s.points[0], s.points[1])
+        path.moveTo(first.x, first.y)
+        var i = 2
+        while (i + 1 < s.points.size) {
+            val p = map.toScreen(s.points[i], s.points[i + 1])
+            path.lineTo(p.x, p.y)
+            i += 2
+        }
+        drawPath(path, Color.White, style = Stroke(width = r * 2f, cap = StrokeCap.Round, join = StrokeJoin.Round), blendMode = blend)
+    }
+}
+
+/**
+ * Halbtransparente Überlagerung der Maskenbearbeitung: Die Masken werden wie in der Bildberechnung
+ * verrechnet (Reihenfolge, Hinzufügen/Abziehen/Schnittmenge, Umkehren, Deckkraft, Pinsel und
+ * Radierer; Verdeckungsmasken schneiden den Clip nicht aus), und was danach ausgeblendet wäre, wird
+ * über dem Originalbild abgedunkelt. Die weiche Kante zeigt erst die Vorschau.
+ */
+private fun DrawScope.drawMaskCoverage(masks: List<ClipMask>, map: MaskMapping, aspect: Float) {
+    val active = masks.filter { it.enabled && !it.occluder }
+    if (active.isEmpty()) return
+    val half = aspect / 2f
+    val frame = Path().apply {
+        val corners = listOf(-half to -0.5f, half to -0.5f, half to 0.5f, -half to 0.5f).map { (x, y) -> map.toScreen(x, y) }
+        moveTo(corners[0].x, corners[0].y)
+        corners.drop(1).forEach { lineTo(it.x, it.y) }
+        close()
+    }
+    val bounds = Rect(Offset.Zero, size)
+    drawIntoCanvas { canvas ->
+        // Sammelebene: weiß = sichtbar
+        canvas.saveLayer(bounds, Paint())
+        if (active.first().mode == MaskMode.SUBTRACT) drawPath(frame, Color.White)
+        for (m in active) {
+            val paint = Paint().apply {
+                blendMode = when (m.mode) {
+                    MaskMode.ADD -> BlendMode.SrcOver
+                    MaskMode.SUBTRACT -> BlendMode.DstOut
+                    MaskMode.INTERSECT -> BlendMode.DstIn
+                }
+                if (m.mode != MaskMode.INTERSECT) alpha = m.opacity.coerceIn(0f, 1f)
+            }
+            canvas.saveLayer(bounds, paint)
+            if (m.inverted) {
+                drawPath(frame, Color.White)
+                canvas.saveLayer(bounds, Paint().apply { blendMode = BlendMode.DstOut })
+                drawMaskShape(m, map)
+                canvas.restore()
+            } else {
+                drawMaskShape(m, map)
+            }
+            canvas.restore()
+        }
+        // Nur wo keine Deckung ist, bleibt die Abdunklung stehen
+        drawPath(frame, MASK_DIM, blendMode = BlendMode.SrcOut)
+        canvas.restore()
+    }
+}
+
+private fun DrawScope.drawMaskOutline(m: ClipMask, map: MaskMapping, selected: Boolean) {
+    val accent = Color(0xFF4F8CFF)
+    val color = if (selected) accent else Color.White.copy(alpha = 0.55f)
+    val width = if (selected) 2.dp.toPx() else 1.dp.toPx()
+    val dash = if (!m.enabled || m.mode == MaskMode.SUBTRACT || m.inverted) PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 5.dp.toPx())) else null
+    if (m.shape.isFreehand) {
+        // Rahmen um das Maskenfeld (die gemalte Fläche selbst zeigt das Bild)
+        val box = MaskGeometry.box(m).map { map.toScreen(it[0], it[1]) }
+        val path = Path().apply { moveTo(box[0].x, box[0].y); box.drop(1).forEach { lineTo(it.x, it.y) }; close() }
+        drawPath(path, color.copy(alpha = if (selected) 0.8f else 0.4f), style = Stroke(width, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))))
+        return
+    }
+    val path = outlinePath(m, map) ?: return
     // Dunkler Schatten für Sichtbarkeit auf hellem Bild
     drawPath(path, Color.Black.copy(alpha = 0.45f), style = Stroke(width + 2.dp.toPx(), pathEffect = dash))
     drawPath(path, color, style = Stroke(width, pathEffect = dash))

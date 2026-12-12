@@ -7,6 +7,8 @@ import com.tingeltangel.videoeditor.core.data.LutInfo
 import com.tingeltangel.videoeditor.core.data.LutRepository
 import com.tingeltangel.videoeditor.core.model.ClipLook
 import com.tingeltangel.videoeditor.core.model.ClipMask
+import com.tingeltangel.videoeditor.core.model.MaskDraft
+import com.tingeltangel.videoeditor.core.model.MaskDrafts
 import com.tingeltangel.videoeditor.core.model.MaskEdits
 import com.tingeltangel.videoeditor.core.model.SpeedEdits
 import com.tingeltangel.videoeditor.core.model.MaskShape
@@ -252,9 +254,19 @@ data class EditorUiState(
     val brushRadius: Float = 0.04f,
     val maskTab: MaskTab = MaskTab.SHAPE,
     val selectedMaskPoint: Int? = null,
+    /** Offene Maskenbearbeitung: Entwurf, Vorschau an/aus, Rückfrage beim Verlassen (null = keine). */
+    val maskEdit: MaskEditState? = null,
 ) {
-    /** Clip, dessen Masken bearbeitet werden: der erste ausgewählte Video-/Bildclip. */
-    val maskClip: Clip? get() = selectedVisualClips.firstOrNull()
+    /**
+     * Clip, dessen Masken bearbeitet werden: der erste ausgewählte Video-/Bildclip – während der
+     * Maskenbearbeitung mit den Masken des Entwurfs (das Projekt behält die bestätigten).
+     */
+    val maskClip: Clip?
+        get() {
+            val clip = selectedVisualClips.firstOrNull() ?: return null
+            val edit = maskEdit ?: return clip
+            return if (edit.clipId == clip.id) MaskDrafts.applyTo(clip, edit.draft) else clip
+        }
 
     /** Gewählte Maske (ohne Wahl die zuletzt angelegte). */
     val selectedMask: ClipMask?
@@ -666,7 +678,8 @@ class EditorViewModel(
     init {
         // Freistellung bearbeiten: durchsichtige Bereiche in der Vorschau als Schachbrett
         viewModelScope.launch {
-            _uiState.map { it.panelCategory == ToolCategory.CUTOUT && !it.playerFullscreen && it.studio == null }.distinctUntilChanged().collect { on ->
+            // Ebenso in der Maskenvorschau: außerhalb der Maske scheinen die Spuren darunter bzw. das Schachbrett durch
+            _uiState.map { (it.panelCategory == ToolCategory.CUTOUT || (it.panelCategory == ToolCategory.MASK && it.maskEdit?.preview == true)) && !it.playerFullscreen && it.studio == null }.distinctUntilChanged().collect { on ->
                 engine.video.setTransparencyGrid(on)
             }
         }
@@ -902,6 +915,9 @@ class EditorViewModel(
     fun tapClip(clipId: String?) {
         val state = _uiState.value
         val timeline = state.project?.timeline ?: return
+        // Anderen Clip wählen oder Auswahl aufheben beendet die Maskenbearbeitung: erst nachfragen
+        val editing = state.maskEdit?.clipId
+        if (editing != null && (clipId == null || clipId !in group(timeline, editing)) && guardMaskLeave { tapClip(clipId) }) return
         if (clipId == null || timeline.findClip(clipId) == null) {
             if (!state.multiSelect) clearSelection()
             _uiState.update { it.copy(selectedTransition = null, selectedKeyframes = emptySet()) }
@@ -1290,7 +1306,10 @@ class EditorViewModel(
         _uiState.update { it.copy(selectedClipIds = ClipEdits.allClipIds(timeline)) }
     }
 
-    fun clearSelection() = _uiState.update { it.copy(selectedClipIds = emptySet()) }
+    fun clearSelection() {
+        if (guardMaskLeave { clearSelection() }) return
+        _uiState.update { it.copy(selectedClipIds = emptySet()) }
+    }
 
     fun toggleMultiSelect() = _uiState.update { it.copy(multiSelect = !it.multiSelect) }
 
@@ -1318,6 +1337,8 @@ class EditorViewModel(
     }
 
     fun selectCategory(category: ToolCategory) {
+        // Maskenbearbeitung mit unbestätigten Änderungen verlassen: erst nachfragen
+        if (category != ToolCategory.MASK && _uiState.value.panelCategory == ToolCategory.MASK && guardMaskLeave { selectCategory(category) }) return
         val previous = _uiState.value.activeCategory
         _uiState.update { it.copy(activeCategory = category) }
         if (category == ToolCategory.CUTOUT && previous != ToolCategory.CUTOUT) onCutoutOpened()
@@ -1522,6 +1543,12 @@ class EditorViewModel(
         val studio = state.studio
         if (studio == null) {
             studioReference = null
+            // Maskenbearbeitung: Originalbild des Clips (Bearbeiten) bzw. Projekt mit dem Entwurf (Vorschau)
+            val edit = state.maskEdit
+            if (edit != null && state.panelCategory == ToolCategory.MASK && !state.playerFullscreen) {
+                val shown = if (edit.preview) MaskDrafts.apply(project.timeline, edit.draft) else MaskDrafts.editView(project.timeline, edit.clipId)
+                if (shown != null) return project.copy(timeline = shown)
+            }
             val clip = state.motionClip
             if (state.stabCompare != StabCompare.AFTER && state.activeCategory == ToolCategory.STABILIZE && !state.playerFullscreen && clip?.stabilization != null) {
                 // Vorher: derselbe Stand ohne Stabilisierung dieses Clips
@@ -2076,6 +2103,8 @@ class EditorViewModel(
     suspend fun waveform(asset: MediaAsset): Waveform? = media.waveforms.waveform(asset)
 
     fun undo() {
+        // Während der Maskenbearbeitung: Schritte des Entwurfs (das Projekt ändert sich erst beim Übernehmen)
+        if (undoMaskDraft(redo = false)) return
         lastCoalesceKey = null
         val project = _uiState.value.project ?: return
         val previous = undoStack.removeLastOrNull() ?: return
@@ -2084,6 +2113,7 @@ class EditorViewModel(
     }
 
     fun redo() {
+        if (undoMaskDraft(redo = true)) return
         lastCoalesceKey = null
         val project = _uiState.value.project ?: return
         val next = redoStack.removeLastOrNull() ?: return
@@ -2438,8 +2468,8 @@ class EditorViewModel(
         if (clip.look.masks.size >= ClipMask.MAX_MASKS) return message("Höchstens ${ClipMask.MAX_MASKS} Masken je Clip")
         val aspect = project.asset(clip.assetId)?.aspectRatio ?: project.settings.resolution.aspectRatio
         val mask = MaskEdits.create(shape, "mask-" + newId().take(8), aspect, clip.look.masks)
-        val result = MaskEdits.add(project.timeline, clip.id, mask) ?: return lockedMessage()
-        applyTimeline(result)
+        val result = MaskEdits.add(maskTimeline(clip) ?: return, clip.id, mask) ?: return lockedMessage()
+        applyMaskDraft(result)
         _uiState.update {
             it.copy(
                 selectedMaskId = mask.id,
@@ -2449,8 +2479,7 @@ class EditorViewModel(
             )
         }
         // Ohne Abspielkopf im Clip sieht man die Maske nicht: auf den Clip springen
-        val position = playback.value.positionUs
-        if (position < clip.startUs || position >= clip.endUs) engine.playback.seekTo(clip.startUs + minOf(1_000_000L, clip.durationUs / 3))
+        seekIntoClip(clip)
     }
 
     fun selectMask(id: String) = _uiState.update { state ->
@@ -2471,6 +2500,14 @@ class EditorViewModel(
     /** Quellzeit, an der eine Maskenänderung wirkt: Abspielkopf (im Clip gehalten). */
     private fun maskSource(clip: Clip): Long = clip.sourceAt(playheadFrame().coerceIn(clip.startUs, maxOf(clip.startUs, clip.endUs - 1)))
 
+    /** Springt in den Clip, wenn der Abspielkopf außerhalb liegt (dort wäre nichts zu sehen). */
+    private fun seekIntoClip(clip: Clip) {
+        val position = playback.value.positionUs
+        if (position >= clip.startUs && position < clip.endUs) return
+        val wanted = Timecode.snapToFrame(clip.startUs + minOf(1_000_000L, clip.durationUs / 3), frameRate)
+        engine.playback.seekTo(wanted.coerceIn(clip.startUs, (clip.endUs - 1).coerceAtLeast(clip.startUs)))
+    }
+
     /**
      * Maske ändern, wie sie am Abspielkopf aussieht. Animierte Eigenschaften bekommen dort einen
      * Keyframe, die übrigen ändern sich fest. [coalesce] fasst Regler- und Ziehbewegungen zu
@@ -2479,28 +2516,26 @@ class EditorViewModel(
     fun editMask(maskId: String, coalesce: String?, change: (ClipMask) -> ClipMask) {
         val project = _uiState.value.project ?: return
         val clip = _uiState.value.maskClip ?: return
-        val result = MaskEdits.edit(project.timeline, clip.id, maskId, maskSource(clip), keyframeTolerance, change)
+        val result = MaskEdits.edit(maskTimeline(clip) ?: return, clip.id, maskId, maskSource(clip), keyframeTolerance, change)
         if (result == null) {
             if (project.timeline.trackOf(clip.id)?.isLocked == true) lockedMessage()
             return
         }
-        applyTimeline(result, coalesce = coalesce?.let { "mask:$maskId:$it:${playheadFrame()}" })
+        applyMaskDraft(result, coalesce = coalesce?.let { "mask:$maskId:$it:${playheadFrame()}" })
     }
 
     /** Maske als Verdeckungsmaske (Vordergrund für gekoppelte Elemente) bzw. normale Maske. */
     fun setMaskOccluder(maskId: String, occluder: Boolean) {
-        val project = _uiState.value.project ?: return
         val clip = _uiState.value.maskClip ?: return
-        MaskEdits.update(project.timeline, clip.id, maskId) { it.copy(occluder = occluder) }?.let { applyTimeline(it) }
+        MaskEdits.update(maskTimeline(clip) ?: return, clip.id, maskId) { it.copy(occluder = occluder) }?.let { applyMaskDraft(it) }
         if (occluder) message("Verdeckungsmaske: schneidet nicht dieses Video aus, sondern verdeckt daran gekoppelte Texte und Grafiken")
     }
 
     /** Maske einem Tracking des Clips folgen lassen (Anker = Bild am Abspielkopf) bzw. lösen. */
     fun setMaskTrack(maskId: String, trackId: String?) {
-        val project = _uiState.value.project ?: return
         val clip = _uiState.value.maskClip ?: return
         val anchor = sourceAtPlayhead(clip)
-        MaskEdits.update(project.timeline, clip.id, maskId) { it.copy(trackId = trackId, trackAnchorUs = anchor) }?.let { applyTimeline(it) }
+        MaskEdits.update(maskTimeline(clip) ?: return, clip.id, maskId) { it.copy(trackId = trackId, trackAnchorUs = anchor) }?.let { applyMaskDraft(it) }
     }
 
     /** Zum Ankerbild einer mitgeführten Maske springen (dort wird ihre Form bearbeitet). */
@@ -2510,91 +2545,288 @@ class EditorViewModel(
         seekTo(clip.startUs + clip.timelineOffset(mask.trackAnchorUs - clip.sourceInUs))
     }
 
-    /** Keyframe einer Masken-Eigenschaft am Abspielkopf setzen bzw. entfernen. */
+    /** Keyframe einer Masken-Eigenschaft am Abspielkopf setzen bzw. entfernen (im Entwurf). */
     fun toggleMaskKeyframe(maskId: String, property: AnimProperty) {
         val clip = _uiState.value.maskClip ?: return
-        toggleKeyframe(LaneKey(clip.id, AnimTarget.mask(property, maskId).key))
+        val working = maskTimeline(clip) ?: return
+        val position = playheadFrame()
+        if (position < clip.startUs || position > clip.endUs) return message("Der Abspielkopf liegt nicht in „${clip.name}“")
+        val target = AnimTarget.mask(property, maskId)
+        val existing = KeyframeEdits.keyAt(clip, target, position, keyframeTolerance)
+        val result = if (existing != null) {
+            KeyframeEdits.remove(working, clip.id, target, setOf(existing.sourceUs))
+        } else {
+            KeyframeEdits.addAt(working, clip.id, target, position, keyframeTolerance)
+        }
+        applyMaskDraft(result ?: return lockedMessage())
     }
 
     fun duplicateMask(maskId: String) {
-        val project = _uiState.value.project ?: return
         val clip = maskClipOrMessage() ?: return
         if (clip.look.masks.size >= ClipMask.MAX_MASKS) return message("Höchstens ${ClipMask.MAX_MASKS} Masken je Clip")
         val id = "mask-" + newId().take(8)
-        applyTimeline(MaskEdits.duplicate(project.timeline, clip.id, maskId, id) ?: return lockedMessage())
+        applyMaskDraft(MaskEdits.duplicate(maskTimeline(clip) ?: return, clip.id, maskId, id) ?: return lockedMessage())
         _uiState.update { it.copy(selectedMaskId = id, selectedMaskPoint = null) }
     }
 
     fun deleteMask(maskId: String) {
-        val project = _uiState.value.project ?: return
         val clip = maskClipOrMessage() ?: return
         val name = clip.look.masks.firstOrNull { it.id == maskId }?.name ?: return
-        applyTimeline(MaskEdits.remove(project.timeline, clip.id, maskId) ?: return lockedMessage())
+        applyMaskDraft(MaskEdits.remove(maskTimeline(clip) ?: return, clip.id, maskId) ?: return lockedMessage())
         _uiState.update { it.copy(selectedMaskId = null, selectedMaskPoint = null) }
         message("„$name“ gelöscht")
     }
 
     fun moveMask(maskId: String, delta: Int) {
-        val project = _uiState.value.project ?: return
         val clip = maskClipOrMessage() ?: return
-        MaskEdits.move(project.timeline, clip.id, maskId, delta)?.let { applyTimeline(it) }
+        MaskEdits.move(maskTimeline(clip) ?: return, clip.id, maskId, delta)?.let { applyMaskDraft(it) }
     }
 
     /** Kontrollpunkt nach dem gewählten (sonst nach dem ersten) einfügen. */
     fun insertMaskPoint(maskId: String) {
-        val project = _uiState.value.project ?: return
         val clip = maskClipOrMessage() ?: return
         val mask = clip.look.masks.firstOrNull { it.id == maskId } ?: return
         if (mask.points.size >= ClipMask.MAX_POINTS) return message("Höchstens ${ClipMask.MAX_POINTS} Punkte")
         val after = (_uiState.value.selectedMaskPoint ?: 0).coerceIn(0, mask.points.lastIndex)
-        applyTimeline(MaskEdits.insertPoint(project.timeline, clip.id, maskId, after) ?: return lockedMessage())
+        applyMaskDraft(MaskEdits.insertPoint(maskTimeline(clip) ?: return, clip.id, maskId, after) ?: return lockedMessage())
         _uiState.update { it.copy(selectedMaskPoint = after + 1) }
     }
 
     fun removeMaskPoint(maskId: String) {
-        val project = _uiState.value.project ?: return
         val clip = maskClipOrMessage() ?: return
         val index = _uiState.value.selectedMaskPoint ?: return message("Tippe zuerst einen Punkt in der Vorschau an")
-        val result = MaskEdits.removePoint(project.timeline, clip.id, maskId, index) ?: return message("Eine Form braucht mindestens ${ClipMask.MIN_POINTS} Punkte")
-        applyTimeline(result)
+        val result = MaskEdits.removePoint(maskTimeline(clip) ?: return, clip.id, maskId, index) ?: return message("Eine Form braucht mindestens ${ClipMask.MIN_POINTS} Punkte")
+        applyMaskDraft(result)
         _uiState.update { it.copy(selectedMaskPoint = null) }
     }
 
     fun toggleMaskPointSmooth(maskId: String) {
-        val project = _uiState.value.project ?: return
         val clip = maskClipOrMessage() ?: return
         val index = _uiState.value.selectedMaskPoint ?: return message("Tippe zuerst einen Punkt in der Vorschau an")
-        MaskEdits.toggleSmooth(project.timeline, clip.id, maskId, index)?.let { applyTimeline(it) } ?: lockedMessage()
+        MaskEdits.toggleSmooth(maskTimeline(clip) ?: return, clip.id, maskId, index)?.let { applyMaskDraft(it) } ?: lockedMessage()
     }
 
     fun resetMaskShape(maskId: String) {
-        val project = _uiState.value.project ?: return
         val clip = maskClipOrMessage() ?: return
-        MaskEdits.resetShape(project.timeline, clip.id, maskId)?.let { applyTimeline(it) }
+        MaskEdits.resetShape(maskTimeline(clip) ?: return, clip.id, maskId)?.let { applyMaskDraft(it) }
         _uiState.update { it.copy(selectedMaskPoint = null) }
     }
 
     /** Pinselstrich (Ebenen-Koordinaten des Clips) an die Freihandmaske anfügen. */
     fun addMaskStroke(maskId: String, points: List<Float>, radius: Float, erase: Boolean) {
-        val project = _uiState.value.project ?: return
         val clip = _uiState.value.maskClip ?: return
         val mask = clip.look.masks.firstOrNull { it.id == maskId } ?: return
         if (mask.strokes.size >= ClipMask.MAX_STROKES) return message("Höchstens ${ClipMask.MAX_STROKES} Pinselstriche je Maske – lösche zuerst einige")
-        val result = MaskEdits.addStroke(project.timeline, clip.id, maskId, maskSource(clip), points, radius, erase) ?: return lockedMessage()
-        applyTimeline(result)
+        val result = MaskEdits.addStroke(maskTimeline(clip) ?: return, clip.id, maskId, maskSource(clip), points, radius, erase) ?: return lockedMessage()
+        applyMaskDraft(result)
     }
 
     fun undoMaskStroke(maskId: String) {
-        val project = _uiState.value.project ?: return
         val clip = maskClipOrMessage() ?: return
-        MaskEdits.undoStroke(project.timeline, clip.id, maskId)?.let { applyTimeline(it) } ?: message("Kein Pinselstrich vorhanden")
+        MaskEdits.undoStroke(maskTimeline(clip) ?: return, clip.id, maskId)?.let { applyMaskDraft(it) } ?: message("Kein Pinselstrich vorhanden")
     }
 
     fun clearMaskStrokes(maskId: String) {
-        val project = _uiState.value.project ?: return
         val clip = maskClipOrMessage() ?: return
         // Ohne Meldung: sie läge oben über der Vorschau, in der gleich neu gezeichnet wird
-        MaskEdits.clearStrokes(project.timeline, clip.id, maskId)?.let { applyTimeline(it) }
+        MaskEdits.clearStrokes(maskTimeline(clip) ?: return, clip.id, maskId)?.let { applyMaskDraft(it) }
+    }
+
+    // endregion
+
+    // region Maskenentwurf: Vorschau, Übernehmen, Verlassen
+
+    /** Rückgängig-Verlauf des Entwurfs (unabhängig vom Projekt-Verlauf, der erst beim Übernehmen einen Schritt bekommt). */
+    private val maskUndo = ArrayDeque<MaskDraft>()
+    private val maskRedo = ArrayDeque<MaskDraft>()
+    private var maskCoalesceKey: String? = null
+    private var maskCoalesceAt = 0L
+
+    /** Aktion, die das Verlassen ausgelöst hat – wird nach „Verwerfen“ bzw. „Übernehmen“ ausgeführt. */
+    private var maskLeaveAction: (() -> Unit)? = null
+
+    /** Clip, dessen Maskenbearbeitung gerade offen ist (Bedienfeld „Maske“), sonst null. */
+    private fun maskContext(state: EditorUiState): String? =
+        if (state.panelCategory == ToolCategory.MASK && state.studio == null) state.selectedVisualClips.firstOrNull()?.id else null
+
+    init {
+        // Bedienfeld „Maske“ geöffnet bzw. verlassen: Entwurf anlegen bzw. beenden. Wird die Bearbeitung
+        // mit unbestätigten Änderungen auf einem Weg verlassen, der nicht vorher nachgefragt hat (z. B.
+        // Auswahl eines anderen Clips), geht es zurück zum Clip und die Rückfrage erscheint.
+        viewModelScope.launch {
+            _uiState.map { maskContext(it) }.distinctUntilChanged().collect { context -> syncMaskEdit(context) }
+        }
+    }
+
+    private fun syncMaskEdit(context: String?) {
+        val state = _uiState.value
+        val edit = state.maskEdit
+        if (edit != null && edit.clipId == context) return
+        if (edit != null) {
+            val timeline = state.project?.timeline?.takeIf { it.findClip(edit.clipId) != null }
+            if (edit.dirty && timeline != null) {
+                val wantedCategory = state.activeCategory
+                val wantedSelection = state.selectedClipIds
+                maskLeaveAction = {
+                    _uiState.update { s ->
+                        val t = s.project?.timeline
+                        s.copy(activeCategory = wantedCategory, selectedClipIds = wantedSelection.filterTo(mutableSetOf()) { t?.findClip(it) != null })
+                    }
+                }
+                _uiState.update {
+                    it.copy(
+                        activeCategory = ToolCategory.MASK,
+                        selectedClipIds = group(timeline, edit.clipId),
+                        maskEdit = edit.copy(confirmLeave = true),
+                    )
+                }
+                return
+            }
+            if (edit.dirty) message("Maskenentwurf verworfen – der Clip ist nicht mehr vorhanden")
+            endMaskEdit()
+        }
+        if (context != null) beginMaskEdit(context)
+    }
+
+    /** Entwurf aus den bestätigten Masken des Clips anlegen; die Vorschau zeigt das Originalbild. */
+    private fun beginMaskEdit(clipId: String): MaskEditState? {
+        val clip = _uiState.value.project?.timeline?.findClip(clipId) ?: return null
+        val edit = MaskEditState(MaskDrafts.capture(clip))
+        clearMaskHistory()
+        _uiState.update { it.copy(maskEdit = edit, canUndo = false, canRedo = false) }
+        seekIntoClip(clip)
+        syncVideo()
+        return edit
+    }
+
+    private fun endMaskEdit() {
+        clearMaskHistory()
+        _uiState.update { it.copy(maskEdit = null, canUndo = undoStack.isNotEmpty(), canRedo = redoStack.isNotEmpty()) }
+        syncVideo()
+    }
+
+    private fun clearMaskHistory() {
+        maskUndo.clear()
+        maskRedo.clear()
+        maskCoalesceKey = null
+        maskLeaveAction = null
+    }
+
+    /** Timeline, auf der die Maskenwerkzeuge rechnen: das Projekt mit dem Entwurf des Clips. */
+    private fun maskTimeline(clip: Clip): Timeline? {
+        val state = _uiState.value
+        val project = state.project ?: return null
+        val edit = state.maskEdit?.takeIf { it.clipId == clip.id } ?: beginMaskEdit(clip.id) ?: return null
+        return MaskDrafts.apply(project.timeline, edit.draft)
+    }
+
+    /** Ergebnis eines Maskenwerkzeugs in den Entwurf übernehmen – das Projekt bleibt unverändert. */
+    private fun applyMaskDraft(result: Timeline, coalesce: String? = null) {
+        val edit = _uiState.value.maskEdit ?: return
+        val next = MaskDrafts.extract(result, edit.clipId) ?: return
+        if (next == edit.draft) return
+        val now = System.currentTimeMillis()
+        val continues = coalesce != null && coalesce == maskCoalesceKey && now - maskCoalesceAt < COALESCE_WINDOW_MS
+        if (!continues) {
+            maskUndo.addLast(edit.draft)
+            while (maskUndo.size > MAX_HISTORY) maskUndo.removeFirst()
+        }
+        maskRedo.clear()
+        maskCoalesceKey = coalesce
+        maskCoalesceAt = now
+        setMaskDraft(next)
+    }
+
+    private fun setMaskDraft(draft: MaskDraft) {
+        _uiState.update { s -> s.copy(maskEdit = s.maskEdit?.copy(draft = draft), canUndo = maskUndo.isNotEmpty(), canRedo = maskRedo.isNotEmpty()) }
+        // Bearbeiten zeigt das Originalbild (unabhängig vom Entwurf); nur die Vorschau rechnet neu
+        if (_uiState.value.maskEdit?.preview == true) syncVideo()
+    }
+
+    /** Rückgängig/Wiederholen während der Maskenbearbeitung: Schritte des Entwurfs. @return true, wenn behandelt */
+    private fun undoMaskDraft(redo: Boolean): Boolean {
+        val edit = _uiState.value.maskEdit ?: return false
+        maskCoalesceKey = null
+        val from = if (redo) maskRedo else maskUndo
+        val to = if (redo) maskUndo else maskRedo
+        val draft = from.removeLastOrNull() ?: return true
+        to.addLast(edit.draft)
+        setMaskDraft(draft)
+        return true
+    }
+
+    /** Vorschau-Knopf (Auge): zwischen Bearbeiten (Originalbild + Umriss) und Ergebnis umschalten. Der Entwurf bleibt. */
+    fun toggleMaskPreview() {
+        val edit = _uiState.value.maskEdit ?: return
+        _uiState.update { it.copy(maskEdit = edit.copy(preview = !edit.preview)) }
+        syncVideo()
+    }
+
+    /** Häkchen: Entwurf als Maske des Clips übernehmen (ein Rückgängig-Schritt, gespeichert, im Export). */
+    fun confirmMaskEdit() = finishMaskEdit(apply = true)
+
+    /** Abbrechen: Entwurf verwerfen, die bestätigte Maske bleibt unverändert. */
+    fun cancelMaskEdit() = finishMaskEdit(apply = false)
+
+    /** Rückfrage: weiter bearbeiten (nichts verlassen). */
+    fun continueMaskEdit() {
+        maskLeaveAction = null
+        _uiState.update { it.copy(maskEdit = it.maskEdit?.copy(confirmLeave = false)) }
+    }
+
+    /**
+     * Maskenbearbeitung beenden. Mit [apply] wird der Entwurf in den Clip geschrieben, sonst
+     * verworfen. Kam das Beenden aus der Rückfrage, folgt die unterbrochene Aktion (anderes
+     * Werkzeug, anderer Clip, Zurück …); sonst schließt das Bedienfeld.
+     */
+    private fun finishMaskEdit(apply: Boolean) {
+        val state = _uiState.value
+        val edit = state.maskEdit ?: return
+        val project = state.project
+        val then = maskLeaveAction
+        val changed = edit.dirty
+        clearMaskHistory()
+        _uiState.update {
+            it.copy(
+                maskEdit = null,
+                activeCategory = if (then == null && it.activeCategory == ToolCategory.MASK) ToolCategory.EDIT else it.activeCategory,
+                canUndo = undoStack.isNotEmpty(),
+                canRedo = redoStack.isNotEmpty(),
+            )
+        }
+        val result = if (apply && changed && project != null) MaskDrafts.apply(project.timeline, edit.draft) else null
+        if (result != null) {
+            lastCoalesceKey = null
+            applyTimeline(result)
+        } else {
+            syncVideo()
+        }
+        message(
+            when {
+                result != null -> "Maske übernommen"
+                apply && changed -> "Der Clip ist nicht mehr vorhanden – Maske nicht übernommen"
+                changed -> "Maskenänderungen verworfen"
+                else -> "Keine Änderungen an der Maske"
+            },
+        )
+        then?.invoke()
+    }
+
+    /**
+     * Verlassen der Maskenbearbeitung mit unbestätigten Änderungen: Rückfrage zeigen und [then]
+     * merken. @return true, wenn nachgefragt wird (dann nichts weiter tun)
+     */
+    private fun guardMaskLeave(then: () -> Unit): Boolean {
+        val edit = _uiState.value.maskEdit ?: return false
+        if (!edit.dirty) return false
+        maskLeaveAction = then
+        _uiState.update { it.copy(maskEdit = edit.copy(confirmLeave = true)) }
+        return true
+    }
+
+    /** Für Zurück und das Verlassen des Editors: bei unbestätigten Masken erst nachfragen, sonst [then]. */
+    fun requestMaskLeave(then: () -> Unit) {
+        if (!guardMaskLeave(then)) then()
     }
 
     // endregion
@@ -3076,8 +3308,9 @@ class EditorViewModel(
         _uiState.update { state ->
             state.copy(
                 project = updated,
-                canUndo = undoStack.isNotEmpty(),
-                canRedo = redoStack.isNotEmpty(),
+                // Während der Maskenbearbeitung gelten Rückgängig/Wiederholen dem Entwurf
+                canUndo = if (state.maskEdit != null) maskUndo.isNotEmpty() else undoStack.isNotEmpty(),
+                canRedo = if (state.maskEdit != null) maskRedo.isNotEmpty() else redoStack.isNotEmpty(),
                 selectedClipIds = state.selectedClipIds.filterTo(mutableSetOf()) { updated.timeline.findClip(it) != null },
                 // Wird die vergrößerte Spur gelöscht (z. B. durch Rückgängig), zurück zur Übersicht.
                 focusedTrackId = state.focusedTrackId?.takeIf { updated.timeline.track(it) != null },

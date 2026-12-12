@@ -8,6 +8,7 @@ import android.util.Log
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
@@ -32,6 +33,8 @@ import com.tingeltangel.videoeditor.core.model.AnimProperty
 import com.tingeltangel.videoeditor.core.model.AnimTarget
 import com.tingeltangel.videoeditor.core.model.Clip
 import com.tingeltangel.videoeditor.core.model.ClipMask
+import com.tingeltangel.videoeditor.core.model.MaskDraft
+import com.tingeltangel.videoeditor.core.model.MaskDrafts
 import com.tingeltangel.videoeditor.core.model.MaskGeometry
 import com.tingeltangel.videoeditor.core.model.MaskShape
 import com.tingeltangel.videoeditor.core.model.MediaAsset
@@ -41,9 +44,13 @@ import com.tingeltangel.videoeditor.core.model.TimelineOps
 import com.tingeltangel.videoeditor.core.model.keys
 import com.tingeltangel.videoeditor.core.model.maskAt
 import com.tingeltangel.videoeditor.engine.api.ProbeResult
+import com.tingeltangel.videoeditor.feature.editor.MaskEditKey
+import com.tingeltangel.videoeditor.feature.editor.MaskEditState
 import com.tingeltangel.videoeditor.feature.editor.timeline.TimelineMappingKey
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -52,10 +59,19 @@ import java.io.File
 import kotlin.math.abs
 
 /**
- * Masken per Touch in der echten App: Rechteck anlegen und an einer Ecke zum Viereck ziehen,
- * Kreis über den Seitengriff zur Ellipse ziehen, Freihand malen und radieren (Strich zurück),
- * weiche Kante und Härte, Positions-Keyframes (Maske wandert), duplizieren/löschen, Querformat,
- * App schließen und Projekt neu öffnen. Das Vorschaubild wird per Bildschirmfoto geprüft.
+ * Masken per Touch in der echten App („Maske erstellen“ mit Vorschau und Häkchen).
+ *
+ * 1. Bearbeiten: Rechteck anlegen und an einer Ecke zum Viereck ziehen, Kreis über den Seitengriff
+ *    zur Ellipse ziehen, Freihand malen und radieren (Strich zurück), weiche Kante und Härte,
+ *    Positions-Keyframes (Maske wandert), duplizieren/löschen, Querformat – alles nur im Entwurf,
+ *    dabei bleibt das Originalbild vollständig sichtbar; Häkchen übernimmt, App schließen und neu
+ *    öffnen.
+ * 2. Vorschau und Bestätigen: Vorschau-Knopf zeigt das Ergebnis (Spur darunter bzw. Schachbrett),
+ *    erneutes Antippen führt zurück, beliebig oft ohne Verlust; dynamische Maske über mehrere Bilder;
+ *    Verlassen ohne Bestätigung fragt nach und wendet nichts an; eine bestätigte Maske bleibt, bis
+ *    eine neue Bearbeitung bestätigt wird; Abbrechen löscht sie nicht.
+ *
+ * Das Vorschaubild wird per Bildschirmfoto geprüft.
  */
 @RunWith(AndroidJUnit4::class)
 class MaskUiTest {
@@ -66,7 +82,7 @@ class MaskUiTest {
     private val container get() = (TestMedia.targetContext.applicationContext as VideoEditorApplication).container
     private val context = TestMedia.targetContext
     private lateinit var projectId: String
-    private val name = "E2E Maske"
+    private var name = "E2E Maske"
 
     private fun log(line: String) = Log.i("DeviceTest", "Masken-UI: $line")
 
@@ -77,12 +93,20 @@ class MaskUiTest {
         return runBlocking { (container.mediaServices.probe.probe(Uri.fromFile(f).toString()) as? ProbeResult.Success)?.asset } ?: throw AssertionError(file)
     }
 
-    private fun seed() = runBlocking {
+    /** Rot (Clip „rot“, 6 s) auf [redTrack]; optional Blau (Clip „blau“, 0–3 s) auf V1 darunter. */
+    private fun seed(projectName: String, redTrack: String = "V1", blueBelow: Boolean = false) = runBlocking {
+        name = projectName
         val red = image("MRot.png", Color.RED)
-        val t = TimelineOps.updateTrack(Timeline.default(), "V1") { it.copy(clips = listOf(Clip("rot", red.id, "Rot", red.type, 0, 6_000_000))) }
+        var t = TimelineOps.updateTrack(Timeline.default(), redTrack) { it.copy(clips = listOf(Clip("rot", red.id, "Rot", red.type, 0, 6_000_000))) }
+        val pool = mutableListOf(red)
+        if (blueBelow) {
+            val blue = image("MBlau.png", Color.BLUE)
+            t = TimelineOps.updateTrack(t, "V1") { it.copy(clips = listOf(Clip("blau", blue.id, "Blau", blue.type, 0, 3_000_000))) }
+            pool += blue
+        }
         val repository = container.projectRepository
         val project = repository.createProject(name, ProjectSettings())
-        repository.saveProject(project.copy(timeline = t, mediaPool = listOf(red)).revised())
+        repository.saveProject(project.copy(timeline = t, mediaPool = pool).revised())
         projectId = project.id
     }
 
@@ -97,8 +121,30 @@ class MaskUiTest {
         }
     }
 
+    // region Entwurf (offene Maskenbearbeitung, über die Semantik des Bedienfelds gelesen)
+
+    private fun edit(): MaskEditState? =
+        compose.onAllNodes(hasTestTag("mask_edit_bar"), useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()?.config?.getOrNull(MaskEditKey)
+
+    private fun draft(): MaskDraft = edit()?.draft ?: throw AssertionError("Keine Maskenbearbeitung offen")
+    private fun draftMasks(): List<ClipMask> = draft().masks
+
+    /** Clip „rot“ so, wie er mit dem Entwurf aussähe (für Keyframes und Auswertung). */
+    private fun draftClip(): Clip = MaskDrafts.applyTo(stored().findClip("rot")!!, draft())
+
+    private fun waitDraft(what: String, condition: (MaskDraft) -> Boolean) {
+        try {
+            compose.waitUntil(8_000) { edit()?.draft?.let(condition) == true }
+        } catch (e: Throwable) {
+            throw AssertionError("$what – Entwurf: ${edit()?.draft}", e)
+        }
+    }
+
+    // endregion
+
     private fun ComposeTestRule.exists(matcher: SemanticsMatcher) = onAllNodes(matcher, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     private fun ComposeTestRule.waitFor(matcher: SemanticsMatcher, timeoutMs: Long = 10_000) = waitUntil(timeoutMs) { exists(matcher) }
+    private fun ComposeTestRule.waitGone(matcher: SemanticsMatcher, timeoutMs: Long = 10_000) = waitUntil(timeoutMs) { !exists(matcher) }
     private fun ComposeTestRule.bounds(tag: String): Rect = onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInWindow
 
     private fun tag(tag: String) {
@@ -131,9 +177,9 @@ class MaskUiTest {
         return Offset((seconds * pps - scrollX).toFloat(), (top + bottom) / 2f - tracks.top)
     }
 
-    private fun selectClip() {
+    private fun selectClip(trackId: String = "V1", seconds: Double = 2.0) {
         compose.mainClock.advanceTimeBy(1_000)
-        compose.onNodeWithTag("timeline_tracks").performTouchInput { click(lanePoint("V1", 2.0)) }
+        compose.onNodeWithTag("timeline_tracks").performTouchInput { click(lanePoint(trackId, seconds)) }
         compose.waitFor(hasText("1 Clip"))
     }
 
@@ -142,6 +188,30 @@ class MaskUiTest {
         compose.onNodeWithTag("timeline_ruler").performTouchInput { click(Offset(((seconds + 0.016) * pps - scrollX).toFloat(), height / 2f)) }
         compose.waitForIdle()
         Thread.sleep(500)
+    }
+
+    private fun openMaskPanel() {
+        compose.onAllNodes(hasText("Maske") and hasClickAction()).onFirst().performClick()
+        compose.waitFor(hasTestTag("mask_panel"))
+        compose.waitUntil(5_000) { edit() != null }
+    }
+
+    /** Werkzeug „Maske“ in der Leiste erneut antippen (schließt das Bedienfeld bzw. fragt nach). */
+    private fun tapMaskTool() {
+        compose.onAllNodes(hasText("Maske") and hasClickAction()).onFirst().performClick()
+        compose.waitForIdle()
+    }
+
+    private fun preview(on: Boolean) {
+        if (edit()?.preview != on) tag("mask_preview")
+        compose.waitUntil(3_000) { edit()?.preview == on }
+        val state = compose.onNodeWithTag("mask_preview", useUnmergedTree = true).fetchSemanticsNode().config[SemanticsProperties.StateDescription]
+        assertEquals(if (on) "Vorschau an" else "Vorschau aus", state)
+        compose.waitUntil(3_000) {
+            compose.onAllNodes(hasTestTag("mask_mode_badge"), useUnmergedTree = true).fetchSemanticsNodes()
+                .any { it.config.getOrNull(SemanticsProperties.StateDescription) == if (on) "Vorschau" else "Bearbeiten" }
+        }
+        Thread.sleep(400)
     }
 
     /** Ebenen-Punkt der Maske → Punkt in der Vorschau-Ebene (Bild 16:9 im Projekt 16:9: Einheit = Höhe). */
@@ -161,107 +231,140 @@ class MaskUiTest {
         Thread.sleep(300)
     }
 
-    /** Anteil roter Pixel im Vorschaubild (echtes Bildschirmfoto, Raster). */
-    private fun redFraction(): Float {
+    /**
+     * Anteile im Vorschaubild (echtes Bildschirmfoto, Raster): Rot, abgedunkeltes Rot (Überlagerung
+     * der Maskenbearbeitung), Blau (Spur darunter), Grau (Schachbrett) und x-Schwerpunkt des Rots.
+     */
+    private data class Shot(val red: Float, val dimRed: Float, val blue: Float, val gray: Float, val redCenterX: Float) {
+        /** Originalbild sichtbar: rot oder abgedunkelt rot. */
+        val original: Float get() = red + dimRed
+    }
+
+    private fun shot(): Shot {
         Thread.sleep(700)
         val b = compose.bounds("video_surface")
-        val shot = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+        val bitmap = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
         var red = 0
+        var dim = 0
+        var blue = 0
+        var gray = 0
         var all = 0
+        var sumX = 0.0
         var y = b.top + 2
         while (y < b.bottom - 2) {
             var x = b.left + 2
             while (x < b.right - 2) {
-                val p = shot.getPixel(x.toInt(), y.toInt())
-                if (((p shr 16) and 0xFF) > 150 && ((p shr 8) and 0xFF) < 90) red++
+                val p = bitmap.getPixel(x.toInt(), y.toInt())
+                val r = (p shr 16) and 0xFF
+                val g = (p shr 8) and 0xFF
+                val bl = p and 0xFF
+                when {
+                    r > 150 && g < 90 && bl < 90 -> { red++; sumX += (x - b.left) / b.width }
+                    r in 60..150 && g < 50 && bl < 50 -> dim++
+                    bl > 150 && r < 90 && g < 90 -> blue++
+                    abs(r - g) < 14 && abs(g - bl) < 14 && r in 90..175 -> gray++
+                }
                 all++
                 x += 6
             }
             y += 6
         }
-        shot.recycle()
-        return red / all.toFloat()
+        bitmap.recycle()
+        val n = all.toFloat()
+        return Shot(red / n, dim / n, blue / n, gray / n, if (red > 0) (sumX / red).toFloat() else Float.NaN)
     }
+
+    private fun redFraction(): Float = shot().red
 
     @Test
     fun masksByTouchInPreviewPanelAndAfterReopening() {
-        seed()
+        seed("E2E Maske")
         var savedMasks: List<ClipMask>
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             open()
             selectClip()
             seek(1.0)
             val full = redFraction()
-            compose.onAllNodes(hasText("Maske") and hasClickAction()).onFirst().performClick()
-            compose.waitFor(hasTestTag("mask_panel"))
+            openMaskPanel()
 
             // 1. Rechteck anlegen und an der Ecke unten rechts zum unregelmäßigen Viereck ziehen
             tag("mask_add_rectangle")
-            waitStored("Rechteck angelegt") { masks(it).singleOrNull()?.shape == MaskShape.RECTANGLE }
-            val rect = masks().single()
+            waitDraft("Rechteck angelegt") { it.masks.singleOrNull()?.shape == MaskShape.RECTANGLE }
+            val rect = draftMasks().single()
+            assertTrue("Projekt noch ohne Maske", masks().isEmpty())
+            val editing = shot()
+            log("Bearbeiten: Original ${"%.3f".format(editing.original)}, davon unverdeckt ${"%.3f".format(editing.red)}")
+            assertTrue("Originalbild vollständig sichtbar", editing.original > 0.9f)
+            preview(on = true)
             val rectRed = redFraction()
-            log("Rot ohne Maske ${"%.3f".format(full)}, Rechteck ${"%.3f".format(rectRed)}")
+            log("Rot ohne Maske ${"%.3f".format(full)}, Rechteck (Vorschau) ${"%.3f".format(rectRed)}")
             assertTrue("Rechteck maskiert (0,6 × 0,6 der Fläche)", abs(rectRed - 0.36f) < 0.06f && full > 0.9f)
+            preview(on = false)
             val corner = overlayPoint(rect, 0.5f, 0.5f)
             val b = compose.bounds("mask_overlay")
             drag(corner, corner + Offset(b.width * 0.12f, b.height * 0.15f))
-            waitStored("Ecke verschoben") { masks(it).single().points.let { p -> p[2].x > 0.6f && p[2].y > 0.6f && p[0].x == -0.5f && p[0].y == -0.5f && p[1].x == 0.5f } }
+            waitDraft("Ecke verschoben") { d -> d.masks.single().points.let { p -> p[2].x > 0.6f && p[2].y > 0.6f && p[0].x == -0.5f && p[0].y == -0.5f && p[1].x == 0.5f } }
+            assertTrue("Originalbild auch beim Anpassen vollständig", shot().original > 0.9f)
+            preview(on = true)
             val quadRed = redFraction()
-            log("Viereck: Rot ${"%.3f".format(quadRed)}, Ecke ${masks().single().points[2]}")
+            log("Viereck: Rot ${"%.3f".format(quadRed)}, Ecke ${draftMasks().single().points[2]}")
             assertTrue("größere Fläche nach dem Ziehen", quadRed > rectRed + 0.02f)
-            TestMedia.screenshot("92_maske_viereck")
+            TestMedia.screenshot("92_maske_viereck_vorschau")
+            preview(on = false)
+            TestMedia.screenshot("92_maske_viereck_bearbeiten")
 
             // 2. Kreis anlegen und am rechten Seitengriff zur Ellipse ziehen
             tag("mask_add_circle")
-            waitStored("Kreis angelegt") { masks(it).size == 2 && masks(it)[1].shape == MaskShape.CIRCLE }
-            val circle = masks()[1]
+            waitDraft("Kreis angelegt") { it.masks.size == 2 && it.masks[1].shape == MaskShape.CIRCLE }
+            val circle = draftMasks()[1]
             // Seitengriff liegt 18 dp außerhalb des Felds (der Kontrollpunkt auf der Kante bleibt frei)
             val edge = overlayPoint(circle, 0.5f, 0f) + Offset(18f * context.resources.displayMetrics.density, 0f)
             drag(edge, edge + Offset(b.width * 0.15f, 0f))
-            waitStored("Ellipse") { masks(it)[1].let { m -> m.shape == MaskShape.ELLIPSE && m.width > m.height * 1.3f } }
-            assertEquals(circle.height, masks()[1].height, 1e-4f)
+            waitDraft("Ellipse") { it.masks[1].let { m -> m.shape == MaskShape.ELLIPSE && m.width > m.height * 1.3f } }
+            assertEquals(circle.height, draftMasks()[1].height, 1e-4f)
             TestMedia.screenshot("93_maske_ellipse")
 
             // 3. Freihand: malen, zweiter Bereich, radieren, letzten Strich zurück
             tag("mask_add_freehand")
-            waitStored("Freihand angelegt") { masks(it).size == 3 && masks(it)[2].shape == MaskShape.FREEHAND }
+            waitDraft("Freihand angelegt") { it.masks.size == 3 && it.masks[2].shape == MaskShape.FREEHAND }
             compose.waitFor(hasTestTag("mask_stroke_info"))
             drag(Offset(b.width * 0.15f, b.height * 0.85f), Offset(b.width * 0.85f, b.height * 0.85f), steps = 20)
             drag(Offset(b.width * 0.1f, b.height * 0.1f), Offset(b.width * 0.1f, b.height * 0.5f), steps = 10)
-            waitStored("Zwei Pinselstriche") { masks(it)[2].strokes.size == 2 && masks(it)[2].strokes.none { s -> s.erase } }
+            waitDraft("Zwei Pinselstriche") { it.masks[2].strokes.size == 2 && it.masks[2].strokes.none { s -> s.erase } }
             tag("mask_tool_eraser")
             drag(Offset(b.width * 0.5f, b.height * 0.75f), Offset(b.width * 0.5f, b.height * 0.95f), steps = 8)
-            waitStored("Radiert") { masks(it)[2].strokes.size == 3 && masks(it)[2].strokes.last().erase }
-            val fh = masks()[2]
+            waitDraft("Radiert") { it.masks[2].strokes.size == 3 && it.masks[2].strokes.last().erase }
+            val fh = draftMasks()[2]
             // Radierte Stelle liegt wirklich in der Mitte des ersten Strichs
             assertTrue(MaskGeometry.inside(fh, -0.5f, 0.35f) && !MaskGeometry.inside(fh, 0f, 0.35f))
             TestMedia.screenshot("94_maske_freihand")
             tag("mask_stroke_undo")
-            waitStored("Strich zurück") { masks(it)[2].strokes.size == 2 }
+            waitDraft("Strich zurück") { it.masks[2].strokes.size == 2 }
             tag("mask_tool_brush")
             tag("mask_stroke_clear")
-            waitStored("Maskierung gelöscht") { masks(it)[2].strokes.isEmpty() }
+            waitDraft("Maskierung gelöscht") { it.masks[2].strokes.isEmpty() }
             drag(Offset(b.width * 0.2f, b.height * 0.2f), Offset(b.width * 0.4f, b.height * 0.25f), steps = 8)
-            waitStored("neu gezeichnet") { masks(it)[2].strokes.size == 1 }
+            waitDraft("neu gezeichnet") { it.masks[2].strokes.size == 1 }
 
             // 4. Weiche Kante und Härte am Rechteck
             tag("mask_chip_${rect.id}")
             tag("mask_tab_edge")
             setProgress("Maske weiche Kante", 30f)
             setProgress("Maske Kantenhärte", 70f)
-            waitStored("Kante") { masks(it)[0].let { m -> abs(m.feather - 0.15f) < 0.01f && abs(m.hardness - 0.7f) < 0.01f } }
+            waitDraft("Kante") { it.masks[0].let { m -> abs(m.feather - 0.15f) < 0.01f && abs(m.hardness - 0.7f) < 0.01f } }
             TestMedia.screenshot("95_maske_kante")
 
             // 5. Animation: Positions-Keyframe bei 1 s, bei 4 s Maske verschieben → zweiter Keyframe
+            val pos = AnimTarget.mask(AnimProperty.MASK_POSITION, rect.id)
             tag("mask_tab_shape")
             tag("mask_kf_pos")
-            waitStored("Keyframe 1") { it.findClip("rot")!!.keys(AnimTarget.mask(AnimProperty.MASK_POSITION, rect.id)).size == 1 }
+            waitDraft("Keyframe 1") { it.keyframes[pos.key]?.size == 1 }
             seek(4.0)
-            val m4 = stored().findClip("rot")!!.let { c -> c.maskAt(c.look.masks[0], 4_000_000) }
+            val m4 = draftClip().let { c -> c.maskAt(c.look.masks[0], 4_000_000) }
             val body = overlayPoint(m4, -0.25f, -0.25f)
             drag(body, body + Offset(-b.width * 0.15f, 0f))
-            waitStored("Keyframe 2") { it.findClip("rot")!!.keys(AnimTarget.mask(AnimProperty.MASK_POSITION, rect.id)).size == 2 }
-            val clip = stored().findClip("rot")!!
+            waitDraft("Keyframe 2") { it.keyframes[pos.key]?.size == 2 }
+            val clip = draftClip()
             val at1 = clip.maskAt(clip.look.masks[0], 1_000_000).centerX
             val at4 = clip.maskAt(clip.look.masks[0], 4_000_000).centerX
             val mid = clip.maskAt(clip.look.masks[0], 2_500_000).centerX
@@ -271,41 +374,184 @@ class MaskUiTest {
             // 6. Duplizieren und löschen
             tag("mask_chip_${circle.id}")
             tag("mask_duplicate")
-            waitStored("dupliziert") { masks(it).size == 4 }
+            waitDraft("dupliziert") { it.masks.size == 4 }
             tag("mask_delete")
-            waitStored("gelöscht") { masks(it).size == 3 }
+            waitDraft("gelöscht") { it.masks.size == 3 }
 
-            // Querformat: Bedienfeld und Vorschau-Bearbeitung bleiben erreichbar
+            // Querformat: Bedienfeld, Vorschau-Bearbeitung und Entwurf bleiben erhalten
             scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
             // Die Meldung „… gelöscht“ liegt oben über der Vorschau, bis sie verschwindet
             Thread.sleep(4_500)
             compose.waitForIdle()
             compose.waitFor(hasTestTag("mask_panel"))
             compose.waitFor(hasTestTag("mask_overlay"))
+            assertEquals(3, draftMasks().size)
             tag("mask_chip_${rect.id}")
             val lb = compose.bounds("mask_overlay")
-            val before = masks()[0]
-            val cNow = stored().findClip("rot")!!.let { c -> c.maskAt(c.look.masks[0], 4_000_000) }
+            val before = draftMasks()[0]
+            val cNow = draftClip().let { c -> c.maskAt(c.look.masks[0], 4_000_000) }
             val p = Offset(lb.width / 2f + MaskGeometry.toLayer(cNow, -0.3f, 0.3f)[0] * lb.height, lb.height / 2f + MaskGeometry.toLayer(cNow, -0.3f, 0.3f)[1] * lb.height)
             drag(p, p + Offset(0f, -lb.height * 0.1f))
-            waitStored("Querformat: verschoben") { m -> m.findClip("rot")!!.keys(AnimTarget.mask(AnimProperty.MASK_POSITION, rect.id)).any { k -> abs(k.valueY - before.centerY) > 0.05f } }
+            waitDraft("Querformat: verschoben") { d -> d.keyframes[pos.key].orEmpty().any { k -> abs(k.valueY - before.centerY) > 0.05f } }
             TestMedia.screenshot("96_maske_querformat")
             scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
             Thread.sleep(1_200)
+            compose.waitFor(hasTestTag("mask_edit_bar"))
+
+            // 7. Bis hierher nichts im Projekt – erst das Häkchen übernimmt alles
+            assertTrue("vor dem Bestätigen keine Maske gespeichert", masks().isEmpty())
+            val confirmed = draft()
+            tag("mask_confirm")
+            waitStored("übernommen") { t -> t.findClip("rot")!!.let { c -> c.look.masks == confirmed.masks && MaskDrafts.capture(c).keyframes == confirmed.keyframes } }
+            compose.waitGone(hasTestTag("mask_panel"))
             savedMasks = masks()
         }
-        // 7. App zu, Projekt neu öffnen: alle Masken wieder da
+        // 8. App zu, Projekt neu öffnen: alle Masken wieder da, die Bearbeitung beginnt mit ihnen
         val beforeReopen = stored()
         ActivityScenario.launch(MainActivity::class.java).use {
             open()
             selectClip()
             seek(1.0)
-            compose.onAllNodes(hasText("Maske") and hasClickAction()).onFirst().performClick()
-            compose.waitFor(hasTestTag("mask_panel"))
+            openMaskPanel()
             for (m in savedMasks) compose.waitFor(hasTestTag("mask_chip_${m.id}"))
+            assertEquals(savedMasks, draftMasks())
+            assertFalse(edit()!!.dirty)
             assertEquals(beforeReopen, stored())
             log("Nach dem Öffnen: ${savedMasks.map { "${it.name} ${it.displayShape.label}" }}")
             TestMedia.screenshot("97_maske_wieder_geoeffnet")
+        }
+    }
+
+    @Test
+    fun previewToggleConfirmAndLeavingWithoutConfirmation() {
+        // Rot auf V2 über Blau auf V1 (nur 0–3 s): bei 1 s scheint Blau durch, bei 4 s das Schachbrett
+        seed("E2E Maskenvorschau", redTrack = "V2", blueBelow = true)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            open()
+            selectClip("V2", 2.0)
+            seek(1.0)
+
+            // Test 1: Maskenbearbeitung öffnen → vollständiges Originalbild, Modus „Bearbeiten“
+            openMaskPanel()
+            assertFalse(edit()!!.preview)
+            preview(on = false)
+            val opened = shot()
+            log("Geöffnet: Original ${"%.3f".format(opened.original)}, Blau ${"%.3f".format(opened.blue)}")
+            assertTrue("Originalbild vollständig", opened.original > 0.95f)
+
+            // Test 2: Maske zeichnen → Originalbild bleibt vollständig sichtbar, Projekt unverändert
+            tag("mask_add_rectangle")
+            waitDraft("Rechteck") { it.masks.size == 1 }
+            val rect = draftMasks().single()
+            val b = compose.bounds("mask_overlay")
+            val corner = overlayPoint(rect, 0.5f, 0.5f)
+            drag(corner, corner + Offset(b.width * 0.05f, b.height * 0.05f))
+            waitDraft("angepasst") { it.masks.single().points[2].x > 0.55f }
+            val drawn = shot()
+            log("Gezeichnet: Original ${"%.3f".format(drawn.original)}, unverdeckt ${"%.3f".format(drawn.red)}, Blau ${"%.3f".format(drawn.blue)}")
+            assertTrue("Originalbild bleibt vollständig", drawn.original > 0.9f)
+            assertTrue("Spur darunter nicht sichtbar beim Bearbeiten", drawn.blue < 0.05f)
+            assertTrue("Projekt noch ohne Maske", masks().isEmpty())
+            TestMedia.screenshot("98_maske_bearbeiten_original")
+
+            // Test 3: Vorschau → nur der maskierte Bereich, außen die Spur darunter
+            preview(on = true)
+            val shown = shot()
+            log("Vorschau: Rot ${"%.3f".format(shown.red)}, Blau ${"%.3f".format(shown.blue)}")
+            assertTrue("nur maskierter Bereich sichtbar", shown.red in 0.3f..0.5f && shown.dimRed < 0.02f)
+            assertTrue("Spur darunter scheint durch", shown.blue > 0.45f)
+            TestMedia.screenshot("98_maske_vorschau")
+
+            // Test 4: Vorschau erneut antippen → zurück zur Bearbeitung
+            preview(on = false)
+            assertTrue("wieder Originalbild", shot().let { it.original > 0.9f && it.blue < 0.05f })
+
+            // Test 5: mehrfach umschalten – der Entwurf bleibt
+            val kept = draft()
+            repeat(4) { i -> preview(on = i % 2 == 0) }
+            assertFalse(edit()!!.preview)
+            assertEquals(kept, draft())
+            assertTrue(masks().isEmpty())
+
+            // Test 9: dynamische Maske – Keyframe bei 1 s, bei 4 s nach links verschoben
+            val pos = AnimTarget.mask(AnimProperty.MASK_POSITION, rect.id)
+            tag("mask_kf_pos")
+            waitDraft("Keyframe 1") { it.keyframes[pos.key]?.size == 1 }
+            seek(4.0)
+            val m4 = draftClip().let { c -> c.maskAt(c.look.masks[0], 4_000_000) }
+            val body = overlayPoint(m4, -0.2f, -0.2f)
+            drag(body, body + Offset(-b.width * 0.2f, 0f))
+            waitDraft("Keyframe 2") { it.keyframes[pos.key]?.size == 2 }
+            preview(on = true)
+            val late = shot()
+            seek(1.0)
+            val early = shot()
+            seek(2.5)
+            val middle = shot()
+            log("Dynamisch: Schwerpunkt x 1 s ${early.redCenterX}, 2,5 s ${middle.redCenterX}, 4 s ${late.redCenterX}; Schachbrett bei 4 s ${"%.3f".format(late.gray)}, Blau ${"%.3f".format(late.blue)}")
+            assertTrue("Maske wandert mit", early.redCenterX > middle.redCenterX + 0.03f && middle.redCenterX > late.redCenterX + 0.03f)
+            assertTrue("ohne Spur darunter: Schachbrett", late.gray > 0.3f && late.blue < 0.02f)
+            TestMedia.screenshot("98_maske_vorschau_dynamisch")
+            preview(on = false)
+
+            // Test 7: Verlassen ohne Bestätigung – anderer Clip: Rückfrage, weiter bearbeiten
+            compose.onNodeWithTag("timeline_tracks").performTouchInput { click(lanePoint("V1", 1.0)) }
+            compose.waitFor(hasTestTag("mask_leave_dialog"))
+            TestMedia.screenshot("99_maske_rueckfrage")
+            tag("mask_leave_continue")
+            compose.waitGone(hasTestTag("mask_leave_dialog"))
+            compose.waitFor(hasTestTag("mask_panel"))
+            assertEquals(2, draft().keyframes[pos.key]?.size)
+            // Werkzeug schließen: Rückfrage, verwerfen → nichts angewendet
+            tapMaskTool()
+            compose.waitFor(hasTestTag("mask_leave_dialog"))
+            tag("mask_leave_discard")
+            compose.waitGone(hasTestTag("mask_panel"))
+            Thread.sleep(4_000) // Meldung über der Vorschau verschwindet
+            assertTrue("Entwurf nicht angewendet", masks().isEmpty() && stored().findClip("rot")!!.keyframes.isEmpty())
+            assertTrue("Clip unverändert sichtbar", shot().red > 0.9f)
+
+            // Test 6: Häkchen → Maske übernommen, normale Vorschau und Projekt zeigen sie
+            openMaskPanel()
+            assertTrue(draftMasks().isEmpty())
+            tag("mask_add_rectangle")
+            waitDraft("neues Rechteck") { it.masks.size == 1 }
+            tag("mask_confirm")
+            waitStored("Häkchen übernimmt") { masks(it).size == 1 }
+            compose.waitGone(hasTestTag("mask_panel"))
+            val applied = masks().single()
+            Thread.sleep(4_000)
+            val normal = shot()
+            log("Übernommen, normale Vorschau: Rot ${"%.3f".format(normal.red)}, Blau ${"%.3f".format(normal.blue)}")
+            assertTrue("normale Vorschau mit Maske", normal.red in 0.3f..0.45f && normal.blue > 0.45f)
+
+            // Test 8: vorhandene Maske bearbeiten – die alte bleibt bis zur Bestätigung aktiv
+            openMaskPanel()
+            assertEquals(listOf(applied), draftMasks())
+            assertFalse(edit()!!.dirty)
+            assertTrue("Bearbeiten zeigt wieder das ganze Original", shot().let { it.original > 0.9f && it.blue < 0.05f })
+            tag("mask_delete")
+            waitDraft("im Entwurf gelöscht") { it.masks.isEmpty() }
+            assertEquals(listOf(applied), masks())
+            preview(on = true)
+            assertTrue("Vorschau ohne Maske: ganzer Clip", shot().red > 0.9f)
+            // Abbrechen: bestätigte Maske bleibt
+            tag("mask_cancel")
+            compose.waitGone(hasTestTag("mask_panel"))
+            assertEquals(listOf(applied), masks())
+            Thread.sleep(4_000)
+            assertTrue("bestätigte Maske weiter aktiv", shot().red in 0.3f..0.45f)
+
+            // Zurück mit unbestätigter Änderung: Rückfrage, „Übernehmen“ wendet sie an
+            openMaskPanel()
+            tag("mask_delete")
+            waitDraft("gelöscht") { it.masks.isEmpty() }
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            compose.waitFor(hasTestTag("mask_leave_dialog"))
+            assertNotNull(edit())
+            tag("mask_leave_apply")
+            waitStored("über die Rückfrage übernommen") { masks(it).isEmpty() }
+            compose.waitGone(hasTestTag("mask_panel"))
         }
     }
 }
