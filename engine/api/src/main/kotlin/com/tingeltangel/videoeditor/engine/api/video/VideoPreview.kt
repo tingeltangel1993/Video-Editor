@@ -39,6 +39,12 @@ interface VideoPreview {
      */
     fun setDraft(draft: Boolean) = Unit
 
+    /**
+     * Durchsichtige Bereiche als Schachbrett statt Schwarz zeigen (Bearbeitung der Freistellung).
+     * Nur die Vorschau – der Export bleibt unverändert.
+     */
+    fun setTransparencyGrid(on: Boolean) = Unit
+
     fun release()
 }
 

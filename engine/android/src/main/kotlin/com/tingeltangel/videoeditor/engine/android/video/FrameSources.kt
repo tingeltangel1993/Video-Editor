@@ -44,6 +44,9 @@ interface FrameSource {
      */
     fun prepare(sourceUs: Long, budgetMs: Long): Boolean
 
+    /** Quellzeit des Bilds in [texture] (µs), [Long.MIN_VALUE] = unbekannt (dann gilt die angefragte Zeit). */
+    val frameUs: Long get() = Long.MIN_VALUE
+
     fun release()
 }
 
@@ -125,6 +128,7 @@ class DecoderFrameSource(context: Context, asset: MediaAsset, private val callba
     private var frameAvailable = false
     private var hasFrame = false
     private var currentPts = Long.MIN_VALUE
+    override val frameUs: Long get() = currentPts
     /** Ausgegebenes Bild, dessen Ankunft in der Textur noch nicht gemeldet war. */
     private var pendingPts = Long.MIN_VALUE
     private var pendingSince = 0L

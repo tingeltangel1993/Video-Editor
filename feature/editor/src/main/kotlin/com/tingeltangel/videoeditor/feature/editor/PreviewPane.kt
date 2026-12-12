@@ -39,6 +39,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.geometry.Offset
@@ -97,6 +99,8 @@ fun PreviewPane(
     onFullscreen: (() -> Unit)? = null,
     /** false: randlos auf Schwarz (Vollbild-Wiedergabe) statt mit Rahmen auf dem Viewer-Hintergrund. */
     framed: Boolean = true,
+    /** Vergrößerte Ansicht (Bild und Bearbeitungs-Ebenen gemeinsam), null = normal. */
+    zoom: PreviewZoom? = null,
 ) {
     val ratio = project.settings.resolution.aspectRatio
     val layers = project.timeline.videoLayersAt(playback.positionUs)
@@ -125,8 +129,27 @@ fun PreviewPane(
                 .testTag("viewer_frame")
                 // Zuletzt ausgegebenes Bild (Position, vollständig) – Bedienungshilfen ignorieren es,
                 // Gerätetests prüfen damit, dass jeder Bildschritt wirklich ein neues Bild gerendert hat
-                .semantics { this[PreviewFrameKey] = PreviewFrameInfo(videoStats.positionUs, videoStats.settled, videoStats.framesRendered) },
+                .semantics { this[PreviewFrameKey] = PreviewFrameInfo(videoStats.positionUs, videoStats.settled, videoStats.framesRendered) }
+                .clipToBounds(),
         ) {
+          // Bild und Bearbeitungs-Ebenen (Masken, Tracking, Freistellung) werden gemeinsam vergrößert
+          Box(
+              Modifier
+                  .matchParentSize()
+                  .then(
+                      if (zoom != null && zoom.scale > 1.001f) {
+                          Modifier
+                              .graphicsLayer {
+                                  scaleX = zoom.scale
+                                  scaleY = zoom.scale
+                                  // Mittelpunkt der Ansicht → Bildmitte
+                                  translationX = (0.5f - zoom.centerX) * size.width * zoom.scale
+                                  translationY = (0.5f - zoom.centerY) * size.height * zoom.scale
+                              }
+                              .testTag("viewer_zoomed")
+                      } else Modifier,
+                  ),
+          ) {
             // Ohne GPU (Fehler beim Start) bleibt es bei Filmstreifen-Einzelbildern
             val surface = LocalVideoSurface.current.takeIf { videoStats.gpu || videoStats.error == null }
             when {
@@ -149,6 +172,8 @@ fun PreviewPane(
                 else -> ViewerMessage(Icons.Rounded.Movie, "Kein Bild an dieser Position", null)
             }
             if (showSafeAreas) SafeAreaOverlay(Modifier.matchParentSize())
+            overlay?.invoke(this)
+          }
             if (clip != null && showLabel) {
                 Text(
                     text = if (layers.size > 1) "${clip.name} · ${layers.size} Ebenen" else clip.name,
@@ -175,7 +200,6 @@ fun PreviewPane(
                     .background(Color.Black.copy(alpha = 0.6f))
                     .padding(horizontal = 5.dp, vertical = 2.dp),
             )
-            overlay?.invoke(this)
             if (onFullscreen != null && frameWidth >= 96.dp && frameHeight >= 54.dp) {
                 // Über den Bearbeitungs-Ebenen, damit der Tipp nicht vom Text-/Masken-/Tracking-Ziehen geschluckt wird
                 IconButton(
@@ -371,5 +395,22 @@ fun TransportBar(
 private fun TransportButton(icon: ImageVector, description: String, onClick: () -> Unit) {
     IconButton(onClick = onClick, modifier = Modifier.size(36.dp)) {
         Icon(icon, contentDescription = description, tint = VeColors.TextPrimary, modifier = Modifier.size(22.dp))
+    }
+}
+
+/**
+ * Vergrößerte Vorschau: [scale] ≥ 1, Mittelpunkt der Ansicht [centerX], [centerY] (normiert im
+ * Bild, 0,5 = Mitte). Nur Anzeige – das Projekt bleibt unverändert.
+ */
+data class PreviewZoom(val scale: Float = 1f, val centerX: Float = 0.5f, val centerY: Float = 0.5f) {
+    /** Mittelpunkt so begrenzt, dass die Ansicht im Bild bleibt. */
+    fun clamped(): PreviewZoom {
+        val s = scale.coerceIn(1f, MAX)
+        val half = 0.5f / s
+        return PreviewZoom(s, centerX.coerceIn(half, 1f - half), centerY.coerceIn(half, 1f - half))
+    }
+
+    companion object {
+        const val MAX = 6f
     }
 }

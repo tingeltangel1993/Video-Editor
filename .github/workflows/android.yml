@@ -18,7 +18,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
 
@@ -33,6 +33,11 @@ jobs:
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.2.12479018" "cmake;3.22.1" > /dev/null
+
+      - name: KI-Modelle der Freistellung holen (SHA-256 geprüft)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/fetch_ai_models.sh engine/android/src/main/assets/cutout
 
       - name: Unit-Tests und APKs bauen
         run: ./gradlew --no-daemon --stacktrace --continue :core:model:test :core:motion:test :core:data:test :engine:api:test assembleDebug assembleRelease assembleDebugAndroidTest
@@ -125,11 +130,11 @@ jobs:
           adb logcat -c || true
           set -o pipefail
           # Obergrenze, damit ein hängender Test nicht den ganzen Lauf (ohne Protokolle) abbrechen lässt
-          timeout 40m ./gradlew --no-daemon connectedDebugAndroidTest -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true 2>&1 | tee device-tests.log || touch device-tests-failed
+          timeout 60m ./gradlew --no-daemon connectedDebugAndroidTest -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true 2>&1 | tee device-tests.log || touch device-tests-failed
           adb shell am force-stop com.tingeltangel.videoeditor.debug || true
           mkdir -p device-screens
           adb pull /sdcard/Android/data/com.tingeltangel.videoeditor.debug/files/test-screenshots device-screens/ || true
-          adb logcat -d DeviceTest:I TestRunner:I Timeline:D ExoPlayerImpl:E VideoPreview:I Export:I Speech:I Whisper:W Fonts:I SfxPreview:I Interpolation:I System.err:W "*:E" > device-logcat.txt || true
+          adb logcat -d DeviceTest:I TestRunner:I Timeline:D ExoPlayerImpl:E VideoPreview:I Export:I Speech:I Whisper:W Fonts:I SfxPreview:I Interpolation:I Freistellung:I System.err:W "*:E" > device-logcat.txt || true
 
       - name: Release-APK prüfen (Signatur, Installation, Start)
         run: |

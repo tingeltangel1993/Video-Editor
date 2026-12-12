@@ -159,10 +159,12 @@ internal fun LandscapeFullscreenEditor(
                     TextDragOverlay(project, state, playback, actions)
                     MaskOverlay(project, state, playback, actions)
                     TrackingOverlay(project, state, playback, actions)
+                    CutoutOverlay(project, state, playback, actions)
                 },
                 saveFeedback = state.saveFeedback,
                 onSaveFeedbackShown = actions.onSaveFeedbackShown,
                 onFullscreen = actions.onOpenPlayer,
+                zoom = state.cutoutZoom,
                 padding = EditorLayout.PREVIEW_PADDING.dp,
                 modifier = Modifier
                     .fillMaxWidth()

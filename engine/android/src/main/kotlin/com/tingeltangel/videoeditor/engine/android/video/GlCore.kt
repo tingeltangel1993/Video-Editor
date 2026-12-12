@@ -167,6 +167,7 @@ class GlProgram(vertexSource: String, fragmentSource: String, private val textur
     override fun float(name: String, value: Float) = GLES30.glUniform1f(loc(name), value)
     fun int(name: String, value: Int) = GLES30.glUniform1i(loc(name), value)
     fun vec2(name: String, x: Float, y: Float) = GLES30.glUniform2f(loc(name), x, y)
+    fun vec4(name: String, x: Float, y: Float, z: Float, w: Float) = GLES30.glUniform4f(loc(name), x, y, z, w)
     override fun vec3(name: String, x: Float, y: Float, z: Float) = GLES30.glUniform3f(loc(name), x, y, z)
     fun mat4(name: String, m: FloatArray) = GLES30.glUniformMatrix4fv(loc(name), 1, false, m, 0)
     fun mat3(name: String, m: FloatArray) = GLES30.glUniformMatrix3fv(loc(name), 1, false, m, 0)

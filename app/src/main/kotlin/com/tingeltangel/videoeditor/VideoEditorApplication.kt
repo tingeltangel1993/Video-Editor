@@ -46,6 +46,10 @@ class VideoEditorApplication : Application() {
                 val projects = container.projectRepository.observeProjects().first()
                 val removed = container.sfxRepository.collectGarbage(SfxUsage.referencedUris(projects))
                 if (removed > 0) Log.i("SfxLibrary", "$removed nicht mehr verwendete SFX-Dateien entfernt")
+                // Maskendateien der KI-Freistellung, die kein Projekt mehr verwendet (gelöschte Projekte,
+                // ersetzte Berechnungen) – Projektkopien teilen sich Dateien, daher über alle Projekte
+                val masks = projects.flatMapTo(HashSet()) { com.tingeltangel.videoeditor.core.model.CutoutEdits.maskFiles(it) }
+                com.tingeltangel.videoeditor.engine.android.cutout.CutoutMaskStore.cleanUp(this@VideoEditorApplication, masks)
             }
         }
     }

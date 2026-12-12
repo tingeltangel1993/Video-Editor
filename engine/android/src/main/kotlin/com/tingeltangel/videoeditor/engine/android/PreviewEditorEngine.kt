@@ -52,8 +52,10 @@ class PreviewEditorEngine(
     override val interpolation = InterpolationBackground(context)
     override val video = GlVideoPreview(context.applicationContext, playback, luts, interpolation)
     override val motion = com.tingeltangel.videoeditor.engine.android.motion.MotionAnalyzer(context)
+    override val cutout = com.tingeltangel.videoeditor.engine.android.cutout.CutoutAnalyzer(context)
 
     override fun release() {
+        cutout.release()
         motion.release()
         video.release()
         interpolation.release()

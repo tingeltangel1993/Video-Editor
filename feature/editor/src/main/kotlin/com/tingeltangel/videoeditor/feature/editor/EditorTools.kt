@@ -55,6 +55,8 @@ enum class ToolCategory(val label: String, val icon: ImageVector) {
     SPEED("Tempo", Icons.Rounded.Speed),
     STABILIZE("Stabilisierung", Icons.Rounded.Vibration),
     TRACKING("Tracking", Icons.Rounded.GpsFixed),
+    /** Automatisches Ausschneiden (KI-Freistellung). */
+    CUTOUT("Ausschneiden (KI)", CutoutIcon),
 }
 
 /**

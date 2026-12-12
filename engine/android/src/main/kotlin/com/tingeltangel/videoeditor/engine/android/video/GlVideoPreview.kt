@@ -283,6 +283,14 @@ class GlVideoPreview(
         requestRender()
     }
 
+    @Volatile private var transparencyGrid = false
+
+    override fun setTransparencyGrid(on: Boolean) {
+        if (transparencyGrid == on) return
+        transparencyGrid = on
+        requestRender()
+    }
+
     override fun setDraft(draft: Boolean) {
         if (this.draft == draft) return
         this.draft = draft
@@ -310,8 +318,8 @@ class GlVideoPreview(
     }
 
     /** Zeichnet alle Ebenen in den Framebuffer [fbo]. Liefert true, wenn jede Ebene ihr genaues Bild hat. */
-    private fun render(p: Project, position: Long, isPlaying: Boolean, width: Int, height: Int, fbo: Int): Boolean =
-        timeline?.render(p, position, if (isPlaying) PLAY_BUDGET_MS else if (retries > 0) STILL_RETRY_BUDGET_MS else STILL_BUDGET_MS, width, height, fbo) ?: true
+    private fun render(p: Project, position: Long, isPlaying: Boolean, width: Int, height: Int, fbo: Int, grid: Boolean = transparencyGrid): Boolean =
+        timeline?.also { it.transparencyGrid = grid }?.render(p, position, if (isPlaying) PLAY_BUDGET_MS else if (retries > 0) STILL_RETRY_BUDGET_MS else STILL_BUDGET_MS, width, height, fbo) ?: true
 
     override suspend fun snapshot(positionUs: Long, width: Int, height: Int): VideoSnapshot? = suspendCancellableCoroutine { cont ->
         handler.post {
@@ -322,7 +330,7 @@ class GlVideoPreview(
                 val fb = Framebuffer(width, height)
                 try {
                     var tries = 0
-                    while (!render(p, positionUs, false, width, height, fb.fbo) && tries++ < 30) Unit
+                    while (!render(p, positionUs, false, width, height, fb.fbo, grid = false) && tries++ < 30) Unit
                     GLES30.glFinish()
                     val buffer = ByteBuffer.allocateDirect(width * height * 4).order(ByteOrder.nativeOrder())
                     fb.bind()

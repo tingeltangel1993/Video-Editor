@@ -13,3 +13,6 @@ dist/
 # Paparazzi-Referenzbilder werden in der CI erzeugt
 tools/screenshots/src/test/snapshots/
 engine/android/.ncnn/
+
+# KI-Modelle der Freistellung: lädt die CI aus dem Release ai-models-1 (SHA-256 geprüft)
+engine/android/src/main/assets/cutout/*.onnx

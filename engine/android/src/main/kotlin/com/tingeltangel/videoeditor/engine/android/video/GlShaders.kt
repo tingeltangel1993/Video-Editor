@@ -121,6 +121,98 @@ uniform vec2 uTexel;
 float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 """
 
+    /**
+     * Freistellung, Schritt 1: gespeicherte Objektmaske (8 Bit, Zeile 0 oben, über dem Ausschnitt
+     * uCrop = x0, y0, x1, y1 normiert im Quellbild, y nach unten) für jeden Ebenenpunkt abtasten.
+     * uStab: Ebenen-UV → Quell-UV (y nach unten), z. B. Stabilisierung. Außerhalb des Ausschnitts
+     * bzw. ohne sichtbares Objekt (uHas = 0) ist die Deckung 0.
+     */
+    const val CUTOUT_SAMPLE = HEADER + """
+uniform vec4 uCrop;
+uniform mat3 uStab;
+uniform int uHas;
+void main() {
+    if (uHas == 0) { fragColor = vec4(0.0); return; }
+    vec3 s = uStab * vec3(vUv.x, 1.0 - vUv.y, 1.0);
+    vec2 src = s.xy / s.z;
+    vec2 m = (src - uCrop.xy) / (uCrop.zw - uCrop.xy);
+    float a = 0.0;
+    if (m.x >= 0.0 && m.y >= 0.0 && m.x <= 1.0 && m.y <= 1.0) a = texture(uTex, m).r;
+    fragColor = vec4(a);
+}
+"""
+
+    /**
+     * Freistellung, Schritt 2: Kantenverfeinerung – gelenkte Glättung der Deckung am Originalbild
+     * uImage (gemeinsamer bilateraler Filter): Nachbarn mit ähnlicher Farbe zählen stark, so folgt
+     * die Kante den Bildkanten (Haare, Finger, Umriss) statt der groben Maske. Flächen bleiben gleich.
+     */
+    const val CUTOUT_REFINE = HEADER + """
+uniform sampler2D uImage;
+uniform float uRadius;
+uniform float uAmount;
+void main() {
+    float m0 = texture(uTex, vUv).r;
+    vec3 c0 = texture(uImage, vUv).rgb;
+    float step = uRadius / 3.0;
+    float sum = 0.0;
+    float total = 0.0;
+    float lo = 1.0;
+    float hi = 0.0;
+    for (int j = -3; j <= 3; j++) {
+        for (int i = -3; i <= 3; i++) {
+            vec2 o = vec2(float(i), float(j)) * step;
+            vec2 uv = vUv + o * uTexel;
+            float m = texture(uTex, uv).r;
+            vec3 c = texture(uImage, uv).rgb;
+            vec3 d = c - c0;
+            float w = exp(-dot(o, o) / (2.0 * uRadius * uRadius) - dot(d, d) * 60.0);
+            sum += m * w;
+            total += w;
+            lo = min(lo, m);
+            hi = max(hi, m);
+        }
+    }
+    float refined = sum / total;
+    // Nur im Kantenbereich wirken (innen/außen bleibt exakt 1/0)
+    float edge = clamp((hi - lo) * 4.0, 0.0, 1.0);
+    fragColor = vec4(mix(m0, refined, uAmount * edge));
+}
+"""
+
+    /** Freistellung, Schritt 3: Schwelle mit Übergangsbreite (Erweitern/Verkleinern, Kantenkontrast). */
+    const val CUTOUT_SHAPE = HEADER + """
+uniform float uThreshold;
+uniform float uWidth;
+void main() {
+    float m = texture(uTex, vUv).r;
+    fragColor = vec4(smoothstep(uThreshold - uWidth, uThreshold + uWidth, m));
+}
+"""
+
+    /** Schachbrett (Vorschau der Durchsichtigkeit). */
+    const val CHECKER = HEADER + """
+uniform float uCell;
+void main() {
+    vec2 c = floor(gl_FragCoord.xy / uCell);
+    float k = mod(c.x + c.y, 2.0);
+    fragColor = vec4(vec3(mix(0.42, 0.62, k)), 1.0);
+}
+"""
+
+    /** Freistellung, Schritt 4: Deckkraft und Verrechnung mit den übrigen Masken der Ebene. */
+    const val CUTOUT_FINAL = HEADER + """
+uniform sampler2D uPrev;
+uniform int uUsePrev;
+uniform float uOpacity;
+void main() {
+    float m = texture(uTex, vUv).r;
+    float c = 1.0 - uOpacity * (1.0 - m);
+    if (uUsePrev == 1) c *= texture(uPrev, vUv).r;
+    fragColor = vec4(c);
+}
+"""
+
     /** Eindimensionaler Gauß-Filter; zweimal (waagerecht, senkrecht) = Gaussian Blur. */
     const val BLUR = HEADER + """
 uniform vec2 uDir;

@@ -381,6 +381,42 @@ class ScreenshotTest {
     @Test
     fun editor_tracking_panel() = editorSnap(PORTRAIT, "editor_tracking_panel", SampleData.trackingState())
 
+    // Automatisches Ausschneiden (1.15.0)
+    private fun cutoutSnap(name: String, state: EditorUiState, status: com.tingeltangel.videoeditor.engine.api.video.CutoutState, device: DeviceConfig = PORTRAIT) = snap(device, name) {
+        val actions = EditorActions(cutout = com.tingeltangel.videoeditor.feature.editor.CutoutActions(state = kotlinx.coroutines.flow.MutableStateFlow(status), available = true))
+        EditorContent(state, SampleData.playback, actions, SnackbarHostState(), MediaSamples.timelineMedia(SampleData.multitrack))
+    }
+
+    @Test
+    fun editor_cutout_candidates() {
+        val st = SampleData.cutoutCandidatesState()
+        cutoutSnap("editor_cutout_candidates", st, com.tingeltangel.videoeditor.engine.api.video.CutoutState.Finished(st.motionClip!!.id, com.tingeltangel.videoeditor.engine.api.video.CutoutPhase.DETECTING, com.tingeltangel.videoeditor.engine.api.video.CutoutOutcome.DONE, "3 Objekte erkannt", 1, 90f))
+    }
+
+    @Test
+    fun editor_cutout_running() {
+        val st = SampleData.cutoutState(analyzed = false)
+        val w = 80; val h = 120
+        val argb = IntArray(w * h) { i ->
+            val x = i % w; val y = i / w
+            val inside = (x - 40) * (x - 40) / 400f + (y - 30) * (y - 30) / 220f < 1f || (x in 22..58 && y in 40..118)
+            if (inside) 0xFFD8C8A8.toInt() else if (((x / 8) + (y / 8)) % 2 == 0) 0xFFCDCDCD.toInt() else 0xFFA0A0A0.toInt()
+        }
+        cutoutSnap("editor_cutout_running", st, com.tingeltangel.videoeditor.engine.api.video.CutoutState.Running(st.motionClip!!.id, com.tingeltangel.videoeditor.engine.api.video.CutoutPhase.ANALYZING, 17, 45, 640f, 1_000_000, com.tingeltangel.videoeditor.engine.api.video.CutoutPreview(w, h, argb, 1_000_000)))
+    }
+
+    @Test
+    fun editor_cutout_done() {
+        val st = SampleData.cutoutState(analyzed = true)
+        cutoutSnap("editor_cutout_done", st, com.tingeltangel.videoeditor.engine.api.video.CutoutState.Finished(st.motionClip!!.id, com.tingeltangel.videoeditor.engine.api.video.CutoutPhase.ANALYZING, com.tingeltangel.videoeditor.engine.api.video.CutoutOutcome.DONE, "Freistellung fertig", 45, 640f))
+    }
+
+    @Test
+    fun editor_cutout_landscape() {
+        val st = SampleData.cutoutCandidatesState()
+        cutoutSnap("editor_cutout_landscape", st, com.tingeltangel.videoeditor.engine.api.video.CutoutState.Idle, LANDSCAPE)
+    }
+
     @Test
     fun editor_player_fullscreen() = editorSnap(LANDSCAPE, "editor_player_fullscreen", SampleData.editorState().copy(playerFullscreen = true))
 
@@ -1213,6 +1249,36 @@ private object SampleData {
             it.copy(strength = 0.75f, analysis = analysis)
         }!!
         return base.copy(project = base.project!!.copy(timeline = timeline))
+    }
+
+    /** Bedienfeld „Ausschneiden“ mit erkannten Objekten im Bild am Abspielkopf. */
+    fun cutoutCandidatesState(): EditorUiState {
+        val base = editorState(category = ToolCategory.CUTOUT)
+        val clip = base.motionClip!!
+        val us = clip.sourceInUs + (playback.positionUs - clip.startUs)
+        fun cand(cat: com.tingeltangel.videoeditor.core.model.CutoutCategory, label: String, cls: Int, box: List<Float>, conf: Float) =
+            com.tingeltangel.videoeditor.engine.api.video.CutoutCandidate(com.tingeltangel.videoeditor.core.model.CutoutTarget(cat, label, cls, us, box), conf)
+        val candidates = listOf(
+            cand(com.tingeltangel.videoeditor.core.model.CutoutCategory.PERSON, "Person 1", 0, listOf(0.18f, 0.22f, 0.34f, 0.95f), 0.91f),
+            cand(com.tingeltangel.videoeditor.core.model.CutoutCategory.PERSON, "Person 2", 0, listOf(0.55f, 0.3f, 0.68f, 0.92f), 0.84f),
+            cand(com.tingeltangel.videoeditor.core.model.CutoutCategory.HEAD, "Kopf von Person 1", 0, listOf(0.18f, 0.22f, 0.34f, 0.95f), 0.82f),
+            cand(com.tingeltangel.videoeditor.core.model.CutoutCategory.ANIMAL, "Hund", 16, listOf(0.72f, 0.66f, 0.9f, 0.93f), 0.77f),
+        )
+        return base.copy(cutoutCandidates = candidates, cutoutCandidatesUs = us, cutoutCandidatesClip = clip.id)
+    }
+
+    /** Gewählte Person, wahlweise berechnet (mit Korrektur und angepassten Kanten). */
+    fun cutoutState(analyzed: Boolean): EditorUiState {
+        val base = editorState(category = ToolCategory.CUTOUT)
+        val clip = base.motionClip!!
+        val target = com.tingeltangel.videoeditor.core.model.CutoutTarget(com.tingeltangel.videoeditor.core.model.CutoutCategory.PERSON, "Person 1", 0, clip.sourceInUs, listOf(0.18f, 0.22f, 0.34f, 0.95f))
+        var t = com.tingeltangel.videoeditor.core.model.CutoutEdits.select(base.project!!.timeline, clip.id, target)!!
+        if (analyzed) {
+            t = com.tingeltangel.videoeditor.core.model.CutoutEdits.setAnalysis(t, clip.id, com.tingeltangel.videoeditor.core.model.CutoutAnalysis("cut-demo.vecm", clip.assetId, clip.sourceInUs, clip.sourceInUs + clip.sourceDurationUs, 45, lostFrames = 2, msPerFrame = 640f))!!
+            t = com.tingeltangel.videoeditor.core.model.CutoutEdits.addStroke(t, clip.id, com.tingeltangel.videoeditor.core.model.CutoutStroke("s", clip.sourceInUs, false, 0.03f, listOf(0.3f, 0.3f, 0.32f, 0.31f)))!!
+            t = com.tingeltangel.videoeditor.core.model.CutoutEdits.setSettings(t, clip.id, com.tingeltangel.videoeditor.core.model.CutoutSettings(feather = 0.25f, grow = -0.1f))!!
+        }
+        return base.copy(project = base.project!!.copy(timeline = t), cutoutTool = if (analyzed) com.tingeltangel.videoeditor.feature.editor.CutoutTool.REMOVE else com.tingeltangel.videoeditor.feature.editor.CutoutTool.SELECT)
     }
 
     /** Zwei Tracking-Ergebnisse (Fläche verfolgt, Punkt noch nicht) im Bedienfeld „Tracking“. */

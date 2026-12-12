@@ -1,6 +1,8 @@
 package com.tingeltangel.videoeditor.engine.api
 
+import com.tingeltangel.videoeditor.engine.api.video.CutoutEngine
 import com.tingeltangel.videoeditor.engine.api.video.FrameInterpolationEngine
+import com.tingeltangel.videoeditor.engine.api.video.NoCutoutEngine
 import com.tingeltangel.videoeditor.engine.api.video.MotionEngine
 import com.tingeltangel.videoeditor.engine.api.video.NoMotionEngine
 import com.tingeltangel.videoeditor.engine.api.video.NoFrameInterpolation
@@ -30,6 +32,9 @@ interface EditorEngine {
 
     /** Bewegungsanalyse für Stabilisierung und Motion Tracking (im Hintergrund). */
     val motion: MotionEngine get() = NoMotionEngine
+
+    /** Automatisches Ausschneiden per KI (im Hintergrund). */
+    val cutout: CutoutEngine get() = NoCutoutEngine
 
     fun release()
 }

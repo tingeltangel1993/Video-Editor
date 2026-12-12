@@ -128,6 +128,8 @@ enum class ToolbarItem(
     SPEED("Tempo", Icons.Rounded.Speed, ToolCategory.SPEED),
     STABILIZE("Stabilisierung", Icons.Rounded.Vibration, ToolCategory.STABILIZE),
     TRACKING("Tracking", Icons.Rounded.GpsFixed, ToolCategory.TRACKING),
+    /** KI-Freistellung: Person mit gestricheltem Umriss und Funken (nicht mit Stabilisierung/Tracking verwechselbar). */
+    CUTOUT("KI-Ausschneiden", CutoutIcon, ToolCategory.CUTOUT),
 
     // Tonclip
     VOLUME("Lautstärke", Icons.AutoMirrored.Rounded.VolumeUp, ToolCategory.AUDIO, AudioTab.CLIP),
@@ -158,6 +160,7 @@ fun toolbarItems(state: EditorUiState, kind: SelectionKind = state.selectionKind
         // Stabilisierung nur für Video; Tracking auch für Bilder (Kopplung an ein Tracking)
         if (state.motionClip != null) add(ToolbarItem.STABILIZE)
         add(ToolbarItem.TRACKING)
+        if (state.motionClip != null) add(ToolbarItem.CUTOUT)
     }
     SelectionKind.AUDIO -> listOf(ToolbarItem.CUT, ToolbarItem.VOLUME, ToolbarItem.AUDIO_FX, ToolbarItem.KEYFRAMES, ToolbarItem.SPEED)
     SelectionKind.TEXT -> buildList {
@@ -389,6 +392,7 @@ private fun PanelContent(panel: ToolCategory, project: Project, state: EditorUiS
         ToolCategory.SPEED -> SpeedPanel(project, state, actions, modifier)
         ToolCategory.STABILIZE -> StabilizePanel(project, state, actions, modifier)
         ToolCategory.TRACKING -> TrackingPanel(project, state, playback, actions, modifier)
+        ToolCategory.CUTOUT -> CutoutPanel(project, state, actions, modifier)
         ToolCategory.EDIT -> Unit
     }
 }

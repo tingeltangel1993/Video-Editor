@@ -15,6 +15,7 @@ import com.tingeltangel.videoeditor.core.model.Mat3
 import com.tingeltangel.videoeditor.core.model.StabilizationSolver
 import com.tingeltangel.videoeditor.core.model.TrackingGeometry
 import com.tingeltangel.videoeditor.core.model.sourceAt
+import com.tingeltangel.videoeditor.engine.android.cutout.CutoutMaskStore
 import com.tingeltangel.videoeditor.engine.android.vfi.FrameInterpolator
 import com.tingeltangel.videoeditor.engine.android.vfi.InterpolationBackground
 import com.tingeltangel.videoeditor.engine.api.video.InterpolationTiming
@@ -36,6 +37,10 @@ class TimelineRenderer(
 ) {
     val compositor = VideoCompositor(luts)
     private val texts = TextLayers(context)
+
+    init {
+        CutoutMaskStore.init(context)
+    }
 
     /** Texte/Untertitel im letzten Bild. */
     val lastTextCount: Int get() = texts.lastCount
@@ -78,6 +83,7 @@ class TimelineRenderer(
         GLES30.glViewport(0, 0, width, height)
         GLES30.glClearColor(0f, 0f, 0f, 1f)
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
+        if (transparencyGrid) comp.drawChecker(width, height, fbo)
         var settled = true
         lastFrameComplete = true
         val now = ++tick
@@ -116,17 +122,22 @@ class TimelineRenderer(
                         stab = stabilization(plan.clip, plan.sourceUs),
                         motion = linkedMotion(p, plan.clip, positionUs, width, height),
                         occlusion = occlusion?.texture ?: 0,
+                        cutout = cutoutFor(plan.clip, source, plan.sourceUs),
                     )
                     occlusion?.let { comp.recycleOcclusion(it) }
                 }
                 is LayerPlan.Blend -> {
+                    val fromSource = plan.from?.let { prepared(it, plan.fromSourceUs) }
                     val from = VideoCompositor.BlendSide(
-                        plan.from?.let { prepared(it, plan.fromSourceUs) }, plan.from?.lookAt(plan.fromSourceUs) ?: ClipLook(), plan.fromBlack,
+                        fromSource, plan.from?.lookAt(plan.fromSourceUs) ?: ClipLook(), plan.fromBlack,
                         plan.from?.let { stabilization(it, plan.fromSourceUs) }, plan.from?.let { linkedMotion(p, it, positionUs, width, height) },
+                        plan.from?.let { c -> fromSource?.let { cutoutFor(c, it, plan.fromSourceUs) } },
                     )
+                    val toSource = plan.to?.let { prepared(it, plan.toSourceUs) }
                     val to = VideoCompositor.BlendSide(
-                        plan.to?.let { prepared(it, plan.toSourceUs) }, plan.to?.lookAt(plan.toSourceUs) ?: ClipLook(), plan.toBlack,
+                        toSource, plan.to?.lookAt(plan.toSourceUs) ?: ClipLook(), plan.toBlack,
                         plan.to?.let { stabilization(it, plan.toSourceUs) }, plan.to?.let { linkedMotion(p, it, positionUs, width, height) },
+                        plan.to?.let { c -> toSource?.let { cutoutFor(c, it, plan.toSourceUs) } },
                     )
                     comp.drawTransition(from, to, plan.resolved, plan.progress, width, height, fbo, frameIndex)
                 }
@@ -147,6 +158,27 @@ class TimelineRenderer(
 
     private fun stabilization(clip: Clip, sourceUs: Long): Mat3? =
         if (stabilizationEnabled) StabilizationSolver.sourceMatrix(clip.stabilization, sourceUs) else null
+
+    /** Vorschau: durchsichtige Bereiche als Schachbrett (nur Bearbeitung der Freistellung). */
+    var transparencyGrid = false
+
+    /** Freistellung im Bild anzeigen (false = Vorher-Ansicht beim Bearbeiten). Export: immer true. */
+    var cutoutEnabled = true
+
+    /**
+     * Objektmaske eines Clips für das gerade dekodierte Bild: die gespeicherte Maske mit der
+     * Quellzeit am nächsten am tatsächlichen Bild ([FrameSource.frameUs]) – bildgenau, auch bei
+     * Tempoänderungen. null = keine (aktive) Freistellung.
+     */
+    private fun cutoutFor(clip: Clip, source: FrameSource, sourceUs: Long): VideoCompositor.CutoutLayer? {
+        val cutout = clip.cutout?.takeIf { it.isActive && cutoutEnabled } ?: return null
+        val analysis = cutout.analysis ?: return null
+        val us = source.frameUs.takeIf { it != Long.MIN_VALUE } ?: sourceUs
+        // Bildabstand der Analyse: weiter entfernte Bilder wurden nicht berechnet (abgebrochen)
+        val spacing = if (analysis.frameCount > 1) (analysis.endUs - analysis.startUs) / (analysis.frameCount - 1) else 1_000_000L
+        val (key, frame) = CutoutMaskStore.frame(analysis.maskFile, us, spacing * 3 / 4 + 2_000) ?: return null
+        return VideoCompositor.CutoutLayer(key, frame.crop, frame.mask, cutout.settings)
+    }
 
     private fun linkedMotion(p: Project, clip: Clip, positionUs: Long, width: Int, height: Int): Mat3? =
         if (clip.trackLink == null) null else TrackingGeometry.linkedMotion(p, clip, positionUs, width.toFloat(), height.toFloat())

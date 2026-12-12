@@ -290,6 +290,8 @@ class EditorActions(
     val mask: MaskActions = MaskActions(),
     /** Stabilisierung, Motion Tracking, Kopplung. */
     val motion: MotionActions = MotionActions(),
+    /** Automatisches Ausschneiden (KI-Freistellung). */
+    val cutout: CutoutActions = CutoutActions(),
 )
 
 @Composable
@@ -593,6 +595,24 @@ fun EditorScreen(
                 onLinkOcclusion = viewModel::setLinkOcclusion,
                 onReanchor = viewModel::reanchorLink,
                 onUnlink = viewModel::unlink,
+            ),
+            cutout = CutoutActions(
+                state = viewModel.cutoutState,
+                available = viewModel.cutoutAvailable,
+                onDetect = viewModel::detectCutoutObjects,
+                onSelectCandidate = viewModel::selectCutoutCandidate,
+                onTapSelect = viewModel::selectCutoutAt,
+                onAnalyze = viewModel::analyzeCutout,
+                onStop = viewModel::stopCutout,
+                onSettings = { coalesce, change -> viewModel.setCutoutSettings(coalesce, change) },
+                onEnabled = viewModel::setCutoutEnabled,
+                onRemove = viewModel::removeCutout,
+                onTool = viewModel::setCutoutTool,
+                onBrushRadius = viewModel::setCutoutBrushRadius,
+                onSpread = viewModel::setCutoutSpread,
+                onStroke = viewModel::addCutoutStroke,
+                onClearStrokes = viewModel::clearCutoutStrokes,
+                onZoom = viewModel::setPreviewZoom,
             ),
         )
     }
@@ -939,10 +959,12 @@ private fun PortraitEditor(
                 TextDragOverlay(project, state, playback, actions)
                 MaskOverlay(project, state, playback, actions)
                 TrackingOverlay(project, state, playback, actions)
+                CutoutOverlay(project, state, playback, actions)
             },
             saveFeedback = state.saveFeedback,
             onSaveFeedbackShown = actions.onSaveFeedbackShown,
             onFullscreen = actions.onOpenPlayer,
+            zoom = state.cutoutZoom,
             modifier = Modifier
                 .fillMaxWidth()
                 // Einzelspur: Spur möglichst groß, die Vorschau darüber bleibt erkennbar
@@ -1031,10 +1053,12 @@ private fun LandscapeEditor(
                 TextDragOverlay(project, state, playback, actions)
                 MaskOverlay(project, state, playback, actions)
                 TrackingOverlay(project, state, playback, actions)
+                CutoutOverlay(project, state, playback, actions)
             },
             saveFeedback = state.saveFeedback,
             onSaveFeedbackShown = actions.onSaveFeedbackShown,
             onFullscreen = actions.onOpenPlayer,
+            zoom = state.cutoutZoom,
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f),

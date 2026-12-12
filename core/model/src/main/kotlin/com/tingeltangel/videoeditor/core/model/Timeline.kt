@@ -196,6 +196,8 @@ data class Clip(
     val motionTracks: List<MotionTrack> = emptyList(),
     /** Text/Bild/Video: an ein Tracking-Ergebnis gekoppelt (folgt dessen Bewegung). */
     val trackLink: TrackLink? = null,
+    /** Automatisches Ausschneiden (KI-Freistellung), null = keine. */
+    val cutout: Cutout? = null,
 ) {
     val endUs: Long get() = startUs + durationUs
 

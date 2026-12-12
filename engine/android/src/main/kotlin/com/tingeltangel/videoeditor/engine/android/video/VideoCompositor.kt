@@ -10,6 +10,10 @@ import com.tingeltangel.videoeditor.core.model.Mat3
 import com.tingeltangel.videoeditor.core.model.TrackingGeometry
 import com.tingeltangel.videoeditor.core.model.ClipTransform
 import com.tingeltangel.videoeditor.core.model.ColorParam
+import com.tingeltangel.videoeditor.core.model.CutoutSettings
+import com.tingeltangel.videoeditor.core.model.CutoutShading
+import com.tingeltangel.videoeditor.core.motion.Box
+import com.tingeltangel.videoeditor.core.motion.SoftMask
 import com.tingeltangel.videoeditor.core.model.ResolvedTransition
 import com.tingeltangel.videoeditor.core.model.TransitionType
 import com.tingeltangel.videoeditor.core.model.VideoEffect
@@ -72,6 +76,25 @@ class VideoCompositor(luts: LutLibrary?) {
     private val projQuad: FloatBuffer = Gl.floatBuffer(FloatArray(20))
     private val maskCombine = GlProgram(GlShaders.VERTEX, GlShaders.MASK_COMBINE)
     private val maskRaster = MaskRaster()
+    private val cutoutSample = GlProgram(GlShaders.VERTEX, GlShaders.CUTOUT_SAMPLE)
+    private val cutoutRefine = GlProgram(GlShaders.VERTEX, GlShaders.CUTOUT_REFINE)
+    private val cutoutShape = GlProgram(GlShaders.VERTEX, GlShaders.CUTOUT_SHAPE)
+    private val cutoutFinal = GlProgram(GlShaders.VERTEX, GlShaders.CUTOUT_FINAL)
+    private val checker = GlProgram(GlShaders.VERTEX, GlShaders.CHECKER)
+
+    /** Hochgeladene Objektmasken (Schlüssel Datei#Bild → Textur), wenige zuletzt benutzte. */
+    private val cutoutTextures = object : LinkedHashMap<String, Int>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Int>): Boolean {
+            if (size > 6) { Gl.deleteTexture(eldest.value); return true }
+            return false
+        }
+    }
+
+    /** Freigestellte Ebenen im letzten Bild und insgesamt (Tests, Statistik). */
+    var cutoutLayers = 0
+        private set
+    var cutoutLayersTotal = 0
+        private set
 
     /** Stabilisierte bzw. an ein Tracking gekoppelte Ebenen und Verdeckungen insgesamt (Tests, Statistik). */
     var stabilizedLayers = 0
@@ -93,6 +116,7 @@ class VideoCompositor(luts: LutLibrary?) {
     fun beginFrame() {
         passes = 0
         maskedLayers = 0
+        cutoutLayers = 0
     }
 
     /** LUT-Daten neu laden (nach Import/Löschen). */
@@ -213,6 +237,125 @@ class VideoCompositor(luts: LutLibrary?) {
     }
 
     /**
+     * Liest den Ausschnitt [crop] (normiert x0, y0, x1, y1 im Quellbild, y nach unten) des aktuellen
+     * Videobilds von [source] in voller Quellauflösung abgetastet auf [w]×[h] als RGBA nach [out] –
+     * unten beginnend (GL-Ausrichtung). Für die Segmentierung: das Objekt wird groß und scharf gesehen.
+     */
+    fun readFrameRegion(source: FrameSource, crop: Box, w: Int, h: Int, out: java.nio.ByteBuffer) {
+        GLES30.glDisable(GLES30.GL_BLEND)
+        val fb = pool.obtain(w, h)
+        fb.bind()
+        // Textur-Koordinaten (GL: t nach oben) des Ausschnitts, dann die Matrix der SurfaceTexture
+        val region = floatArrayOf(
+            crop.width, 0f, 0f, 0f,
+            0f, crop.height, 0f, 0f,
+            0f, 0f, 1f, 0f,
+            crop.x0, 1f - crop.y1, 0f, 1f,
+        )
+        if (source.isExternal) {
+            val m = FloatArray(16)
+            android.opengl.Matrix.multiplyMM(m, 0, source.texMatrix, 0, region, 0)
+            inputOes.use()
+            inputOes.texture("uTex", GLES11Ext.GL_TEXTURE_EXTERNAL_OES, source.texture, 0)
+            inputOes.mat4("uTexMatrix", m)
+            draw(fullQuad)
+        } else {
+            // Bitmap (Zeile 0 oben): über die Stabilisierungs-Variante mit Ausschnitt-Matrix
+            inputBitmapStab.use()
+            inputBitmapStab.texture("uTex", GLES30.GL_TEXTURE_2D, source.texture, 0)
+            inputBitmapStab.mat3("uStab", floatArrayOf(crop.width, 0f, 0f, 0f, crop.height, 0f, crop.x0, 1f - crop.y1, 1f))
+            draw(fullQuad)
+        }
+        out.position(0)
+        GLES30.glPixelStorei(GLES30.GL_PACK_ALIGNMENT, 1)
+        GLES30.glReadPixels(0, 0, w, h, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, out)
+        Gl.check("Ausschnitt auslesen")
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        pool.recycle(fb)
+        out.position(0)
+    }
+
+    /**
+     * Objektmaske eines Bilds für die Freistellung: [key] eindeutig je gespeicherter Maske (Datei#Bild),
+     * [crop] Ausschnitt (normiert, y nach unten), [mask] null = Objekt in diesem Bild nicht sichtbar.
+     */
+    class CutoutLayer(val key: String, val crop: Box, val mask: SoftMask?, val settings: CutoutSettings)
+
+    private fun cutoutTexture(layer: CutoutLayer): Int {
+        cutoutTextures[layer.key]?.let { return it }
+        val m = layer.mask ?: return 0
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + 13)
+        val tex = Gl.createTexture()
+        GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1)
+        val buf = java.nio.ByteBuffer.allocateDirect(m.data.size).order(java.nio.ByteOrder.nativeOrder())
+        buf.put(m.data).position(0)
+        GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_R8, m.width, m.height, 0, GLES30.GL_RED, GLES30.GL_UNSIGNED_BYTE, buf)
+        GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 4)
+        Gl.check("Objektmaske hochladen")
+        cutoutTextures[layer.key] = tex
+        return tex
+    }
+
+    /**
+     * Deckung der Freistellung in Ebenengröße (GL-Ausrichtung): Maske abtasten (über [stab] korrekt
+     * zur Quelle), weichzeichnen und Schwelle (Glätten, Erweitern/Verkleinern, Kontrast), Kanten am
+     * Bild [image] verfeinern, weiche Kante. Werte aus [CutoutShading] – relativ zur Ebenenhöhe,
+     * daher in Vorschau und Export gleich.
+     */
+    private fun buildCutout(layer: CutoutLayer, image: Framebuffer, lw: Int, lh: Int, stab: Mat3?): Framebuffer {
+        val tex = cutoutTexture(layer)
+        val m = layer.mask
+        val upsample = if (m == null) 1f else layer.crop.height * lh / m.height
+        val shading = CutoutShading.of(layer.settings, lh, upsample)
+        var cov = pool.obtain(lw, lh)
+        cov.bind()
+        cutoutSample.use()
+        cutoutSample.texture("uTex", GLES30.GL_TEXTURE_2D, if (tex != 0) tex else blankTexture(), 0)
+        cutoutSample.vec2("uTexel", 1f / lw, 1f / lh)
+        cutoutSample.vec4("uCrop", layer.crop.x0, layer.crop.y0, layer.crop.x1, layer.crop.y1)
+        cutoutSample.mat3("uStab", (stab ?: Mat3.IDENTITY).toGlColumnMajor())
+        cutoutSample.int("uHas", if (tex != 0) 1 else 0)
+        draw(fullQuad)
+        if (tex == 0) return cov
+        if (shading.blurSigma > 0f) cov = replace(cov, gaussian(cov, shading.blurSigma))
+        if (shading.refineAmount > 0f) {
+            cov = replace(cov, pass(cutoutRefine, cov) { p ->
+                p.texture("uImage", GLES30.GL_TEXTURE_2D, image.texture, 1)
+                p.float("uRadius", shading.refineRadius)
+                p.float("uAmount", shading.refineAmount)
+            })
+        }
+        cov = replace(cov, pass(cutoutShape, cov) { p ->
+            p.float("uThreshold", shading.threshold)
+            p.float("uWidth", shading.width)
+        })
+        if (shading.featherSigma >= 0.3f) cov = replace(cov, gaussian(cov, shading.featherSigma))
+        return cov
+    }
+
+    /** Schachbrett als Hintergrund (zeigt durchsichtige Bereiche), Feldgröße relativ zur Bildhöhe. */
+    fun drawChecker(outW: Int, outH: Int, targetFbo: Int) {
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, targetFbo)
+        GLES30.glViewport(0, 0, outW, outH)
+        GLES30.glDisable(GLES30.GL_BLEND)
+        checker.use()
+        checker.float("uCell", max(4f, outH / 24f))
+        draw(fullQuad)
+    }
+
+    /** Deckkraft der Freistellung und Verrechnung mit den übrigen Masken [prev]. */
+    private fun finishCutout(cov: Framebuffer, prev: Framebuffer?, opacity: Float): Framebuffer {
+        val out = pass(cutoutFinal, cov) { p ->
+            p.texture("uPrev", GLES30.GL_TEXTURE_2D, prev?.texture ?: blankTexture(), 1)
+            p.int("uUsePrev", if (prev != null) 1 else 0)
+            p.float("uOpacity", opacity)
+        }
+        pool.recycle(cov)
+        prev?.let { pool.recycle(it) }
+        return out
+    }
+
+    /**
      * Zeichnet eine Ebene in den gebundenen Ziel-Framebuffer [targetFbo] (Größe [outW]×[outH]).
      * [frameIndex] variiert das Filmkorn von Bild zu Bild.
      */
@@ -229,6 +372,8 @@ class VideoCompositor(luts: LutLibrary?) {
         motion: Mat3? = null,
         /** Verdeckung durch den Vordergrund (Textur in Ausgabegröße, 0 = keine). */
         occlusion: Int = 0,
+        /** Automatisches Ausschneiden: Objektmaske dieses Bilds, null = keine. */
+        cutout: CutoutLayer? = null,
     ) {
         GLES30.glDisable(GLES30.GL_BLEND)
         val fit = min(outW / source.width.toFloat(), outH / source.height.toFloat())
@@ -284,6 +429,10 @@ class VideoCompositor(luts: LutLibrary?) {
             })
         }
 
+        // 3b. Automatisches Ausschneiden: Deckung aus der Objektmaske, Kanten am (farbkorrigierten)
+        // Bild vor den Effekten verfeinert
+        val cutoutCov = cutout?.let { buildCutout(it, current, lw, lh, stab) }
+
         // 4. Effekte in Listenreihenfolge
         for (effect in look.effects) {
             if (!effect.isActive) continue
@@ -291,8 +440,13 @@ class VideoCompositor(luts: LutLibrary?) {
         }
 
         // 5. Masken: Deckung je Bildpunkt der Ebene (vor dem Binden des Ziels – eigene Pässe)
-        val mask = if (look.hasMasks) buildMask(look.masks, lw, lh) else null
+        var mask = if (look.hasMasks) buildMask(look.masks, lw, lh) else null
         if (mask != null) maskedLayers++
+        if (cutoutCov != null) {
+            mask = finishCutout(cutoutCov, mask, cutout.settings.opacity.coerceIn(0f, 1f))
+            cutoutLayers++
+            cutoutLayersTotal++
+        }
 
         // 6. Komposition
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, targetFbo)
@@ -419,7 +573,7 @@ class VideoCompositor(luts: LutLibrary?) {
     fun recycleOcclusion(fb: Framebuffer) = pool.recycle(fb)
 
     /** Eine Seite eines Übergangs: Quelle mit Look, durchsichtig (null) oder schwarz. */
-    class BlendSide(val source: FrameSource?, val look: ClipLook, val black: Boolean, val stab: Mat3? = null, val motion: Mat3? = null)
+    class BlendSide(val source: FrameSource?, val look: ClipLook, val black: Boolean, val stab: Mat3? = null, val motion: Mat3? = null, val cutout: CutoutLayer? = null)
 
     /**
      * Übergang auf einer Spur: beide Seiten werden vollständig (mit Farbe, Effekten, Transformation)
@@ -442,7 +596,7 @@ class VideoCompositor(luts: LutLibrary?) {
             fb.bind()
             GLES30.glClearColor(0f, 0f, 0f, 0f)
             GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
-            drawLayer(source, side.look, outW, outH, fb.fbo, frameIndex, side.stab, side.motion)
+            drawLayer(source, side.look, outW, outH, fb.fbo, frameIndex, side.stab, side.motion, cutout = side.cutout)
             return fb
         }
         val a = layer(from)
@@ -584,7 +738,9 @@ class VideoCompositor(luts: LutLibrary?) {
     fun trim() = pool.trim()
 
     fun release() {
-        listOf(inputOes, inputBitmap, blur, motion, bright, glowCombine, sharpen, chroma, rgbSplit, blackWhite, sepia, grain, composite, transition, textOverlay, maskInput, maskCombine, inputOesStab, inputBitmapStab, compositeProj, textProj, occlusionPlace).forEach { it.release() }
+        listOf(inputOes, inputBitmap, blur, motion, bright, glowCombine, sharpen, chroma, rgbSplit, blackWhite, sepia, grain, composite, transition, textOverlay, maskInput, maskCombine, inputOesStab, inputBitmapStab, compositeProj, textProj, occlusionPlace, cutoutSample, cutoutRefine, cutoutShape, cutoutFinal, checker).forEach { it.release() }
+        cutoutTextures.values.forEach { Gl.deleteTexture(it) }
+        cutoutTextures.clear()
         maskRaster.release()
         gradePrograms.values.forEach { it.release() }
         gradePrograms.clear()

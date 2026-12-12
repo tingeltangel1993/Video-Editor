@@ -41,6 +41,13 @@ import com.tingeltangel.videoeditor.core.model.Wheel
 import com.tingeltangel.videoeditor.core.model.WheelValue
 import com.tingeltangel.videoeditor.engine.api.RenderTarget
 import com.tingeltangel.videoeditor.engine.api.video.VideoPreviewStats
+import com.tingeltangel.videoeditor.engine.api.video.CutoutCandidate
+import com.tingeltangel.videoeditor.engine.api.video.CutoutState
+import com.tingeltangel.videoeditor.core.model.CutoutAnalysis
+import com.tingeltangel.videoeditor.core.model.CutoutEdits
+import com.tingeltangel.videoeditor.core.model.CutoutSettings
+import com.tingeltangel.videoeditor.core.model.CutoutStroke
+import com.tingeltangel.videoeditor.core.model.CutoutTarget
 import com.tingeltangel.videoeditor.core.data.PresetRepository
 import com.tingeltangel.videoeditor.core.data.SfxRepository
 import com.tingeltangel.videoeditor.core.data.ProjectThumbnails
@@ -202,6 +209,17 @@ data class EditorUiState(
     val stabCompare: StabCompare = StabCompare.AFTER,
     /** Gewähltes Tracking-Ergebnis im Bedienfeld „Tracking“. */
     val selectedTrackId: String? = null,
+    /** Automatisches Ausschneiden: erkannte Objekte im Bild [cutoutCandidatesUs] des Clips [cutoutCandidatesClip]. */
+    val cutoutCandidates: List<CutoutCandidate> = emptyList(),
+    val cutoutCandidatesUs: Long = Long.MIN_VALUE,
+    val cutoutCandidatesClip: String? = null,
+    /** Werkzeug im Vorschaubild: Objekt wählen oder Pinsel (hinzufügen/entfernen). */
+    val cutoutTool: CutoutTool = CutoutTool.SELECT,
+    /** Pinselgröße (Radius relativ zur Bildhöhe) und Reichweite einer Korrektur (Bilder davor/danach). */
+    val cutoutBrushRadius: Float = 0.025f,
+    val cutoutSpread: Int = 10,
+    /** Vergrößerte Vorschau beim Freistellen. */
+    val previewZoom: PreviewZoom = PreviewZoom(),
     /** Mediendateien des Projekts, die nicht mehr lesbar sind (gelöscht, verschoben, Zugriff entzogen). */
     val missingMedia: List<MediaAsset> = emptyList(),
     val missingMediaDialog: Boolean = false,
@@ -336,6 +354,10 @@ data class EditorUiState(
             return selectedClipIds.mapNotNull { timeline.findClip(it) }.filter(MotionEdits::supportsLink).minByOrNull { if (it.type == MediaType.TEXT) 0 else 1 }
         }
 
+    /** Vergrößerung der Vorschau – nur im Bedienfeld „Ausschneiden“. */
+    val cutoutZoom: PreviewZoom?
+        get() = previewZoom.takeIf { panelCategory == ToolCategory.CUTOUT && it.scale > 1.001f }
+
     val selectedTrack: MotionTrack?
         get() {
             val tracks = motionClip?.motionTracks ?: return null
@@ -343,13 +365,16 @@ data class EditorUiState(
         }
 }
 
+/** Werkzeug der Freistellung im Vorschaubild. */
+enum class CutoutTool(val label: String) { SELECT("Auswählen"), ADD("Hinzufügen"), REMOVE("Entfernen") }
+
 /** Vorschau der Stabilisierung: nachher (normal), vorher, geteilt (links vorher). */
 enum class StabCompare(val label: String) { AFTER("Nachher"), BEFORE("Vorher"), SPLIT("Geteilt") }
 
 /** Art der Auswahl in der Timeline und die Bedienfelder, die dazu gehören. */
 enum class SelectionKind(val categories: Set<ToolCategory>) {
     NONE(setOf(ToolCategory.EDIT, ToolCategory.AUDIO, ToolCategory.TEXT)),
-    VIDEO(setOf(ToolCategory.EDIT, ToolCategory.CUT, ToolCategory.AUDIO, ToolCategory.TEXT, ToolCategory.EFFECTS, ToolCategory.KEYFRAMES, ToolCategory.COLOR, ToolCategory.MASK, ToolCategory.SPEED, ToolCategory.STABILIZE, ToolCategory.TRACKING)),
+    VIDEO(setOf(ToolCategory.EDIT, ToolCategory.CUT, ToolCategory.AUDIO, ToolCategory.TEXT, ToolCategory.EFFECTS, ToolCategory.KEYFRAMES, ToolCategory.COLOR, ToolCategory.MASK, ToolCategory.SPEED, ToolCategory.STABILIZE, ToolCategory.TRACKING, ToolCategory.CUTOUT)),
     AUDIO(setOf(ToolCategory.EDIT, ToolCategory.CUT, ToolCategory.AUDIO, ToolCategory.KEYFRAMES, ToolCategory.SPEED)),
     TEXT(setOf(ToolCategory.EDIT, ToolCategory.CUT, ToolCategory.TEXT, ToolCategory.KEYFRAMES, ToolCategory.TRACKING)),
 }
@@ -427,6 +452,12 @@ class EditorViewModel(
 
     /** Bewegungsanalyse (Stabilisierung, Tracking): Fortschritt und Ergebnis. */
     val motionState: StateFlow<MotionState> = engine.motion.state
+
+    /** Automatisches Ausschneiden: Fortschritt, Vorschau und Ergebnis. */
+    val cutoutState: StateFlow<CutoutState> = engine.cutout.state
+
+    /** KI-Modelle der Freistellung sind in dieser App enthalten. */
+    val cutoutAvailable: Boolean get() = engine.cutout.available
 
     private val pendingSave = java.util.concurrent.atomic.AtomicReference<Project?>(null)
     /** Stand beim „Speichern“ von Hand (eigener Platz, damit kein automatisches Speichern ihn verdrängt). */
@@ -630,6 +661,15 @@ class EditorViewModel(
 
     init {
         observeTextServices()
+    }
+
+    init {
+        // Freistellung bearbeiten: durchsichtige Bereiche in der Vorschau als Schachbrett
+        viewModelScope.launch {
+            _uiState.map { it.panelCategory == ToolCategory.CUTOUT && !it.playerFullscreen && it.studio == null }.distinctUntilChanged().collect { on ->
+                engine.video.setTransparencyGrid(on)
+            }
+        }
     }
 
     init {
@@ -1280,6 +1320,7 @@ class EditorViewModel(
     fun selectCategory(category: ToolCategory) {
         val previous = _uiState.value.activeCategory
         _uiState.update { it.copy(activeCategory = category) }
+        if (category == ToolCategory.CUTOUT && previous != ToolCategory.CUTOUT) onCutoutOpened()
         // Farbe öffnen = Einstellungen öffnen: gleich in der Großansicht
         if (category == ToolCategory.COLOR && _uiState.value.studio == null) {
             openStudio(_uiState.value.colorTab.studioTab, returnTo = previous, quiet = true)
@@ -3078,6 +3119,146 @@ class EditorViewModel(
     private fun message(text: String) {
         _events.trySend(EditorEvent.Message(text))
     }
+
+    // region Automatisches Ausschneiden
+
+    /** Bedienfeld geöffnet: ohne Auswahl gleich die Objekte im aktuellen Bild erkennen. */
+    private fun onCutoutOpened() {
+        val clip = _uiState.value.motionClip ?: return
+        if (clip.cutout == null && cutoutAvailable) detectCutoutObjects()
+    }
+
+    /** Objekte im Bild am Abspielkopf erkennen (Abspielkopf außerhalb des Clips: an den Clipanfang). */
+    fun detectCutoutObjects() {
+        val project = _uiState.value.project ?: return
+        val clip = motionClipOrMessage() ?: return
+        if (!cutoutAvailable) return message("Die KI-Modelle fehlen in dieser App-Version")
+        if (playheadFrame() !in clip.startUs until clip.endUs) seekTo(clip.startUs)
+        val at = sourceAtPlayhead(clip)
+        engine.cutout.detect(project, clip.id, at) { us, list ->
+            _uiState.update { it.copy(cutoutCandidates = list, cutoutCandidatesUs = us, cutoutCandidatesClip = clip.id, cutoutTool = CutoutTool.SELECT) }
+        }
+    }
+
+    /** Erkanntes Objekt übernehmen und die Masken für den ganzen Clip berechnen. */
+    fun selectCutoutCandidate(candidate: CutoutCandidate) {
+        val project = _uiState.value.project ?: return
+        val clip = motionClipOrMessage() ?: return
+        if (project.timeline.trackOf(clip.id)?.isLocked == true) return lockedMessage()
+        val result = CutoutEdits.select(project.timeline, clip.id, candidate.target) ?: return
+        applyTimeline(result)
+        analyzeCutout()
+    }
+
+    /** Auswahl per Tipp ins Bild ([x], [y] normiert im Quellbild). */
+    fun selectCutoutAt(x: Float, y: Float) {
+        val project = _uiState.value.project ?: return
+        val clip = motionClipOrMessage() ?: return
+        if (!cutoutAvailable) return message("Die KI-Modelle fehlen in dieser App-Version")
+        if (isCutoutBusy()) return message("Bitte warten, bis die laufende Berechnung fertig ist")
+        engine.cutout.selectAt(project, clip.id, sourceAtPlayhead(clip), x, y) { candidate ->
+            if (candidate == null) message("An dieser Stelle wurde kein Objekt gefunden") else selectCutoutCandidate(candidate)
+        }
+    }
+
+    private fun isCutoutBusy(): Boolean = cutoutState.value is CutoutState.Running
+
+    /** Masken berechnen bzw. eine angehaltene Berechnung fortsetzen. */
+    fun analyzeCutout() {
+        val project = _uiState.value.project ?: return
+        val clip = motionClipOrMessage() ?: return
+        val cutout = clip.cutout ?: return message("Wähle zuerst ein Objekt aus")
+        engine.cutout.analyze(project, clip.id) { analysis -> applyCutoutAnalysis(clip.id, cutout.target, analysis) }
+    }
+
+    fun stopCutout() = engine.cutout.stop()
+
+    /**
+     * Ergebnis übernehmen – nur, wenn das Objekt noch dasselbe ist (sonst wurde inzwischen neu gewählt).
+     * Kein eigener Rückgängig-Schritt: das Ergebnis gehört zur Auswahl bzw. Korrektur davor.
+     */
+    private fun applyCutoutAnalysis(clipId: String, target: CutoutTarget, analysis: CutoutAnalysis) {
+        val project = _uiState.value.project ?: return
+        val clip = project.timeline.findClip(clipId) ?: return
+        if (clip.cutout?.target != target) return
+        val result = CutoutEdits.setAnalysis(project.timeline, clipId, analysis) ?: return
+        commit(project.copy(timeline = result))
+    }
+
+    fun setCutoutSettings(coalesce: String?, change: (CutoutSettings) -> CutoutSettings) {
+        val project = _uiState.value.project ?: return
+        val clip = _uiState.value.motionClip ?: return
+        val cutout = clip.cutout ?: return
+        CutoutEdits.setSettings(project.timeline, clip.id, change(cutout.settings))?.let { applyTimeline(it, coalesce = coalesce?.let { c -> "cutout:${clip.id}:$c" }) }
+    }
+
+    fun setCutoutEnabled(enabled: Boolean) {
+        val project = _uiState.value.project ?: return
+        val clip = _uiState.value.motionClip ?: return
+        CutoutEdits.setEnabled(project.timeline, clip.id, enabled)?.let { applyTimeline(it) }
+    }
+
+    /** Freistellung entfernen: der Clip ist wieder vollständig sichtbar (Masken bleiben für Rückgängig erhalten). */
+    fun removeCutout() {
+        val project = _uiState.value.project ?: return
+        val clip = _uiState.value.motionClip ?: return
+        if ((cutoutState.value as? CutoutState.Running)?.clipId == clip.id) engine.cutout.stop()
+        CutoutEdits.remove(project.timeline, clip.id)?.let { applyTimeline(it) }
+        _uiState.update { it.copy(cutoutTool = CutoutTool.SELECT, previewZoom = PreviewZoom()) }
+    }
+
+    fun setCutoutTool(tool: CutoutTool) = _uiState.update { it.copy(cutoutTool = tool) }
+
+    fun setCutoutBrushRadius(radius: Float) = _uiState.update { it.copy(cutoutBrushRadius = radius.coerceIn(0.004f, 0.1f)) }
+
+    fun setCutoutSpread(frames: Int) = _uiState.update { it.copy(cutoutSpread = frames.coerceIn(0, 60)) }
+
+    fun setPreviewZoom(zoom: PreviewZoom) = _uiState.update { it.copy(previewZoom = zoom.clamped()) }
+
+    /**
+     * Pinselkorrektur am aktuellen Bild ([points] normiert im Quellbild, x/y abwechselnd): wird
+     * gespeichert und die betroffenen Bilder werden neu berechnet (Korrekturbild genau, die
+     * Nachbarbilder folgen dem Objekt).
+     */
+    fun addCutoutStroke(points: List<Float>, add: Boolean) {
+        val project = _uiState.value.project ?: return
+        val clip = motionClipOrMessage() ?: return
+        val cutout = clip.cutout ?: return
+        if (cutout.analysis == null) return message("Erst die Masken berechnen, dann korrigieren")
+        if (isCutoutBusy()) return message("Bitte warten, bis die laufende Berechnung fertig ist")
+        if (points.size < 2) return
+        val state = _uiState.value
+        val stroke = CutoutStroke(newId(), sourceAtPlayhead(clip), add, state.cutoutBrushRadius, points, state.cutoutSpread)
+        val result = CutoutEdits.addStroke(project.timeline, clip.id, stroke) ?: return lockedMessage()
+        applyTimeline(result)
+        recomputeCutout(clip.id, listOf(stroke))
+    }
+
+    /** Alle Korrekturen verwerfen und deren Bilder neu berechnen. */
+    fun clearCutoutStrokes() {
+        val project = _uiState.value.project ?: return
+        val clip = _uiState.value.motionClip ?: return
+        val strokes = clip.cutout?.corrections.orEmpty()
+        if (strokes.isEmpty()) return
+        if (isCutoutBusy()) return message("Bitte warten, bis die laufende Berechnung fertig ist")
+        CutoutEdits.clearStrokes(project.timeline, clip.id)?.let { applyTimeline(it) }
+        recomputeCutout(clip.id, strokes)
+    }
+
+    private fun recomputeCutout(clipId: String, strokes: List<CutoutStroke>) {
+        val project = _uiState.value.project ?: return
+        val clip = project.timeline.findClip(clipId) ?: return
+        val cutout = clip.cutout ?: return
+        val analysis = cutout.analysis ?: return
+        val frameUs = if (analysis.frameCount > 1) (analysis.endUs - analysis.startUs) / (analysis.frameCount - 1) else 33_333L
+        val clipEnd = clip.sourceInUs + clip.sourceDurationUs
+        val ranges = strokes.map { CutoutEdits.affectedRange(it, frameUs, clip.sourceInUs, clipEnd) }
+        val from = ranges.minOf { it.first }
+        val to = ranges.maxOf { it.last }
+        engine.cutout.recompute(project, clipId, strokes.last().sourceUs, from, to) { result -> applyCutoutAnalysis(clipId, cutout.target, result) }
+    }
+
+    // endregion
 
     private fun newId(): String = UUID.randomUUID().toString()
 

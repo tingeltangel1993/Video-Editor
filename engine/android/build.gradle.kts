@@ -23,6 +23,8 @@ android {
             version = "3.22.1"
         }
     }
+    // KI-Modelle unkomprimiert: werden beim ersten Start nur kopiert, nicht entpackt
+    androidResources { noCompress += "onnx" }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -39,4 +41,6 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.androidx.media3.exoplayer)
+    // KI-Freistellung: ONNX Runtime (CPU mit XNNPACK) für Objekterkennung und Segmentierung
+    implementation(libs.onnxruntime.android)
 }
