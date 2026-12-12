@@ -222,7 +222,7 @@ class DecoderFrameSource(context: Context, asset: MediaAsset, private val callba
     }
 
     /** Zustand für Protokolle: gezeigtes Bild, Ende der Eingabe/Ausgabe. */
-    fun debugPosition(): String = "pts $currentPts, Bild ${if (hasFrame) "da" else "fehlt"}, Eingabe ${if (inputDone) "zu Ende" else "läuft"}, Ausgabe ${if (outputDone) "zu Ende" else "läuft"}"
+    fun debugPosition(): String = "pts $currentPts${if (pendingPts != Long.MIN_VALUE) " (ausstehend $pendingPts)" else ""}, Bild ${if (hasFrame) "da" else "fehlt"}, Eingabe ${if (inputDone) "zu Ende" else "läuft"}, Ausgabe ${if (outputDone) "zu Ende" else "läuft"}"
 
     /** Liegt das gezeigte Bild an [sourceUs] (± ½ Bild) oder ist das Dateiende erreicht? */
     fun isAt(sourceUs: Long): Boolean {

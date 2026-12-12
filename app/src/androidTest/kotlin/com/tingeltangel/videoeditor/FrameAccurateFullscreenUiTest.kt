@@ -225,6 +225,7 @@ class FrameAccurateFullscreenUiTest {
         assertTrue("Bild $frame vollständig ausgegeben (Vorschau ${preview()}, Anzeige Bild ${shownFrame()})", reached)
         val renderedMs = SystemClock.elapsedRealtime() - since
         latencies += renderedMs
+        if (renderedMs > 3_000) log("Bild $frame erst nach $renderedMs ms fertig (Vorschau ${preview()})")
         assertEquals("Timecode Bild $frame", Timecode.format(startUs, rate), compose.text("player_timecode"))
         val expected = expectedSource(timeline, rate, frame)
         if (expected.isEmpty()) return

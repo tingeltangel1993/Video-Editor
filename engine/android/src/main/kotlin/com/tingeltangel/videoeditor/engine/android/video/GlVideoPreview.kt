@@ -267,6 +267,9 @@ class GlVideoPreview(
             // Durchgängen: ein Rückwärtsschritt dekodiert ab dem vorigen Schlüsselbild, und auf einem
             // langsamen Gerät (oder bei schweren Effekten) reichen feste 20 Durchgänge dafür nicht
             val searching = SystemClock.elapsedRealtime() - stillSince < STILL_SEARCH_MS
+            if (!settled && !playing && retries % 4 == 3) {
+                Log.i(TAG, "Standbild bei $positionUs µs noch nicht genau: Durchgang ${retries + 1}, ${"%.0f".format(ms)} ms, seit ${SystemClock.elapsedRealtime() - stillSince} ms – ${timeline?.debugSources()}")
+            }
             if (!settled && !playing && (retries++ < MAX_STILL_RETRIES || searching)) handler.postDelayed({ requestRender(retry = true) }, 10) else if (settled) retries = 0
         } catch (t: Throwable) {
             Log.e(TAG, "Bild konnte nicht gezeichnet werden", t)

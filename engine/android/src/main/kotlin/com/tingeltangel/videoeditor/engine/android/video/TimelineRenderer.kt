@@ -41,6 +41,9 @@ class TimelineRenderer(
     val lastTextCount: Int get() = texts.lastCount
     private val sources = HashMap<String, SourceEntry>()
 
+    /** Zustand der Videodekoder (Protokoll, wenn ein Standbild nicht genau wird). */
+    fun debugSources(): String = sources.values.mapNotNull { (it.source as? DecoderFrameSource)?.debugPosition() }.joinToString("; ")
+
     /**
      * Export: größte Kante, mit der KI-Zwischenbilder gerechnet werden (null = Vorschau). Der Export
      * rechnet jedes Bild zur genauen Quellzeit neu und verwendet keine Vorschaubilder.
