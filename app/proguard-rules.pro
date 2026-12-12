@@ -11,3 +11,8 @@
 -keepclasseswithmembernames class * { native <methods>; }
 -keep class com.tingeltangel.videoeditor.engine.android.speech.WhisperNative$Listener { *; }
 -keep class * implements com.tingeltangel.videoeditor.engine.android.speech.WhisperNative$Listener { *; }
+
+# ONNX Runtime (KI-Freistellung): die native Bibliothek erzeugt Java-Objekte (Tensoren, Ergebnisse,
+# Fehler) über JNI anhand ihrer Namen – nicht umbenennen oder entfernen.
+-keep class ai.onnxruntime.** { *; }
+-dontwarn ai.onnxruntime.**

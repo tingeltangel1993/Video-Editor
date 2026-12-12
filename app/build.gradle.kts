@@ -54,6 +54,8 @@ android {
 
     buildFeatures { compose = true }
 
+    // KI-Modelle (assets/cutout/*.onnx) unkomprimiert: beim ersten Start nur kopiert, nicht entpackt
+    androidResources { noCompress += "onnx" }
     packaging {
         resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" }
         // Native Bibliotheken (whisper.cpp, LAME) komprimiert in der APK: deutlich kleinerer Download

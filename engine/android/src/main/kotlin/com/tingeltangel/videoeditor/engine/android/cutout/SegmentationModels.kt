@@ -226,12 +226,20 @@ class SegmentationModels private constructor(
             return SegmentationModels(env, sessions.first, sessions.second, sessions.third, backend)
         }
 
+        /** Erwartete Dateigrößen (wie tools/fetch_ai_models.sh, dort zusätzlich SHA-256 geprüft). */
+        private val SIZES = mapOf(
+            "yolo11n-seg.onnx" to 11_763_599L,
+            "sam_encoder.onnx" to 28_017_293L,
+            "sam_decoder.onnx" to 16_501_736L,
+        )
+
         private fun copyAsset(context: Context, name: String, target: File): File {
-            val size = context.assets.openFd("$ASSET_DIR/$name").use { it.length }
+            val size = SIZES.getValue(name)
             if (target.isFile && target.length() == size) return target
             val tmp = File(target.parentFile, "$name.tmp")
+            // Als Datenstrom lesen: funktioniert auch, wenn die Datei in der APK komprimiert liegt
             context.assets.open("$ASSET_DIR/$name").use { input -> tmp.outputStream().use { input.copyTo(it, 1 shl 16) } }
-            check(tmp.length() == size) { "Modell $name unvollständig kopiert" }
+            check(tmp.length() == size) { "Modell $name unvollständig (${tmp.length()} statt $size Byte)" }
             if (!tmp.renameTo(target)) error("Modell $name nicht speicherbar")
             return target
         }
