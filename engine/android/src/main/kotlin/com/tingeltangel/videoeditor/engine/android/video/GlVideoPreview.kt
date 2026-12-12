@@ -197,6 +197,8 @@ class GlVideoPreview(
         val surface = window ?: return@Runnable
         val p = project ?: return@Runnable
         if (outW <= 0 || outH <= 0) return@Runnable
+        // Eine Position für das ganze Bild (der Abspielkopf kann sich währenddessen weiterbewegen)
+        val positionUs = this.positionUs
         try {
             core.makeCurrent(surface)
             // In der tatsächlichen Flächengröße zeichnen; nach einer Größenänderung folgt sie erst
@@ -254,6 +256,7 @@ class GlVideoPreview(
                 layers = TransitionLayout.layersAt(p.timeline, positionUs).size, frameMs = ms, fps = if (playing) fps else 0f,
                 framesRendered = frameCounter,
                 draft = isDraft && !offscreenBroken, draftFrames = draftFrames, comparing = ref != null && !offscreenBroken,
+                positionUs = positionUs, settled = settled,
             )
             // Standbild: weiterdekodieren, bis das genaue Bild da ist
             if (!settled && !playing && retries++ < MAX_STILL_RETRIES) handler.postDelayed({ requestRender(retry = true) }, 10) else if (settled) retries = 0

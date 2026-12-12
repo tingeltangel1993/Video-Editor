@@ -148,6 +148,8 @@ class EditorActions(
     /** Vollbild-Wiedergabe des bearbeiteten Videos öffnen bzw. schließen. */
     val onOpenPlayer: () -> Unit = {},
     val onClosePlayer: () -> Unit = {},
+    /** Wiedergabe anhalten und den Abspielkopf auf den Anfang des gezeigten Bildes setzen. */
+    val onPauseOnFrame: () -> Unit = {},
     // SFX-Bibliothek
     val onToggleSfxPreview: (String) -> Unit = {},
     val onAddSfx: (effectId: String, trackId: String, atUs: Long) -> Unit = { _, _, _ -> },
@@ -367,6 +369,7 @@ fun EditorScreen(
             onPortraitShown = viewModel::onPortraitShown,
             onOpenPlayer = viewModel::openPlayer,
             onClosePlayer = viewModel::closePlayer,
+            onPauseOnFrame = viewModel::pauseOnFrame,
             onToggleSfxPreview = viewModel::toggleSfxPreview,
             onAddSfx = { id, track, at -> viewModel.addSfx(id, track, at) },
             onSfxDropMissed = viewModel::sfxDropMissed,

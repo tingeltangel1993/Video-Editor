@@ -51,6 +51,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -65,6 +67,11 @@ import com.tingeltangel.videoeditor.core.model.MediaType
 import com.tingeltangel.videoeditor.core.model.Project
 import com.tingeltangel.videoeditor.core.model.Timecode
 import com.tingeltangel.videoeditor.engine.api.PlaybackState
+
+/** Semantik des Vorschaubilds: was die Engine zuletzt ausgegeben hat. */
+val PreviewFrameKey = SemanticsPropertyKey<PreviewFrameInfo>("PreviewFrame")
+
+data class PreviewFrameInfo(val positionUs: Long, val settled: Boolean, val framesRendered: Long)
 
 /**
  * Vorschaufenster (Viewer). Das Bild hat immer das Seitenverhältnis des Projekts und wird
@@ -109,14 +116,17 @@ fun PreviewPane(
         val showLabel = showInfo && frameWidth >= 120.dp && frameHeight >= 48.dp
         val showFormat = showInfo && frameWidth >= 200.dp && frameHeight >= 100.dp
 
+        val videoStats by LocalVideoStats.current.collectAsState()
         Box(
             modifier = Modifier
                 .size(frameWidth, frameHeight)
                 .background(Color.Black)
                 .then(if (framed) Modifier.border(1.dp, VeColors.Outline) else Modifier)
-                .testTag("viewer_frame"),
+                .testTag("viewer_frame")
+                // Zuletzt ausgegebenes Bild (Position, vollständig) – Bedienungshilfen ignorieren es,
+                // Gerätetests prüfen damit, dass jeder Bildschritt wirklich ein neues Bild gerendert hat
+                .semantics { this[PreviewFrameKey] = PreviewFrameInfo(videoStats.positionUs, videoStats.settled, videoStats.framesRendered) },
         ) {
-            val videoStats by LocalVideoStats.current.collectAsState()
             // Ohne GPU (Fehler beim Start) bleibt es bei Filmstreifen-Einzelbildern
             val surface = LocalVideoSurface.current.takeIf { videoStats.gpu || videoStats.error == null }
             when {

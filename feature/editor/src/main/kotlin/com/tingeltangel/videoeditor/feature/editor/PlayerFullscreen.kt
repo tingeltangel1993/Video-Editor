@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -26,8 +27,12 @@ import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
@@ -47,6 +52,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -60,6 +66,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -185,8 +192,8 @@ private fun PlayerControls(project: Project, playback: PlaybackState, actions: E
                 .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = { onInteraction(); actions.onClosePlayer() }, modifier = Modifier.size(44.dp)) {
-                Icon(Icons.Rounded.Close, contentDescription = "Vollbild-Wiedergabe beenden", tint = Color.White)
+            IconButton(onClick = { onInteraction(); actions.onClosePlayer() }, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Vollbild-Wiedergabe beenden", tint = Color.White)
             }
             Text(
                 project.name,
@@ -200,8 +207,12 @@ private fun PlayerControls(project: Project, playback: PlaybackState, actions: E
                 style = VeTextStyles.TimecodeSmall,
                 color = Color.White.copy(alpha = 0.7f),
                 maxLines = 1,
-                modifier = Modifier.padding(end = 8.dp),
+                modifier = Modifier.padding(end = 4.dp),
             )
+            // Gleiche Stelle und Bedeutung wie der Vollbild-Knopf im Vorschaufenster: erneut tippen = verlassen
+            IconButton(onClick = { onInteraction(); actions.onClosePlayer() }, modifier = Modifier.size(48.dp).testTag("player_exit")) {
+                Icon(Icons.Rounded.FullscreenExit, contentDescription = "Vollbild verlassen", tint = Color.White)
+            }
         }
         // Unten: Position, Schieberegler, − Wiedergabe +
         Column(
@@ -258,7 +269,13 @@ private fun PlayerControls(project: Project, playback: PlaybackState, actions: E
                 horizontalArrangement = Arrangement.spacedBy(28.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                FrameStepButton("−", "Ein Bild zurück", "player_step_back") { onInteraction(); actions.onStepFrame(-1) }
+                FrameStepButton(
+                    forward = false,
+                    playing = playback.isPlaying,
+                    tag = "player_step_back",
+                    onStep = { onInteraction(); actions.onStepFrame(-1) },
+                    onPause = { onInteraction(); actions.onPauseOnFrame() },
+                )
                 Box(
                     Modifier
                         .size(68.dp)
@@ -266,7 +283,14 @@ private fun PlayerControls(project: Project, playback: PlaybackState, actions: E
                         .background(Color.White),
                     contentAlignment = Alignment.Center,
                 ) {
-                    IconButton(onClick = { onInteraction(); actions.onTogglePlayback() }, modifier = Modifier.fillMaxSize().testTag("player_play")) {
+                    IconButton(
+                        onClick = {
+                            onInteraction()
+                            // Pause hält genau auf dem gezeigten Bild an (Abspielkopf auf dessen Anfang)
+                            if (playback.isPlaying) actions.onPauseOnFrame() else actions.onTogglePlayback()
+                        },
+                        modifier = Modifier.fillMaxSize().testTag("player_play"),
+                    ) {
                         Icon(
                             if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             contentDescription = if (playback.isPlaying) "Pause" else "Wiedergabe",
@@ -275,46 +299,70 @@ private fun PlayerControls(project: Project, playback: PlaybackState, actions: E
                         )
                     }
                 }
-                FrameStepButton("+", "Ein Bild vor", "player_step_forward") { onInteraction(); actions.onStepFrame(1) }
+                FrameStepButton(
+                    forward = true,
+                    playing = playback.isPlaying,
+                    tag = "player_step_forward",
+                    onStep = { onInteraction(); actions.onStepFrame(1) },
+                    onPause = { onInteraction(); actions.onPauseOnFrame() },
+                )
             }
         }
     }
 }
 
 /**
- * Bildschritt-Schaltfläche „−“/„+“: ein Tipp = ein Bild; gedrückt halten wiederholt (nach 0,4 s
- * etwa 11 Bilder je Sekunde), bis losgelassen wird.
+ * Bildschritt-Schaltfläche „‹ −“ bzw. „+ ›“. In der Pause: ein Tipp = genau ein Bild; gedrückt halten
+ * wiederholt (nach 0,4 s etwa 11 Bilder je Sekunde), bis losgelassen wird. Während der Wiedergabe ist
+ * sie abgeblendet: ein Tipp hält nur an (auf dem gezeigten Bild), ohne zusätzlich zu springen – danach
+ * schaltet sie Bild für Bild.
  */
 @Composable
-private fun FrameStepButton(label: String, description: String, tag: String, onStep: () -> Unit) {
+private fun FrameStepButton(forward: Boolean, playing: Boolean, tag: String, onStep: () -> Unit, onPause: () -> Unit) {
     val step by rememberUpdatedState(onStep)
-    Box(
+    val pause by rememberUpdatedState(onPause)
+    val isPlaying by rememberUpdatedState(playing)
+    val description = if (forward) "Ein Bild vor" else "Ein Bild zurück"
+    Row(
         Modifier
-            .size(60.dp)
-            .clip(CircleShape)
+            .height(60.dp)
+            .widthIn(min = 92.dp)
+            .clip(RoundedCornerShape(30.dp))
             .background(Color.White.copy(alpha = 0.16f))
-            .border(1.5.dp, Color.White.copy(alpha = 0.55f), CircleShape)
+            .border(1.5.dp, Color.White.copy(alpha = if (playing) 0.3f else 0.6f), RoundedCornerShape(30.dp))
             .testTag(tag)
             .semantics {
                 role = Role.Button
                 contentDescription = description
-                onClick { step(); true }
+                stateDescription = if (playing) "Wiedergabe läuft – Tippen hält an" else "Pausiert"
+                onClick { if (isPlaying) pause() else step(); true }
             }
             .pointerInput(Unit) {
                 awaitEachGesture {
                     awaitFirstDown().consume()
-                    step()
-                    // Unit = losgelassen/abgebrochen, null = Zeit abgelaufen (noch gedrückt)
-                    var result: Any? = withTimeoutOrNull(STEP_REPEAT_DELAY_MS) { waitForUpOrCancellation() ?: Unit }
-                    while (result == null) {
+                    if (isPlaying) {
+                        // Erst anhalten; Bildschritte folgen mit den nächsten Tipps
+                        pause()
+                        waitForUpOrCancellation()
+                    } else {
                         step()
-                        result = withTimeoutOrNull(STEP_REPEAT_INTERVAL_MS) { waitForUpOrCancellation() ?: Unit }
+                        // Unit = losgelassen/abgebrochen, null = Zeit abgelaufen (noch gedrückt)
+                        var result: Any? = withTimeoutOrNull(STEP_REPEAT_DELAY_MS) { waitForUpOrCancellation() ?: Unit }
+                        while (result == null) {
+                            step()
+                            result = withTimeoutOrNull(STEP_REPEAT_INTERVAL_MS) { waitForUpOrCancellation() ?: Unit }
+                        }
                     }
                 }
-            },
-        contentAlignment = Alignment.Center,
+            }
+            .alpha(if (playing) 0.5f else 1f)
+            .padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Medium)
+        if (!forward) Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = null, tint = Color.White, modifier = Modifier.size(30.dp))
+        Text(if (forward) "+" else "−", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Medium)
+        if (forward) Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = Color.White, modifier = Modifier.size(30.dp))
     }
 }
 

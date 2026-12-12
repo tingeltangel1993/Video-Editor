@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.abs
 
 class TimelineScaleTest {
 
@@ -115,5 +116,49 @@ class TimelineScaleTest {
         assertFalse(TimelineZoom.isFitted(max, 300.0, minScroll, fit))
         // Sehr lange Timeline (3 h): Einpassen bleibt über dem Minimum
         assertTrue(TimelineZoom.fitPxPerSecond(width, inset, 3 * 3600_000_000L, 0.04, max) > 0.03)
+    }
+
+    @Test
+    fun frameStepsAreExactAndBounded() {
+        for (rate in FrameRate.presets) {
+            val duration = 6_000_000L
+            val last = FrameStep.lastFrame(duration, rate)
+            assertTrue(rate.label, Timecode.frameStartUs(last, rate) < duration && Timecode.frameStartUs(last + 1, rate) >= duration)
+            // 1 000 Schritte vor und zurück: jeder Schritt genau ein Bild, kein Überspringen, keine Doppel
+            var pos = 0L
+            var frame = 0L
+            repeat(1_000) {
+                val next = FrameStep.target(pos, duration, rate, 1)
+                val nextFrame = Timecode.frameIndex(next, rate)
+                assertEquals(rate.label, minOf(frame + 1, last), nextFrame)
+                assertEquals("Bildanfang", Timecode.frameStartUs(nextFrame, rate), next)
+                pos = next; frame = nextFrame
+            }
+            assertEquals("vorwärts endet am letzten Bild", last, frame)
+            repeat(1_000) {
+                val next = FrameStep.target(pos, duration, rate, -1)
+                val nextFrame = Timecode.frameIndex(next, rate)
+                assertEquals(maxOf(frame - 1, 0L), nextFrame)
+                pos = next; frame = nextFrame
+            }
+            assertEquals("rückwärts endet bei Bild 0", 0L, frame)
+            assertEquals(0L, FrameStep.target(0, duration, rate, -1))
+            // Schrittweite exakt: 1/25 s, 1/30 s, 1/60 s, 1001/30000 s …
+            val step = Timecode.frameStartUs(rate.numerator.toLong(), rate) - Timecode.frameStartUs(rate.numerator.toLong() - 1, rate)
+            assertTrue(rate.label, abs(step - 1e6 * rate.denominator / rate.numerator) <= 1.0)
+            // Mitten in einem Bild (z. B. nach der Wiedergabe): Schritt zählt vom Bild unter dem Abspielkopf
+            val mid = Timecode.frameStartUs(40, rate) + 7_000
+            assertEquals(41L, Timecode.frameIndex(FrameStep.target(mid, duration, rate, 1), rate))
+            assertEquals(39L, Timecode.frameIndex(FrameStep.target(mid, duration, rate, -1), rate))
+            // Am Ende (Abspielkopf = Dauer nach der Wiedergabe): „+“ führt auf das letzte Bild mit Inhalt
+            val atEnd = Timecode.frameIndex(duration, rate)
+            assertEquals(rate.label, last, Timecode.frameIndex(FrameStep.target(duration, duration, rate, 1), rate))
+            assertEquals(rate.label, if (atEnd > last) last else last - 1, Timecode.frameIndex(FrameStep.target(duration, duration, rate, -1), rate))
+        }
+        assertEquals(40_000L, FrameStep.target(0, 6_000_000, FrameRate.FPS_25, 1))
+        assertEquals(33_334L, FrameStep.target(0, 6_000_000, FrameRate.FPS_30, 1))
+        assertEquals(16_667L, FrameStep.target(0, 6_000_000, FrameRate.FPS_60, 1))
+        assertEquals(149L, FrameStep.lastFrame(6_000_000, FrameRate.FPS_25))
+        assertEquals(0L, FrameStep.target(0, 0, FrameRate.FPS_25, 1))
     }
 }

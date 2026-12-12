@@ -63,6 +63,10 @@ data class VideoPreviewStats(
     val draftFrames: Long = 0,
     /** Vorher/Nachher-Vergleich aktiv. */
     val comparing: Boolean = false,
+    /** Timeline-Position des zuletzt ausgegebenen Bilds (µs); −1 = noch keins. */
+    val positionUs: Long = -1L,
+    /** Das ausgegebene Bild ist vollständig (alle Ebenen genau an dieser Position dekodiert). */
+    val settled: Boolean = false,
 )
 
 /** Keine Bildausgabe (z. B. ohne GPU) – die Oberfläche zeigt dann Vorschaubilder. */

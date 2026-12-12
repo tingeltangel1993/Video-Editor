@@ -1,6 +1,7 @@
 package com.tingeltangel.videoeditor.engine.android
 
 import com.tingeltangel.videoeditor.core.model.Project
+import com.tingeltangel.videoeditor.core.model.FrameStep
 import com.tingeltangel.videoeditor.core.model.Timecode
 import com.tingeltangel.videoeditor.engine.api.PlaybackEngine
 import com.tingeltangel.videoeditor.engine.api.PlaybackState
@@ -87,11 +88,11 @@ class TimelinePlaybackEngine(private val audio: AudioTransport? = null) : Playba
         audio?.seek(_state.value.positionUs)
     }
 
+    /** Genau [frames] Bilder der Projekt-Bildrate (ganzzahlig), nie vor Bild 0 oder hinter das letzte Bild. */
     override fun stepFrames(frames: Int) {
         pause()
         val current = _state.value
-        val frame = Timecode.frameIndex(current.positionUs, current.frameRate) + frames
-        seekTo(Timecode.frameStartUs(frame.coerceAtLeast(0), current.frameRate))
+        seekTo(FrameStep.target(current.positionUs, current.durationUs, current.frameRate, frames))
     }
 
     override fun release() {

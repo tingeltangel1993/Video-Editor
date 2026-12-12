@@ -819,6 +819,16 @@ class EditorViewModel(
 
     fun stepFrame(direction: Int) = engine.playback.stepFrames(direction)
 
+    /**
+     * Anhalten genau auf einem Bild: Die Wiedergabe stoppt, der Abspielkopf wird auf den Anfang des
+     * Bildes gesetzt, das gerade zu sehen war (Vollbild-Wiedergabe: Pause und „−“/„+“ während der
+     * Wiedergabe). Danach zählen Bildschritte von genau diesem Bild aus.
+     */
+    fun pauseOnFrame() {
+        engine.playback.pause()
+        seekTo(playback.value.positionUs)
+    }
+
     fun jumpToStart() = seekTo(0L)
 
     fun jumpToEnd() = engine.playback.seekTo(playback.value.durationUs)

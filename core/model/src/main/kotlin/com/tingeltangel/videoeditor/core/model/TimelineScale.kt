@@ -107,3 +107,25 @@ object TimelineZoom {
     /** Prozentanzeige relativ zum Grundzoom (100 %). */
     fun percent(pxPerSecond: Double, basePxPerSecond: Double): Int = Math.round(pxPerSecond / basePxPerSecond * 100).toInt()
 }
+
+/**
+ * Bildschritte der Wiedergabe in ganzzahligen Bildindizes der Projekt-Bildrate. Ein Schritt bewegt um
+ * genau ein Bild (1/25 s bei 25 fps, 1001/30000 s bei 29,97 fps …); das Ziel ist immer ein Bildanfang.
+ */
+object FrameStep {
+
+    /** Letztes Bild mit Inhalt (beginnt vor dem Ende der Timeline); 0 bei leerer Timeline. */
+    fun lastFrame(durationUs: Long, frameRate: FrameRate): Long =
+        if (durationUs <= 0) 0 else Timecode.frameIndex(durationUs - 1, frameRate)
+
+    /**
+     * Ziel eines Schritts um [frames] Bilder ab [positionUs], immer zwischen Bild 0 und dem letzten Bild
+     * mit Inhalt. Steht der Abspielkopf hinter dem letzten Bild (genau am Ende, z. B. nach der
+     * Wiedergabe), führen beide Richtungen auf das letzte Bild. Rückgabe: Bildanfang in µs.
+     */
+    fun target(positionUs: Long, durationUs: Long, frameRate: FrameRate, frames: Int): Long {
+        val current = Timecode.frameIndex(positionUs, frameRate)
+        val next = (current + frames).coerceIn(0, lastFrame(durationUs, frameRate))
+        return Timecode.frameStartUs(next, frameRate)
+    }
+}
