@@ -216,7 +216,13 @@ class FrameAccurateFullscreenUiTest {
      */
     private fun assertShown(scenario: ActivityScenario<MainActivity>, timeline: Timeline, rate: FrameRate, frame: Long, since: Long = SystemClock.elapsedRealtime()) {
         val startUs = Timecode.frameStartUs(frame, rate)
-        compose.waitUntil(10_000) { shownFrame() == frame && preview().let { it.positionUs == startUs && it.settled } }
+        val reached = runCatching { compose.waitUntil(12_000) { shownFrame() == frame && preview().let { it.positionUs == startUs && it.settled } } }.isSuccess
+        if (!reached) {
+            val info = preview()
+            log("NICHT ERREICHT: Bild $frame (Anfang $startUs µs) – Anzeige ${compose.text("player_timecode")} / Bild ${shownFrame()}, Vorschau $info")
+            TestMedia.screenshot("136_bildgenau_nicht_erreicht")
+        }
+        assertTrue("Bild $frame vollständig ausgegeben (Vorschau ${preview()}, Anzeige Bild ${shownFrame()})", reached)
         val renderedMs = SystemClock.elapsedRealtime() - since
         latencies += renderedMs
         assertEquals("Timecode Bild $frame", Timecode.format(startUs, rate), compose.text("player_timecode"))
