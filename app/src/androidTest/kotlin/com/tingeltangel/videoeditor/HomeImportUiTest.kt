@@ -184,7 +184,8 @@ class HomeImportUiTest {
             compose.waitFor(hasTestTag("timeline_tracks"), 15_000)
             Thread.sleep(1_000)
             compose.toolbarTool("Vorschaubild")
-            compose.waitUntil(10_000) { File(posterDir, "$withVideo.key").readText() == "custom" }
+            // Datei wird beim Neuerzeugen ersetzt: Lesefehler zwischendurch zählen als „noch nicht“
+            compose.waitUntil(10_000) { runCatching { File(posterDir, "$withVideo.key").readText() }.getOrNull() == "custom" }
             compose.onNodeWithContentDescription("Zurück").performClick()
             compose.waitFor(hasTestTag("home_grid"))
 
@@ -204,7 +205,7 @@ class HomeImportUiTest {
             scrollTo("project_card_$withVideo")
             compose.onNodeWithContentDescription("Optionen für E2E Vorschau").performClick()
             compose.onNodeWithText("Automatisches Vorschaubild").performClick()
-            compose.waitUntil(10_000) { File(posterDir, "$withVideo.key").let { it.exists() && it.readText() != "custom" } }
+            compose.waitUntil(10_000) { runCatching { File(posterDir, "$withVideo.key").readText() }.getOrNull().let { it != null && it != "custom" } }
 
             // Löschen über das Menü: Projekt und Vorschaubild verschwinden
             scrollTo("project_card_$empty")
