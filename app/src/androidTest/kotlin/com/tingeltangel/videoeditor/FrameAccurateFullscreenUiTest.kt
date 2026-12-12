@@ -255,6 +255,14 @@ class FrameAccurateFullscreenUiTest {
         }
     }
 
+    /** Tipp auf den Schieberegler bei [fraction] seiner Breite; die Bedienelemente bleiben sichtbar. */
+    private fun seekTap(fraction: Float) {
+        compose.onNodeWithTag("player_seek").performTouchInput { click(Offset(width * fraction, height / 2f)) }
+        compose.waitForIdle()
+        Thread.sleep(300)
+        assertTrue("Bedienelemente nach Tipp auf den Regler", compose.onAllNodes(hasTestTag("player_controls")).fetchSemanticsNodes().isNotEmpty())
+    }
+
     private fun latencySummary(): String {
         val sorted = latencies.sorted()
         return if (sorted.isEmpty()) "–" else "Median ${sorted[sorted.size / 2]} ms, höchstens ${sorted.last()} ms (${sorted.size} Schritte)"
@@ -287,9 +295,7 @@ class FrameAccurateFullscreenUiTest {
             log("Schritte 25 fps (Glow, LUT, Text, Logo-Keyframes, 2 Tonspuren): ${latencySummary()}")
 
             // Clip mit 200 % Tempo (ab 4,2 s, hinter der Überblendung): Sprung per Regler auf ≈ 4,5 s
-            compose.onNodeWithTag("player_seek").performTouchInput { click(Offset(width * 0.75f, height / 2f)) }
-            compose.waitForIdle()
-            Thread.sleep(300)
+            seekTap(0.75f)
             val fast = shownFrame()
             assertTrue("im 200-%-Clip ($fast)", Timecode.frameStartUs(fast, rate) in 4_250_000L..5_700_000L)
             assertShown(scenario, timeline, rate, fast)
@@ -298,9 +304,8 @@ class FrameAccurateFullscreenUiTest {
             TestMedia.screenshot("134_bildgenau_tempo_200")
 
             // Ende: über das letzte Bild hinaus bleibt die Position gültig (Bild 149 = 00:00:05:24)
-            compose.onNodeWithTag("player_seek").performTouchInput { click(Offset(width - 3f, height / 2f)) }
-            compose.waitForIdle()
-            Thread.sleep(300)
+            // (Tipp auf das rechte Reglerende, nicht auf den äußersten Pixel – dort trifft er das Bild)
+            seekTap(0.995f)
             repeat(6) { compose.onNodeWithTag("player_step_forward").performClick() }
             val last = FrameStep.lastFrame(timeline.durationUs, rate)
             assertEquals(149L, last)
@@ -310,8 +315,7 @@ class FrameAccurateFullscreenUiTest {
             assertEquals(148L, shownFrame())
 
             // Anfang: nie vor Bild 0
-            compose.onNodeWithTag("player_seek").performTouchInput { click(Offset(2f, height / 2f)) }
-            compose.waitForIdle()
+            seekTap(0.005f)
             assertShown(scenario, timeline, rate, 0)
             step(scenario, timeline, rate, forward = false)
             assertEquals(0L, shownFrame())
