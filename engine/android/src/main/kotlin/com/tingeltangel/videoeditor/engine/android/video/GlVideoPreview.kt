@@ -80,6 +80,8 @@ class GlVideoPreview(
     private var fps = 0f
     private var pending = false
     private var retries = 0
+    /** Beginn der Suche nach dem genauen Standbild (neue Position oder neuer Projektstand). */
+    private var stillSince = 0L
     private var resizeRetries = 0
     private var failed: String? = null
     private var draftFrames = 0L
@@ -184,7 +186,10 @@ class GlVideoPreview(
      */
     private fun requestRender(retry: Boolean = false) {
         handler.post {
-            if (!retry) retries = 0
+            if (!retry) {
+                retries = 0
+                stillSince = SystemClock.elapsedRealtime()
+            }
             if (pending) return@post
             pending = true
             handler.post(renderRunnable)
@@ -258,8 +263,11 @@ class GlVideoPreview(
                 draft = isDraft && !offscreenBroken, draftFrames = draftFrames, comparing = ref != null && !offscreenBroken,
                 positionUs = positionUs, settled = settled,
             )
-            // Standbild: weiterdekodieren, bis das genaue Bild da ist
-            if (!settled && !playing && retries++ < MAX_STILL_RETRIES) handler.postDelayed({ requestRender(retry = true) }, 10) else if (settled) retries = 0
+            // Standbild: weiterdekodieren, bis das genaue Bild da ist – nach Zeit begrenzt, nicht nach
+            // Durchgängen: ein Rückwärtsschritt dekodiert ab dem vorigen Schlüsselbild, und auf einem
+            // langsamen Gerät (oder bei schweren Effekten) reichen feste 20 Durchgänge dafür nicht
+            val searching = SystemClock.elapsedRealtime() - stillSince < STILL_SEARCH_MS
+            if (!settled && !playing && (retries++ < MAX_STILL_RETRIES || searching)) handler.postDelayed({ requestRender(retry = true) }, 10) else if (settled) retries = 0
         } catch (t: Throwable) {
             Log.e(TAG, "Bild konnte nicht gezeichnet werden", t)
             _stats.value = _stats.value.copy(error = t.message)
@@ -367,6 +375,8 @@ class GlVideoPreview(
 
         /** So oft wird ein Standbild nachdekodiert, bis jede Ebene ihr genaues Bild hat. */
         private const val MAX_STILL_RETRIES = 20
+        /** So lange wird nach dem genauen Standbild gesucht (mindestens [MAX_STILL_RETRIES] Durchgänge). */
+        private const val STILL_SEARCH_MS = 10_000L
 
         /** Kantenlänge der Entwurfsvorschau relativ zur Ausgabefläche (½ = ein Viertel der Pixel). */
         const val DRAFT_SCALE = 0.5f
