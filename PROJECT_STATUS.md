@@ -1,23 +1,25 @@
 # Video Editor – Projektstatus
 
-**Version:** 1.14.0 (Vollbild-Wiedergabe mit bildgenauer Steuerung, am Bildschirm nachgeprüft)
-**Stand:** 11.12.2026
+**Version:** 1.15.0 (Automatisches Ausschneiden – KI-Freistellung auf dem Gerät)
+**Stand:** 12.12.2026
 **Plattform:** Android 8.0+ (minSdk 26, targetSdk 35) · Kotlin 2.1 · Jetpack Compose (Material 3) · Media3 1.6 · NDK 27 (whisper.cpp, LAME, ncnn + RIFE)
 
 ---
 
-## Aktuelle Version 1.14.0 auf einen Blick
+## Aktuelle Version 1.15.0 auf einen Blick
 
 | | |
 |---|---|
-| **APK** | Vorab-Release **`build-157`** im Repository `tingeltangel1993/Video-Editor`, Datei **`VideoEditor-157.apk`** (Version 1.14.0) – <https://github.com/tingeltangel1993/Video-Editor/releases/download/build-157/VideoEditor-157.apk> |
-| **Gebaut von** | CI-Lauf 157, Commit `e6ff6bc` |
-| **Prüfsumme** | SHA-256 `985c755238204fa37fa4d23736d1ae142c05044717dad2920496a9274f9627b2` (32435320 Byte) |
-| **Paket** | `com.tingeltangel.videoeditor`, versionCode 26, versionName 1.14.0, minSdk 26, targetSdk 35, R8-verkleinert, ca. 32 MB |
+| **APK** | Vorab-Release **`build-163`** im Repository `tingeltangel1993/Video-Editor`, Datei **`VideoEditor-163.apk`** (Version 1.15.0) – <https://github.com/tingeltangel1993/Video-Editor/releases/download/build-163/VideoEditor-163.apk> |
+| **Gebaut von** | CI-Lauf 163, Commit `ec63183` |
+| **Prüfsumme** | SHA-256 `a93218f4d84cbeb6ae8ea92a9ceeebf26c0ceae25ea2371b3ec99cedfebd6dae` (133053178 Byte) |
+| **Paket** | `com.tingeltangel.videoeditor`, versionCode 27, versionName 1.15.0, minSdk 26, targetSdk 35, R8-verkleinert, ca. 133 MB (davon 56 MB KI-Modelle der Freistellung und die ONNX-Runtime-Bibliotheken für arm64 und x86_64) |
 | **Signatur** | APK Signature Scheme v2, öffentlicher Vorschau-Schlüssel `keystore/preview.jks` (nicht für den Play Store); installiert sich als Update über alle 1.x-Versionen, Projekte bleiben erhalten |
 | **Installationsprüfung** | In jedem CI-Lauf automatisch: `apksigner verify`, `adb install -r` → „Success“, Kaltstart der `MainActivity` ohne Absturz (`Release-Pruefung-<Nr>.txt`) |
-| **Tests** | 249 Unit-Tests (JVM), 124 Screenshot-Zustände (Paparazzi), **111 von 111 Gerätetests bestanden** auf dem Emulator (Android 10, x86_64, nur CPU, Software-Grafik) – **nicht** auf dem Samsung Galaxy S23 Ultra (siehe „Bekannte Einschränkungen“) |
+| **Tests** | 268 Unit-Tests (JVM, davon 19 neu), 128 Screenshot-Zustände (Paparazzi), **114 von 114 Gerätetests bestanden** auf dem Emulator (Android 10, x86_64, nur CPU, Software-Grafik) – **nicht** auf dem Samsung Galaxy S23 Ultra (siehe „Bekannte Einschränkungen“) |
 
+**Version 1.14.0** (bildgenaue Vollbild-Steuerung) liegt als `VideoEditor-157.apk` im Vorab-Release `build-157`
+(SHA-256 `985c755238204fa37fa4d23736d1ae142c05044717dad2920496a9274f9627b2`).
 **Version 1.13.0** (Vollbild-Wiedergabe, erste Fassung) liegt als `VideoEditor-143.apk` im Vorab-Release `build-143`
 (SHA-256 `1717bc4982aefea38eb29a40a05eb8d3348d5a5ea53c290504ee964656c2a09c`).
 **Version 1.12.0** (bildgenaues Zeitlineal, Zoom-Schaltfläche) liegt als `VideoEditor-135.apk` im Vorab-Release `build-135`
@@ -56,13 +58,14 @@ veröffentlicht bei Erfolg `VideoEditor-<Version>.apk` als „Latest release“.
 nur Software-Encoder). Auf echter Hardware ist die App noch nicht gemessen worden – siehe
 „Bekannte Einschränkungen“.
 
-## Funktionsübersicht (Stand 1.14.0, tatsächlich geprüft)
+## Funktionsübersicht (Stand 1.15.0, tatsächlich geprüft)
 
 ✅ = funktioniert und ist durch automatische Tests auf dem Emulator belegt · ⚠️ = funktioniert mit
 Einschränkung · ⛔ = nur als Platzhalter vorhanden (siehe unten)
 
 | Bereich | Status | Was funktioniert | Belegt durch |
 |---|---|---|---|
+| **Automatisches Ausschneiden (KI)** | ✅ ⚠️ | Personen, Köpfe, Tiere, Fahrzeuge, Gegenstände erkennen und einzeln anbieten oder per Tipp wählen; Maske je Bild über den ganzen Clip (YOLO11n-seg + MobileSAM auf dem Gerät, Verfolgung mit Aussehen, zeitliche Fortführung, Wiedererkennung nach Verdeckung); echte Transparenz über Spuren darunter; Kantenregler live; Pinselkorrektur mit Mitführen und Neuberechnung; Zoom; nicht destruktiv, gespeichert; Vorschau = Export. ⚠️ nur Emulator gemessen (≈ 2 s je Bild), S23 Ultra ungemessen; Kopf ohne Gesichtsmodell | `SegmentationTest`, `CutoutTest`, `CutoutDeviceTest`, `CutoutUiTest`, Paparazzi |
 | **Bildstabilisierung** | ✅ | Bewegungsanalyse im Hintergrund (Shi-Tomasi-Merkmale, pyramidales Lucas-Kanade, robuste Ähnlichkeit per RANSAC), zeitliche Glättung des Kamerapfads mit Schutz gewollter Bewegungen, Erkennung von Verwacklung/Schwenk/Fahrt/plötzlicher Bewegung; Stärke 0/25/50/75/100 % und frei, Glättung, horizontal/vertikal/Rotation einzeln, automatischer gleichbleibender Bildausschnitt mit Zuschnitt-Grenze, manueller Zoom, Vorher/Nachher; Vorschau = Export | `StabilizationTest`, `MotionAnalysisTest`, `MotionDeviceTest`, `MotionUiTest`, Paparazzi |
 | **Motion Tracking** | ✅ | Punkt, Objekt (Lage, Größe, Drehung) und Fläche (Planar, Homographie mit pixelgenauer Ausrichtung gegen Drift); vorwärts/rückwärts, Pause, Fortsetzen, Zurücksetzen, Bereich im Vorschaubild setzen und korrigieren, Verlust wird erkannt; mehrere Ergebnisse je Clip, im Projekt gespeichert | `MotionAnalysisTest`, `TrackingTest`, `MotionDeviceTest`, `MotionUiTest` |
 | **An Tracking koppeln** | ✅ | Texte, Bilder und Videos folgen einem Tracking: nur Position, Position/Größe/Drehung oder volle Perspektive (Homographie je Bild, perspektivisch korrekt auf der GPU); Verdeckungsmasken des Clips (manuell, mit Keyframes, auch einem Tracking folgend) lassen Elemente hinter dem Vordergrund verschwinden; jederzeit lösen/ändern | `TrackingTest`, `MotionDeviceTest`, `MotionUiTest` |
@@ -181,6 +184,116 @@ Minute, A1–A4 Töne in 4-s-Clips (A1 mit Lautstärke-Keyframes, A2 mit EQ und 
 | **1.14.0** | **Bildgenaue Vollbild-Steuerung**: Schritte in ganzzahligen Bildindizes zwischen Bild 0 und letztem Bild, Anhalten genau auf einem Bild, „‹ −“/„+ ›“, Verlassen über den Vollbild-Knopf; jeder Schritt im Gerätetest am Bildschirm nachgelesen (Testvideo mit Bildnummer als Blockcode) |
 
 ## 2. Was funktioniert
+
+### Automatisches Ausschneiden – KI-Freistellung (neu in 1.15.0)
+
+**Bedienung.** Videoclip wählen → Werkzeugleiste **„KI-Ausschneiden“** (eigenes Symbol: Person mit
+gestricheltem Umriss und KI-Funken, im Bedienfeld zusätzlich das Kennzeichen „KI“). Beim Öffnen wird
+das Bild am Abspielkopf durchsucht; jedes erkannte Objekt wird einzeln angeboten, nach Art gruppiert
+(Personen, Köpfe, Tiere, Fahrzeuge, Gegenstände) und im Vorschaubild gestrichelt umrahmt – drei
+Personen ergeben drei Einträge. Alternativ auf ein beliebiges Objekt im Vorschaubild tippen. Danach
+werden die Masken für den ganzen Clip berechnet (Fortschritt, Zeit je Bild, Restzeit, Live-Vorschau
+der zuletzt berechneten Maske auf Schachbrett, „Anhalten“, später „Fortsetzen“). Weiteres: Freistellung
+ein/aus, „Neu wählen“, „Entfernen“, sechs Kantenregler, Pinsel +/− mit Größe und Reichweite,
+„Korrekturen verwerfen“, Zoom 1×/2×/4× und mit zwei Fingern. Solange das Bedienfeld offen ist, zeigt
+die Vorschau durchsichtige Bereiche als Schachbrett (nur Vorschau; der Export rendert die Spuren
+darunter bzw. Schwarz, wo keine Spur liegt).
+
+**Modelle (auf dem Gerät, offline, keine Cloud).**
+- **YOLO11n-seg** (Ultralytics, AGPL-3.0), 80 COCO-Klassen, Eingang 640×640: Kandidaten und je Bild
+  die Rahmen für die Verfolgung. Klassen → Kategorien: Person; Tiere (Vogel … Giraffe); Fahrzeuge
+  (Fahrrad … Boot); alle übrigen Klassen als Gegenstände; per Tipp gewählte Objekte ohne passende
+  Klasse als „Auswahl“.
+- **MobileSAM** (Apache-2.0; TinyViT-Encoder + Decoder von Segment Anything), Eingang 1024×1024:
+  die eigentliche Maske, aus Rahmen, Punkten und der Maske des vorigen Bilds.
+- Alle drei Modelle in **voller Genauigkeit (fp32)**, zusammen 56 MB. Eine int8-Fassung wurde geprüft
+  und verworfen: IoU gegenüber fp32 teils nur 0,54 (sichtbar ausgefranste Masken) und auf x86 sogar
+  langsamer. Die ONNX-Dateien erzeugt `.github/workflows/ai-models.yml` aus den offiziellen Gewichten
+  (Release `ai-models-1`); die CI lädt sie vor jedem Build mit fest eingetragenen SHA-256-Prüfsummen
+  (`tools/fetch_ai_models.sh`) in die App.
+- **Laufzeit:** ONNX Runtime Mobile 1.27 (`onnxruntime-android`), CPU mit dem XNNPACK-Ausführungs-
+  anbieter (ARM-NEON bzw. x86-SIMD, bis 4 Threads), Rückfall auf die Standard-CPU-Ausführung.
+- **Untersucht und nicht gewählt:** TFLite/LiteRT mit GPU-Delegate und MediaPipe (dort gibt es nur
+  Personen-/Selfie-Segmentierung bzw. den „Interactive Segmenter“ für Einzelbilder – keine
+  Video-Objektsegmentierung mit Verfolgung; die SAM-Encoder-Operationen laufen im GPU-Delegate nur
+  teilweise); NNAPI (ab Android 15 abgekündigt); Qualcomm QNN/NPU (bräuchte quantisierte int8-Modelle – genau die sichtbar
+  schlechtere Qualität). Schwächere Leichtmodelle (z. B. reine Personen-Segmentierer) wurden wegen
+  der Qualitätsvorgabe nicht verwendet.
+
+**Verfahren je Quellbild** (`CutoutAnalyzer`, eigener Thread mit eigenem GL-Kontext und Hardware-
+Dekoder, Rechenkern in `core:motion/Segmentation.kt`, reines Kotlin mit Unit-Tests):
+1. Bild dekodieren, auf der GPU auf ≤ 640 px verkleinern, Objekterkennung.
+2. **Verfolgung** (`CutoutTracker`): Vorhersage aus der Bewegung, Zuordnung zu den Erkennungen
+   derselben Klasse nach Überlappung, Abstand, Größe und **Aussehen** (HSV-Farbverteilung des
+   Objekts, Bhattacharyya-Abstand) – so springt die Auswahl bei mehreren Personen nicht auf eine
+   andere. Ist das Objekt verdeckt, wird die Vorhersage bis 15 Bilder fortgeschrieben; danach wird es
+   nur wieder aufgenommen, wenn eine Erkennung ähnlich aussieht (**Wiedererkennung nach Verdeckung**).
+3. **Segmentierung im Ausschnitt:** Rahmen + 35 % Rand werden aus dem Originalbild in **voller
+   Quellauflösung** auf der GPU ausgelesen (längste Seite 1024 px ins Modell) – das Objekt wird groß
+   gesehen, Kanten bleiben fein. Als Hinweise gehen Rahmen, beim Auswahlbild der angetippte Punkt,
+   und die **Maske des vorigen Bilds** (auf den neuen Ausschnitt umgerechnet) in den
+   Decoder: zeitliche Fortführung statt Einzelbild-Segmentierung – stabil bei schneller Bewegung,
+   Drehung, Größen- und Perspektivwechsel.
+4. Nachbearbeitung: nur zusammenhängende Flächen, die zum Objekt gehören (versprengte Flecken fallen
+   weg), Pinselkorrekturen, Prüfung (Fläche gegenüber dem Verlauf, Aussehen) → sichtbar/verdeckt.
+5. Speichern als **weiche 8-Bit-Maske** (Ausschnitt, längste Seite ≤ 512 px) mit Ausschnitt und
+   Objektrahmen.
+Reihenfolge: vom Auswahlbild vorwärts bis zum Clipende, dann rückwärts bis zum Anfang. Köpfe:
+Rahmen aus dem oberen Fünftel des Personenrahmens, verfolgt wird die Person (kein eigenes
+Gesichtsmodell, siehe Einschränkungen).
+
+**Masken-Speicher (nicht destruktiv).** Eigene Datei je Berechnung (`files/cutout-masks/*.vecm`:
+je Quellbild ein deflate-komprimierter Datensatz, Inhaltsverzeichnis am Ende, `MaskFile`), das
+Originalvideo bleibt unverändert. Dateien werden nach dem Schreiben nie geändert – eine
+Neuberechnung schreibt eine neue Datei, unveränderte Bilder werden roh übernommen. Dadurch teilen sich
+Projektkopien und Rückgängig-Schritte die Dateien gefahrlos; nicht mehr benutzte Dateien räumt die
+App beim Start auf. Im Projekt (`Clip.cutout`) stehen Objekt (Kategorie, Name, Klasse, Auswahlbild,
+Rahmen, Tipp-Punkt), Verweis auf die Maskendatei mit Zeitbereich, Bildzahl und Vollständigkeit,
+Korrekturen und Einstellungen – alles kommt nach Speichern und erneutem Öffnen wieder.
+
+**Darstellung (Vorschau = Export).** Neue Stufe im `VideoCompositor` direkt nach Farbe/Schärfe und vor
+den Effekten: Maske des Bilds wählen, das der Dekoder **tatsächlich** zeigt (Quellzeit des Bilds,
+bildgenau auch bei Tempo, Trimmen, Teilen), über die Stabilisierungs-Abtastung korrekt auf die Ebene
+legen, dann auf der GPU: Weichzeichnung + Schwelle (Glätten, Erweitern/Verkleinern um bis zu 2,5 % der
+Bildhöhe), **Kantenverfeinerung am Originalbild** (gemeinsamer bilateraler Filter: die Kante folgt
+Bildkanten wie Haaren, Fingern, Umrissen – nur im Kantenbereich), Übergangsbreite (Kontrast), weiche
+Kante, Deckkraft; danach mit den übrigen Masken verrechnet. Alle Radien relativ zur Bildhöhe
+(`CutoutShading`) – die Vorschau in kleiner Auflösung und der Export in 4K sehen gleich aus, und die
+gespeicherte Maske wird für den Export am vollaufgelösten Bild verfeinert statt nur hochskaliert.
+Ergebnis: echte Transparenz (Alpha), darunterliegende Spuren scheinen durch; Ton, Dauer, Lage, Tempo,
+Effekte, Transformation, Keyframes und Übergänge des Clips bleiben unverändert und wirken weiter.
+
+**Korrekturen.** Pinsel „+“/„−“ im Vorschaubild (Größe 0,4–10 % der Bildhöhe), gespeichert als Strich
+an der Quellzeit des Bilds. Am Korrekturbild wird genau gemalt; auf den Nachbarbildern (Reichweite
+0–60, Standard ±10) wird der Strich **mit dem Objekt mitgeführt** (relativ zum Objektrahmen) und
+ebenfalls gemalt. Als Hinweispunkte für das Modell werden Striche bewusst nicht verwendet: In der
+Prüfung ließen negative Punkte zusammen mit der Vormaske die Maske auf Nachbarbildern zusammenfallen
+(IoU 0,95 → 0,28). Danach werden genau
+diese Bilder neu berechnet, ausgehend vom unveränderten Bild davor; „Korrekturen verwerfen“ stellt so
+den Ausgangsstand wieder her. Rückgängig macht Striche samt Ergebnis rückgängig (alter Maskenstand).
+
+**Leistung und Speicher.** Analyse im Hintergrund, Fortschritt, Abbruch jederzeit; abgebrochene
+Berechnungen bleiben gespeichert und werden fortgesetzt (nur fehlende Bilder). Gelesen werden nur
+Analysebild (≤ 640 px) und Ausschnitt (≤ 1024 px) – unabhängig von 4K/8K-Quellen; Puffer werden
+wiederverwendet, die Modelle beim Schließen des Editors freigegeben. Vorschau und Export lesen die
+Masken aus der Datei (zuletzt benutzte zwischengespeichert), es wird nichts erneut gerechnet.
+
+**Gemessen (Emulator, Android 10, x86_64, 2 CPU-Kerne, Software-Grafik – nicht auf dem S23 Ultra).**
+
+| Prüfung | Ergebnis |
+|---|---|
+| Rechenzeit je Bild (Erkennung + Ausschnitt + Encoder + Decoder) | 1,7–2,1 s (Encoder 1,64–1,77 s, Erkennung 110–150 ms, Decoder 120–130 ms) |
+| Modelle laden / Erkennung / Auswahl per Tipp | 0,35–0,63 s / 0,14–0,21 s / 2,1 s |
+| Person mit bekannter Bewegung, IoU zur exakten Grundwahrheit (45 Bilder) | gesamt **0,930**; ruhig 0,955; schnell mit Drehung 0,947; Größe und Perspektive 0,903 |
+| Verdeckung durch einen Mast | 0,865 im Abschnitt; im einen Bild, in dem der Mast die Person in zwei Hälften teilt, nur 0,29 (eine Hälfte fehlt), im nächsten 0,81, danach wieder ≥ 0,91 |
+| Zweite, umgefärbte Person im Bild | kein Wechsel in 45 von 45 Bildern |
+| Echte Fußgänger (vtest, Verdeckung durch Schild, ähnlich gekleidete Personen) | 3 Personen einzeln erkannt; 43/48 Bilder mit Maske (5 bei Verdeckung bewusst leer), Rahmen passend 42/43, am richtigen Ziel 43/43 |
+| Mehrspur V1 Hintergrund / V2 freigestellte Person / V3 Text | Hintergrund sichtbar 100 %, Person sichtbar 99,2–100 %, kein Schwarz/Grün |
+| Regler wirken | Erweitern 8 658 → 14 488 px, Verkleinern → 3 639 px, Deckkraft 0 und Aus = ganzer Clip, weiche Kante mit Mischpixeln |
+| Export 1080p (Quelle 640×360) gleich Vorschau | 99,94–99,95 % der Pixel, kein Schwarz statt Hintergrund |
+| Speichern und erneut öffnen | 0 abweichende Pixel |
+| Abbruch und Fortsetzen | 9 + 39 = 48 Bilder, nichts doppelt gerechnet |
+| Pinsel „−“ über den Kopf (Reichweite ±4) | Kopf an Bild 20 entfernt (0,28 → 0,00), an Bild 21/22 mitgeführt (→ 0,00/0,02), Rest der Person IoU 0,93, Nachbarbilder 0,86–0,89 (Kopf fehlt gewollt), Bild 30 bytegleich; „Korrekturen verwerfen“ → IoU 1,0 zum Ausgangsstand |
 
 ### Bildgenaue Vollbild-Wiedergabe (überarbeitet in 1.14.0)
 
@@ -1185,12 +1298,14 @@ UI (Compose) ──Aktion──▶ ViewModel ──ClipEdits/TimelineOps──�
 | Audio | 48 kHz, 32-Bit-Float intern, 5-ms-Blöcke, `AudioTrack` Low-Latency, Cache 16-Bit-PCM (192 KB/s); Filter in `double` |
 | Persistenz | kotlinx.serialization (JSON), atomar, abwärtskompatibel |
 | Native | NDK 27.2, CMake 3.22; whisper.cpp v1.9.6 (MIT) und LAME 3.100 (LGPL) als Quelltext in `engine/android/src/main/cpp/third_party`; ABIs arm64-v8a (ARMv8.2 + Dotprod/FP16) und x86_64 |
-| Release-Build | R8 + Ressourcen-Shrinking (APK ca. 14 MB, davon der größte Teil native Spracherkennung) |
+| Release-Build | R8 + Ressourcen-Shrinking |
+| KI-Freistellung | ONNX Runtime Android 1.27 (CPU, XNNPACK); YOLO11n-seg (AGPL-3.0) und MobileSAM Encoder/Decoder (Apache-2.0), fp32, 56 MB, in `assets/cutout` (von der CI aus Release `ai-models-1` mit SHA-256-Prüfung geladen) |
 
 ## 4. Tests
 
 | Ebene | Inhalt |
 |---|---|
+| **Neu in 1.15.0 (JVM)** | `SegmentationTest` (11 Tests: YOLO-Auswertung mit Rückrechnung aus der Letterbox und NMS je Klasse, Farbverteilung unterscheidet Aussehen, Verfolger bleibt beim Ziel trotz näherem anders aussehendem Objekt, Vorhersage durch die Verdeckung und Wiederaufnahme nur bei passendem Aussehen, keine Phantom-Maske nach langer Verdeckung, geschrumpfte Maske = verloren, Ausschnitt mit Rand, Vormaske folgt verschobenem Ausschnitt, Logits → weiche Maske, versprengte Flecken entfernt, Pinsel, Mitführen von Korrekturen), `MaskFileTest` (Datei in beliebiger Reihenfolge, Ersetzen, Sichtbarkeit ohne Entpacken, Übernehmen roher Datensätze), `CutoutTest` (6 Tests: Auswahl/Analyse/Korrektur/Ein-Aus nicht destruktiv, nur Videoclips, COCO-Kategorien, Kopfrahmen, Korrekturbereich, Kantenparameter auflösungsunabhängig und monoton), `CutoutSerializationTest` (Speichern/Laden, alte Projekte ohne Freistellung) |
 | **Neu in 1.14.0 (JVM)** | `TimelineScaleTest.frameStepsAreExactAndBounded`: für alle sieben Bildraten 1 000 Schritte vor und zurück – jeder Schritt genau ein Bild auf einen Bildanfang, Ende am letzten Bild mit Inhalt bzw. bei Bild 0, Schrittweite exakt 1/Bildrate (auch 1001/30000 s), Schritt aus einer Position mitten im Bild, Verhalten genau am Projektende |
 | **Neu in 1.12.0 (JVM)** | `TimelineScaleTest` (4 Tests: je Bildrate 24/25/30/50/60 fps genau n Bilder je Sekunde, nummeriert 0 … n−1, Bildanfänge exakt (25 fps: 0; 0,04; 0,08; 1,00 s), Rückweg Bildanfang → Bildindex über eine Stunde ohne Abweichung; 23,976/29,97 fps wie Timecode; Beschriftungsschritte teilen die Sekunde, nie enger als das Minimum, bei 100 % Sekunden-Anzeige wie bisher; Zoom-Schaltfläche: zehnmal Umschalten = genau zwei Zustände im Wechsel, manueller Zoom/Bildlauf → einpassen, sehr kurze und sehr lange Timelines) |
 | **Neu in 1.11.0 (JVM)** | `MotionAnalysisTest` (8 Tests, synthetische Szene mit bekannter Homographie: Lucas-Kanade Subpixel- und große Verschiebung, Homographie trotz 33 % Ausreißern, Kamerabewegung als Ähnlichkeit, bewegtes Objekt ignoriert, Planar Tracking eines Fassadenflugs ohne Drift (< 0,1 px), teilweise/vollständige Verdeckung, Objekt mit Größe und Drehung, Punkt), `StabilizationTest` (5 Tests: Zittern weg, Schwenk bleibt, Stärke/Achsen/Rotation, Zuschnitt-Grenze ohne Sprünge, Szenenwechsel und Bewegungsarten, Abtastmatrix), `TrackingTest` (5 Tests: gepackte Daten, Interpolation, verlorene Bilder, Korrektur; gekoppeltes Element folgt der Perspektive, auch bei vergrößertem/verschobenem/getrimmtem Clip; Maske folgt Tracking; Homographie-Hilfen) |
@@ -1206,6 +1321,14 @@ UI (Compose) ──Aktion──▶ ViewModel ──ClipEdits/TimelineOps──�
 | **Gerätetests (Emulator, Android 10)** | Mit echten, per ffmpeg erzeugten Dateien in allen 7 Formaten (`app/src/androidTest/assets/media`). Siehe unten. |
 
 **Gerätetests im Detail**
+
+- **Neu in 1.15.0** (`CutoutDeviceTest`, 2 Tests mit echten Modellen; `CutoutUiTest`): siehe Tabelle
+  „Gemessen“ im Abschnitt „Automatisches Ausschneiden“. Testmedien: `cutout_person.mp4` (echte Person
+  aus dem Ultralytics-Beispielbild mit exakter Alpha-Maske über bewegtem Hintergrund, bekannte
+  Homographie je Bild, Mast, Lichtverlauf, zweite Person) und `cutout_people.mp4` (OpenCV `vtest.avi`,
+  Bilder 0–47) mit Referenzrahmen aus dem Python-Prototyp, erzeugt mit `tools/testmedia/make_cutout_media.py`.
+  UI-Test per Touch: Bedienfeld öffnen → Kandidaten → Person wählen → Masken berechnet → Ein/Aus →
+  Zoom 2× → Pinsel „−“ über den Kopf → Neuberechnung, jeweils am gespeicherten Projekt geprüft.
 
 - **Neu in 1.14.0** (`FrameAccurateFullscreenUiTest`, 2 Tests mit Bildschirm-Auslesung, siehe
   „Bildgenaue Vollbild-Wiedergabe“). `PlayerFullscreenUiTest` läuft weiter (Format, Halten, Regler,
@@ -1687,6 +1810,22 @@ Store-Veröffentlichung ist er durch einen geheimen Schlüssel zu ersetzen.
 
 ## 6. Bekannte Einschränkungen
 
+- **Automatisches Ausschneiden (1.15.0):** Nur auf dem Emulator gemessen (1,7–2,1 s je Bild auf
+  2 x86-Kernen). Auf dem **S23 Ultra nicht gemessen** – geschätzt (XNNPACK, 4 Threads auf
+  Snapdragon 8 Gen 2) etwa 0,4–0,8 s je Bild, d. h. eine Minute 30-fps-Video (1 800 Bilder) rund
+  12–25 Minuten im Hintergrund; das ist eine Schätzung, keine Messung. GPU und NPU werden nicht
+  genutzt (CPU über XNNPACK, Begründung oben). Teilt ein schmaler Gegenstand das Objekt in zwei
+  Hälften, fehlt dort für ein Bild eine Hälfte (Pinsel „+“ behebt es). Köpfe werden aus dem
+  Personenrahmen abgeleitet (oberes Fünftel, aufrechte Haltung) – es gibt kein eigenes Gesichtsmodell;
+  bei liegenden oder stark geneigten Personen passt der Kopfrahmen nicht. Haare und Halbtransparenz
+  (Glas, Rauch) werden von MobileSAM nur in der Auflösung seiner Maske erfasst; die Kantenverfeinerung
+  am Bild hilft, ersetzt aber kein echtes Matting (keine echten Teil-Transparenzen innerhalb des
+  Objekts). Bewegungsunschärfe wird als harte Kante mit weicher Verfeinerung dargestellt. Die Modelle
+  vergrößern die APK um etwa 56 MB Modelle plus die ONNX-Runtime-Bibliotheken. YOLO11 steht unter
+  AGPL-3.0 – für eine Veröffentlichung im Play Store wäre eine Lizenzklärung (oder ein anderes
+  Erkennungsmodell) nötig; MobileSAM ist Apache-2.0. Freigestellte Bereiche sind im Export schwarz,
+  wo keine Spur darunter liegt (MP4/H.264 kennt keine Transparenz).
+
 - **Bildgenaue Vollbild-Steuerung (1.14.0):** Ein Rückwärtsschritt muss ab dem vorherigen Schlüsselbild
   neu dekodieren; bei Material mit langen Schlüsselbild-Abständen dauert er länger als ein Vorwärtsschritt.
   Auf dem Emulator (Software-Grafik) braucht ein Schritt mit Glow/LUT in 1080p über eine Sekunde; das
@@ -1959,6 +2098,10 @@ Store-Veröffentlichung ist er durch einen geheimen Schlüssel zu ersetzen.
 
 ## 7. Nächste Schritte (Vorschlag)
 
+0. **KI-Freistellung auf dem S23 Ultra messen** (Zeit je Bild, Wärme, Speicher); prüfen, ob ein
+   stärkeres Modell mit Videogedächtnis (SAM 2 / EfficientTAM) auf dem Gerät tragbar ist, ob die NPU
+   (QNN) ohne sichtbaren Qualitätsverlust nutzbar ist, ein Gesichts-/Kopfmodell und echtes Matting
+   für Haare/Halbtransparenz; Erkennungsmodell mit freizügigerer Lizenz für eine Store-Veröffentlichung.
 1. **Auf echten Geräten prüfen** (verschiedene Hersteller und Android-Versionen), dabei den einmal
    beobachteten Zeichen-Absturz beobachten; Spracherkennung auf dem S23 messen (base vs. small); Wiedergabe mit mehreren animierten Masken auf dem S23 messen.
 2. **Export auf echten Geräten messen** (Hardware-Encoder, H.265, 4K, Tempo), Entwurfsqualität
