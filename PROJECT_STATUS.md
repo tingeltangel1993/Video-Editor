@@ -1,23 +1,25 @@
 # Video Editor – Projektstatus
 
-**Version:** 1.13.0 (Vollbild-Wiedergabe aus dem Vorschaufenster mit Bildschritt −/+)
+**Version:** 1.14.0 (Vollbild-Wiedergabe mit bildgenauer Steuerung, am Bildschirm nachgeprüft)
 **Stand:** 11.12.2026
 **Plattform:** Android 8.0+ (minSdk 26, targetSdk 35) · Kotlin 2.1 · Jetpack Compose (Material 3) · Media3 1.6 · NDK 27 (whisper.cpp, LAME, ncnn + RIFE)
 
 ---
 
-## Aktuelle Version 1.13.0 auf einen Blick
+## Aktuelle Version 1.14.0 auf einen Blick
 
 | | |
 |---|---|
-| **APK** | Vorab-Release **`build-143`** im Repository `tingeltangel1993/Video-Editor`, Datei **`VideoEditor-143.apk`** (Version 1.13.0) – <https://github.com/tingeltangel1993/Video-Editor/releases/download/build-143/VideoEditor-143.apk> |
-| **Gebaut von** | CI-Lauf 143, Commit `a6f3a03` |
-| **Prüfsumme** | SHA-256 `1717bc4982aefea38eb29a40a05eb8d3348d5a5ea53c290504ee964656c2a09c` (32433136 Byte) |
-| **Paket** | `com.tingeltangel.videoeditor`, versionCode 25, versionName 1.13.0, minSdk 26, targetSdk 35, R8-verkleinert, ca. 32 MB |
+| **APK** | Vorab-Release **`build-157`** im Repository `tingeltangel1993/Video-Editor`, Datei **`VideoEditor-157.apk`** (Version 1.14.0) – <https://github.com/tingeltangel1993/Video-Editor/releases/download/build-157/VideoEditor-157.apk> |
+| **Gebaut von** | CI-Lauf 157, Commit `e6ff6bc` |
+| **Prüfsumme** | SHA-256 `985c755238204fa37fa4d23736d1ae142c05044717dad2920496a9274f9627b2` (32435320 Byte) |
+| **Paket** | `com.tingeltangel.videoeditor`, versionCode 26, versionName 1.14.0, minSdk 26, targetSdk 35, R8-verkleinert, ca. 32 MB |
 | **Signatur** | APK Signature Scheme v2, öffentlicher Vorschau-Schlüssel `keystore/preview.jks` (nicht für den Play Store); installiert sich als Update über alle 1.x-Versionen, Projekte bleiben erhalten |
 | **Installationsprüfung** | In jedem CI-Lauf automatisch: `apksigner verify`, `adb install -r` → „Success“, Kaltstart der `MainActivity` ohne Absturz (`Release-Pruefung-<Nr>.txt`) |
-| **Tests** | 248 Unit-Tests (JVM), 124 Screenshot-Zustände (Paparazzi), **109 von 109 Gerätetests bestanden** auf dem Emulator (Android 10, x86_64, nur CPU, Software-Grafik) – **nicht** auf dem Samsung Galaxy S23 Ultra (siehe „Bekannte Einschränkungen“) |
+| **Tests** | 249 Unit-Tests (JVM), 124 Screenshot-Zustände (Paparazzi), **111 von 111 Gerätetests bestanden** auf dem Emulator (Android 10, x86_64, nur CPU, Software-Grafik) – **nicht** auf dem Samsung Galaxy S23 Ultra (siehe „Bekannte Einschränkungen“) |
 
+**Version 1.13.0** (Vollbild-Wiedergabe, erste Fassung) liegt als `VideoEditor-143.apk` im Vorab-Release `build-143`
+(SHA-256 `1717bc4982aefea38eb29a40a05eb8d3348d5a5ea53c290504ee964656c2a09c`).
 **Version 1.12.0** (bildgenaues Zeitlineal, Zoom-Schaltfläche) liegt als `VideoEditor-135.apk` im Vorab-Release `build-135`
 (SHA-256 `835110b338a61792401558f904164498d91122f9c68d1298278c23abd1060c12`).
 **Version 1.11.0** (Bildstabilisierung, Motion Tracking) liegt als `VideoEditor-132.apk` im Vorab-Release `build-132`
@@ -54,7 +56,7 @@ veröffentlicht bei Erfolg `VideoEditor-<Version>.apk` als „Latest release“.
 nur Software-Encoder). Auf echter Hardware ist die App noch nicht gemessen worden – siehe
 „Bekannte Einschränkungen“.
 
-## Funktionsübersicht (Stand 1.13.0, tatsächlich geprüft)
+## Funktionsübersicht (Stand 1.14.0, tatsächlich geprüft)
 
 ✅ = funktioniert und ist durch automatische Tests auf dem Emulator belegt · ⚠️ = funktioniert mit
 Einschränkung · ⛔ = nur als Platzhalter vorhanden (siehe unten)
@@ -65,7 +67,7 @@ Einschränkung · ⛔ = nur als Platzhalter vorhanden (siehe unten)
 | **Motion Tracking** | ✅ | Punkt, Objekt (Lage, Größe, Drehung) und Fläche (Planar, Homographie mit pixelgenauer Ausrichtung gegen Drift); vorwärts/rückwärts, Pause, Fortsetzen, Zurücksetzen, Bereich im Vorschaubild setzen und korrigieren, Verlust wird erkannt; mehrere Ergebnisse je Clip, im Projekt gespeichert | `MotionAnalysisTest`, `TrackingTest`, `MotionDeviceTest`, `MotionUiTest` |
 | **An Tracking koppeln** | ✅ | Texte, Bilder und Videos folgen einem Tracking: nur Position, Position/Größe/Drehung oder volle Perspektive (Homographie je Bild, perspektivisch korrekt auf der GPU); Verdeckungsmasken des Clips (manuell, mit Keyframes, auch einem Tracking folgend) lassen Elemente hinter dem Vordergrund verschwinden; jederzeit lösen/ändern | `TrackingTest`, `MotionDeviceTest`, `MotionUiTest` |
 | **Multitrack-Timeline** | ✅ | 4 Video- und 4 Audiospuren als Standard, beliebig erweiterbar, Spuren löschen/sperren/stumm/solo/ausblenden; Lineal, Playhead, Filmstreifen, Wellenformen, Zwei-Finger-Zoom, Scrollen, „Einpassen“ (jetzt auch für Projekte über 2 h) | `TimelineUiTest`, `MultitrackEngineDeviceTest`, `LongProjectUiTest` |
-| **Vollbild-Wiedergabe** | ✅ | Schaltfläche oben rechts im Vorschaufenster: das bearbeitete Video randlos im Projektformat (16:9 quer, 9:16 hoch), System-Leisten aus, Bildschirm bleibt an; Wiedergabe/Pause, Schieberegler, Timecode und Bildnummer; **„−“/„+“ ein Bild zurück/vor** (gedrückt halten wiederholt, während der Wiedergabe halten sie zuerst an); Bedienelemente blenden sich bei Wiedergabe nach 3 s aus, Tipp ins Bild zeigt sie; Schließen über X oder Zurück, Position bleibt | `PlayerFullscreenUiTest`, Paparazzi |
+| **Vollbild-Wiedergabe** | ✅ | Vollbild-Knopf oben rechts im Vorschaufenster: das bearbeitete Video (alle Spuren, Texte, Effekte, LUTs, Übergänge, Keyframes, Tempo, Stabilisierung, Tracking – dieselbe GPU-Bildausgabe wie im Editor) randlos im Projektformat, Timeline ausgeblendet; Wiedergabe/Pause, **„‹ −“ / „+ ›“ genau ein Bild zurück/vor** (gedrückt halten wiederholt; während der Wiedergabe halten sie nur an), Schieberegler, Timecode und Bildnummer; Verlassen über ←, den Vollbild-Knopf oder die Zurück-Geste; Position bleibt synchron mit der Timeline. Jeder Bildschritt im Gerätetest am Bildschirm nachgelesen | `TimelineScaleTest`, `FrameAccurateFullscreenUiTest`, `PlayerFullscreenUiTest`, Paparazzi |
 | **Bildgenaues Zeitlineal und Zoom-Schaltfläche** | ✅ | Ab etwa 140 % Zoom nummeriert das Lineal die Bilder jeder Sekunde nach der Projekt-Bildrate (bei 2500 % jedes einzelne Bild, z. B. 0–24 bei 25 fps, 0–59 bei 60 fps), Schrift und Abstand passen sich an, das Bild unter dem Abspielkopf ist hinterlegt; Zoom-Schaltfläche wechselt zwischen Gesamtansicht (Symbol: Pfeile nach innen = „maximal hineinzoomen“) und 2500 % (Symbol: Pfeile nach außen = „einpassen“), auch in der Einzelspur-Ansicht | `TimelineScaleTest`, `TimelineZoomUiTest`, `LongProjectUiTest` |
 | **Mehrere Videospuren** | ✅ | Überlagerung auf beliebig vielen Spuren mit Transparenz, Transformation und Effekten; obere Spur liegt oben | `VideoEffectsDeviceTest`, `ExportDeviceTest` (3 Videospuren) |
 | **Mehrere Audiospuren** | ✅ | Echte gleichzeitige Wiedergabe aller Spuren über einen Mixer, Lautstärke/Panorama/stumm/solo je Spur | `MultitrackEngineDeviceTest`, `LongProjectDeviceTest` (4 Spuren, 10 min) |
@@ -176,8 +178,83 @@ Minute, A1–A4 Töne in 4-s-Clips (A1 mit Lautstärke-Keyframes, A2 mit EQ und 
 | **1.11.0** | **Bildstabilisierung** und **Motion Tracking** (Punkt, Objekt, Fläche/Perspektive), Kopplung von Texten und Grafiken, Verdeckungsmasken |
 | **1.12.0** | **Bildgenaues Zeitlineal** (Nummerierung der Bilder nach Projekt-Bildrate, Schritte und Schrift passen sich dem Zoom an, Bild unter dem Abspielkopf hinterlegt) und **Zoom-Schaltfläche** Gesamtansicht ↔ 2500 % mit wechselndem Symbol |
 | **1.13.0** | **Vollbild-Wiedergabe** aus dem Vorschaufenster: randlos im Projektformat, „−“/„+“ für Bild-für-Bild (auch gedrückt halten), Wiedergabe, Schieberegler, Timecode und Bildnummer |
+| **1.14.0** | **Bildgenaue Vollbild-Steuerung**: Schritte in ganzzahligen Bildindizes zwischen Bild 0 und letztem Bild, Anhalten genau auf einem Bild, „‹ −“/„+ ›“, Verlassen über den Vollbild-Knopf; jeder Schritt im Gerätetest am Bildschirm nachgelesen (Testvideo mit Bildnummer als Blockcode) |
 
 ## 2. Was funktioniert
+
+### Bildgenaue Vollbild-Wiedergabe (überarbeitet in 1.14.0)
+
+**Ausgangslage (1.13.0, geprüft):** Vollbild aus dem Vorschaufenster mit „−“/„+“ war vorhanden und nutzt
+die bestehende Engine. Nachgeschärft wurden: Verhalten am Projektende (vorwärts lief der Abspielkopf
+auf das Ende hinter dem letzten Bild), „−“/„+“ während der Wiedergabe (hielt an *und* sprang ein
+Bild), Pause (blieb mitten in einem Bild stehen), Symbole, Verlassen über den Vollbild-Knopf und vor
+allem der Nachweis, dass nach jedem Schritt wirklich das richtige gerenderte Bild zu sehen ist.
+
+**Technische Umsetzung der Bildsteuerung.**
+- **Ein Player, eine Uhr:** Vollbild und Editor teilen dieselbe Wiedergabe-Engine
+  (`TimelinePlaybackEngine`) und dieselbe GPU-Bildausgabe (`GlVideoPreview`). Die Bildfläche wird
+  beim Öffnen nur verschoben (`movableContentOf`), es gibt keinen zweiten Player, keinen zweiten
+  Dekoder und keine eigene Zeitsteuerung – daher sind Timeline und Vollbild immer synchron und das Bild
+  ist identisch mit dem im Schnittfenster.
+- **Ganzzahlige Bildindizes:** `FrameStep.target` (core:model) rechnet Position → Bildindex
+  (`Timecode.frameIndex`, Bruch-Bildrate numerator/denominator), ± Schritte, begrenzt auf
+  0 … letztes Bild mit Inhalt (`FrameStep.lastFrame`), und zurück auf den Bildanfang
+  (`Timecode.frameStartUs`). Ein Schritt ist damit exakt 1/25 s, 1/30 s, 1/60 s bzw. 1001/30000 s
+  (29,97 fps), ohne Gleitkomma-Drift. Steht der Abspielkopf nach der Wiedergabe genau am Ende (hinter dem
+  letzten Bild), führen „−“ und „+“ auf das letzte Bild. Dieselbe Funktion nutzen die Bildschritte der
+  Transportleiste im Editor.
+- **Anhalten auf einem Bild:** Pause im Vollbild und „−“/„+“ während der Wiedergabe halten an und setzen
+  den Abspielkopf auf den Anfang des gerade gezeigten Bildes; „−“/„+“ springen dabei nicht zusätzlich
+  (sie sind während der Wiedergabe abgeblendet und dienen dann nur zum Anhalten). Play setzt danach
+  normal fort.
+- **Clips mit eigener Bildrate oder Tempo:** Schritte zählen immer in Projekt-Bildern; welches
+  Quellbild dazu gehört, bestimmt wie bisher die Engine (Quell-In + Versatz × Tempo, nächstes
+  Quellbild). Bei 60 fps auf 30-fps-Material erscheint deshalb jedes Quellbild zweimal, bei 25 fps auf
+  30-fps-Material wird gelegentlich eines übersprungen – das ist die richtige Abbildung, keine Ungenauigkeit.
+- **Rückmeldung der Bildausgabe:** Die Vorschau meldet jetzt Position und Vollständigkeit des zuletzt
+  ausgegebenen Bilds (`VideoPreviewStats.positionUs/settled`). Ein Standbild wird erst als fertig
+  gemeldet, wenn alle Ebenen genau an dieser Position dekodiert sind (die Engine dekodiert bei
+  Bildschritten bis zum exakten Bild weiter).
+
+**Durch den Bildschirm-Test gefundene und behobene Fehler in der Wiedergabe-Engine** (betreffen auch
+Editor und Export):
+- *Wiedergabe-Takt nach Pause:* Ein Takt-Durchlauf, der seine nächste Position schon gerechnet hatte,
+  konnte sie nach Pause und Einrasten noch schreiben – der Abspielkopf stand dann einige ms hinter dem
+  Bildanfang oder ein Bild weiter. Jetzt schreibt ein Durchlauf nur in seiner eigenen, laufenden Wiedergabe.
+- *Verlorene Dekoderbilder unter Last:* Kam die Ankunftsmeldung eines ausgegebenen Bildes später als
+  200 ms (ausgelastetes Gerät, schwere Effekte), galt es als verloren; der Dekoder lief am Ziel vorbei und
+  musste ab dem Schlüsselbild neu beginnen – ein Standbild wurde dann teils nie genau. Jetzt wird auf ein
+  ausgegebenes Bild gewartet (bis 3 s) statt weiterzudekodieren, und es zählt erst als da, wenn der
+  Zeitstempel der Textur seine pts trägt.
+- *Standbild-Suche:* war auf 20 Durchgänge begrenzt und gab jedem Durchgang nur 0,4 s Dekodierzeit,
+  obwohl ein Durchgang mit Glow in 1080p auf dem Emulator über 2 s zeichnet. Jetzt bis zu 10 s Suche,
+  Folgedurchgänge mit 1,5 s Dekodierzeit.
+- *Pause-Taste im Vollbild:* entschied nach dem zuletzt gezeichneten Zustand und hielt teils mitten im
+  Bild an; jetzt entscheidet der Zustand der Engine beim Tippen.
+
+**Bedienoberfläche.** Oben: ← (verlassen), Projektname, Format/Bildrate, Vollbild-Verlassen-Knopf
+(gleiche Stelle wie beim Öffnen). Unten: Timecode, Bildnummer, Gesamtlänge, Schieberegler und in der
+Mitte „‹ −“ · Wiedergabe/Pause · „+ ›“ (Bedienflächen 92 × 60 dp bzw. 68 dp). Bei Wiedergabe blenden
+sich die Bedienelemente nach 3 s aus (Tipp ins Bild zeigt sie), in der Pause bleiben sie stehen. Die
+Android-Zurück-Geste beendet nur das Vollbild.
+
+**Nachweis am Bildschirm (Gerätetest).** Neues Testvideo `frame_code.mp4` (1920 × 1080, 30 fps,
+Schlüsselbild jede Sekunde wie Handyaufnahmen): jedes Bild trägt seine Nummer als 10-Bit-Blockcode
+(zweite Reihe invertiert, dadurch auch durch Farbkorrektur, LUT und Glow lesbar). Nach **jedem** Schritt
+wartet der Test, bis die Engine genau diesen Bildanfang vollständig ausgegeben hat, liest dann das
+Bildschirmfoto und vergleicht mit dem Quellbild, das sich aus Clip, Quell-In und Tempo ergibt.
+- Projekt 25 fps mit zwei Video- und zwei Tonspuren, Kontrast, LUT „Teal & Orange“, Glow, Text,
+  Logo mit Keyframe-Animation, Überblendung und einem Clip mit 200 % Tempo: Position aus dem Editor
+  übernommen, 12× vor, 17× zurück, 5 schnelle Tipps = 5 Bilder, im 200-%-Clip vor/zurück (z. B.
+  Timeline-Bild 113 → Quellbild 61), Ende (Bild 149 = 00:00:05:24, weiter vor bleibt dort, zurück 148),
+  Anfang (nie unter 0), Wiedergabe → „+“ hält auf einem Bild an → Schritt → Wiedergabe setzt fort,
+  Verlassen über den Vollbild-Knopf (Timeline und Editor-Vorschau auf demselben Bild), Querformat-Editor
+  → Vollbild → zurück.
+- Projekte mit 24, 29,97, 30, 50 und 60 fps: jeweils 8× vor, 5× zurück, jedes Bild am Bildschirm geprüft.
+
+**Leistung (Emulator, Software-Grafik, 1080p-Quelle):** Antippen bis fertiges Bild im Median 0,2–0,25 s, höchstens 0,43 s
+(Projekt ohne Effekte); mit Glow, LUT, Text und Logo in voller Auflösung im Median 1,4–2,1 s, höchstens 4,6 s (je nach Auslastung des CI-Rechners) – auf dem Emulator
+rechnet die GPU-Bildausgabe in Software. **Auf dem S23 Ultra nicht gemessen.**
 
 ### Vollbild-Wiedergabe mit Bildschritt (neu in 1.13.0)
 
@@ -1114,6 +1191,7 @@ UI (Compose) ──Aktion──▶ ViewModel ──ClipEdits/TimelineOps──�
 
 | Ebene | Inhalt |
 |---|---|
+| **Neu in 1.14.0 (JVM)** | `TimelineScaleTest.frameStepsAreExactAndBounded`: für alle sieben Bildraten 1 000 Schritte vor und zurück – jeder Schritt genau ein Bild auf einen Bildanfang, Ende am letzten Bild mit Inhalt bzw. bei Bild 0, Schrittweite exakt 1/Bildrate (auch 1001/30000 s), Schritt aus einer Position mitten im Bild, Verhalten genau am Projektende |
 | **Neu in 1.12.0 (JVM)** | `TimelineScaleTest` (4 Tests: je Bildrate 24/25/30/50/60 fps genau n Bilder je Sekunde, nummeriert 0 … n−1, Bildanfänge exakt (25 fps: 0; 0,04; 0,08; 1,00 s), Rückweg Bildanfang → Bildindex über eine Stunde ohne Abweichung; 23,976/29,97 fps wie Timecode; Beschriftungsschritte teilen die Sekunde, nie enger als das Minimum, bei 100 % Sekunden-Anzeige wie bisher; Zoom-Schaltfläche: zehnmal Umschalten = genau zwei Zustände im Wechsel, manueller Zoom/Bildlauf → einpassen, sehr kurze und sehr lange Timelines) |
 | **Neu in 1.11.0 (JVM)** | `MotionAnalysisTest` (8 Tests, synthetische Szene mit bekannter Homographie: Lucas-Kanade Subpixel- und große Verschiebung, Homographie trotz 33 % Ausreißern, Kamerabewegung als Ähnlichkeit, bewegtes Objekt ignoriert, Planar Tracking eines Fassadenflugs ohne Drift (< 0,1 px), teilweise/vollständige Verdeckung, Objekt mit Größe und Drehung, Punkt), `StabilizationTest` (5 Tests: Zittern weg, Schwenk bleibt, Stärke/Achsen/Rotation, Zuschnitt-Grenze ohne Sprünge, Szenenwechsel und Bewegungsarten, Abtastmatrix), `TrackingTest` (5 Tests: gepackte Daten, Interpolation, verlorene Bilder, Korrektur; gekoppeltes Element folgt der Perspektive, auch bei vergrößertem/verschobenem/getrimmtem Clip; Maske folgt Tracking; Homographie-Hilfen) |
 | **Neu in 1.10.0 (JVM)** | `ProjectDuplicatorTest` (3 Tests: Projekt mit zwei Video-/Tonpaaren, 50 % mit KI, LUT, Glow, Übergang, Keyframes, Spur-Lautstärke/-Panorama/-Effekten und Ansicht → Kopie mit neuer ID und eigenem Namen, Timeline/Medien/Einstellungen/Ansicht gleich, eigene Datei, nach dem Neueinlesen vollständig, Änderungen in beide Richtungen unabhängig, Löschen des Originals lässt die Kopie stehen; mehrere Kopien „(Kopie)“, „(Kopie 2)“, „(Kopie 3)“, Kopie der Kopie „(Kopie 4)“, alle nach dem Neueinlesen da; Fehlerfälle unbekanntes Projekt, zu wenig Speicher (keine Datei), fehlende Mediendatei, Clips ohne Medium, schreibgeschützter Ordner), `ProjectStartTest.copyNamesCountUpAndStayWithinTheLimit` |
@@ -1128,6 +1206,10 @@ UI (Compose) ──Aktion──▶ ViewModel ──ClipEdits/TimelineOps──�
 | **Gerätetests (Emulator, Android 10)** | Mit echten, per ffmpeg erzeugten Dateien in allen 7 Formaten (`app/src/androidTest/assets/media`). Siehe unten. |
 
 **Gerätetests im Detail**
+
+- **Neu in 1.14.0** (`FrameAccurateFullscreenUiTest`, 2 Tests mit Bildschirm-Auslesung, siehe
+  „Bildgenaue Vollbild-Wiedergabe“). `PlayerFullscreenUiTest` läuft weiter (Format, Halten, Regler,
+  Zurück-Geste, Hochformat).
 
 - **Neu in 1.13.0** (`PlayerFullscreenUiTest`, 2 Tests): Vollbild aus dem Vorschaufenster öffnen,
   Ausrichtung und Bildgröße je Format (16:9, 9:16), System-Leisten aus, Position übernommen; „−“/„+“
@@ -1604,6 +1686,14 @@ Store-Veröffentlichung ist er durch einen geheimen Schlüssel zu ersetzen.
 **Lokal:** `./gradlew assembleRelease`; Gerätetests mit `./gradlew connectedDebugAndroidTest`.
 
 ## 6. Bekannte Einschränkungen
+
+- **Bildgenaue Vollbild-Steuerung (1.14.0):** Ein Rückwärtsschritt muss ab dem vorherigen Schlüsselbild
+  neu dekodieren; bei Material mit langen Schlüsselbild-Abständen dauert er länger als ein Vorwärtsschritt.
+  Auf dem Emulator (Software-Grafik) braucht ein Schritt mit Glow/LUT in 1080p über eine Sekunde; das
+  S23 Ultra rechnet mit Hardware-GPU und -Dekoder, ist aber nicht gemessen. Bildstabilisierung und
+  Motion Tracking werden im Vollbild über dieselbe Bildausgabe gezeigt, der Bildschirm-Test deckt sie
+  nicht eigens ab (sie haben eigene Gerätetests). Gedrückt halten wiederholt mit etwa 11 Bildern/s,
+  unabhängig davon, wie schnell die Bildausgabe folgt (bei schwerem Material kann sie hinterherlaufen).
 
 - **Vollbild-Wiedergabe (1.13.0):** Die Ausrichtung folgt dem Projektformat; wer ein Querformat-Projekt
   hochkant ansehen möchte, kann das nicht umschalten. Nur auf dem Emulator geprüft (dort mit
