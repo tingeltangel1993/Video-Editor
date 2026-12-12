@@ -391,6 +391,10 @@ class CutoutDeviceTest {
             log("Korrektur: IoU Bild 20 zur Grundwahrheit ohne übermalten Bereich $restIou; Bilder 16–24 vorher/nachher " +
                 (16..24).joinToString { k -> "%.2f/%.2f".format(iou(raster(masks[k], w, h), truth(k, w, h)), iou(raster(cm[k], w, h), truth(k, w, h))) })
             assertTrue("Rest der Person bleibt ($restIou)", restIou > 0.85)
+            for (k in 16..24) {
+                val v = iou(raster(cm[k], w, h), truth(k, w, h))
+                assertTrue("Bild $k bleibt nach der Korrektur stabil ($v)", v > 0.75)
+            }
             // Korrekturen verwerfen: ursprünglicher Stand zurück
             p = withCutout(p, "v") { CutoutEdits.setAnalysis(CutoutEdits.clearStrokes(it, "v")!!, "v", corrected) }
             val restored = masks(engine.recompute(p, "v", stroke.sourceUs, range.first, range.last), personFps)

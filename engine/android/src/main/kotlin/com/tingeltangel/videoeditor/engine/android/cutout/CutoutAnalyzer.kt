@@ -492,16 +492,8 @@ class CutoutAnalyzer(context: Context) : CutoutEngine {
             points += listOf(ix, iy); labels += 1f
         }
         val strokes = strokesFor(ctx, pts, index, sb)
-        for ((stroke, carried, weight) in strokes) {
-            if (weight < 0.25f) continue
-            val step = max(1, carried.size / 4)
-            for (k in carried.indices step step) {
-                val (x, y) = carried[k]
-                if (x < crop.x0 || y < crop.y0 || x >= crop.x1 || y >= crop.y1) continue
-                val (ix, iy) = SamGeometry.toInput(x, y, crop)
-                points += listOf(ix, iy); labels += if (stroke.add) 1f else 0f
-            }
-        }
+        // Korrekturen gehen nicht als Punkte ins Modell (negative Punkte zusammen mit der Vormaske ließen
+        // die Maske in den Prüfungen ganz zusammenfallen), sondern werden unten mit dem Objekt mitgeführt gemalt
         val prior = if (seed.prevMask != null && seed.prevCrop != null) SamGeometry.prior(seed.prevMask!!, seed.prevCrop!!, crop) else null
         val result = m.encode(region, cw, ch).use { emb -> m.decode(emb, points.toFloatArray(), labels.toFloatArray(), prior, mw, mh) }
         var mask = SoftMask.fromLogits(result.logits, result.maskW, result.maskH, MASK_EDGE)
@@ -511,8 +503,7 @@ class CutoutAnalyzer(context: Context) : CutoutEngine {
         val (kx1, ky1) = toMask(sb.x1 - sb.width * 0.25f, sb.y1 - sb.height * 0.25f)
         mask = MaskOps.keepComponents(mask, Box(kx0, ky0, max(kx0 + 1, kx1), max(ky0 + 1, ky1)))
         // Pinselkorrekturen direkt in die Maske (am Korrekturbild genau, daneben mitgeführt)
-        for ((stroke, carried, weight) in strokes) {
-            if (weight < 0.5f) continue
+        for ((stroke, carried, _) in strokes) {
             val r = stroke.radius * ah / crop.height * mask.height
             MaskOps.paint(mask, carried.map { (x, y) -> toMask(x, y) }, r, stroke.add)
         }
