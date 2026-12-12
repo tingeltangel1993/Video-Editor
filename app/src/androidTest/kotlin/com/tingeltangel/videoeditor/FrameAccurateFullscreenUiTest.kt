@@ -189,17 +189,21 @@ class FrameAccurateFullscreenUiTest {
     /** Liest den Blockcode im angezeigten Bild; −1 = nicht lesbar (Mischbild, verdeckt). */
     private fun decode(frameRect: Rect): Long {
         val bmp = screenshot()
-        var value = 0L
-        for (b in 0 until 10) {
-            val x = (frameRect.left + (b + 0.5f) / 10f * frameRect.width).toInt()
-            // Reihe 1 knapp unter der Kopfzeile der Bedienelemente, Reihe 2 darunter
-            val r1 = luminance(bmp, x, (frameRect.top + 0.13f * frameRect.height).toInt())
-            val r2 = luminance(bmp, x, (frameRect.top + 0.20f * frameRect.height).toInt())
-            if (abs(r1 - r2) < 25) return -1
-            value = value * 2 + if (r1 > r2) 1 else 0
+        try {
+            var value = 0L
+            for (b in 0 until 10) {
+                val x = (frameRect.left + (b + 0.5f) / 10f * frameRect.width).toInt()
+                // Reihe 1 knapp unter der Kopfzeile der Bedienelemente, Reihe 2 darunter
+                val r1 = luminance(bmp, x, (frameRect.top + 0.13f * frameRect.height).toInt())
+                val r2 = luminance(bmp, x, (frameRect.top + 0.20f * frameRect.height).toInt())
+                if (abs(r1 - r2) < 25) return -1
+                value = value * 2 + if (r1 > r2) 1 else 0
+            }
+            return value
+        } finally {
+            // Bildschirmfoto (≈ 10 MB) immer freigeben – auch wenn der Code nicht lesbar war
+            bmp.recycle()
         }
-        bmp.recycle()
-        return value
     }
 
     private fun frameRectOnScreen(scenario: ActivityScenario<MainActivity>): Rect {
