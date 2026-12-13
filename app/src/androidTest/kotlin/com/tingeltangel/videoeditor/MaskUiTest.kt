@@ -252,6 +252,8 @@ class MaskUiTest {
     )
 
     private fun shot(label: String? = null): Shot {
+        // Gemessen wird das Bild – erst, wenn keine Meldung mehr darüber liegt (Lauf 168, 170)
+        waitMessagesGone()
         Thread.sleep(700)
         val b = compose.bounds("video_surface")
         val bitmap = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
@@ -324,7 +326,8 @@ class MaskUiTest {
          * von 0,982. Verdeckte, schwarze oder fremde Bildteile lägen weit darüber.
          */
         const val OPEN_TOLERANCE = 0.03f
-        val MESSAGES = listOf("Maske übernommen", "Maskenänderungen verworfen", "Keine Änderungen")
+        /** Feste Teile der Meldungen der Maskenbearbeitung (sie liegen oben über der Vorschau). */
+        val MESSAGES = listOf("Maske übernommen", "verworfen", "Keine Änderungen", "gelöscht")
         const val EDIT_TOLERANCE = 0.05f
     }
 
