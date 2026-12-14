@@ -1,22 +1,25 @@
 # Video Editor – Projektstatus
 
-**Version:** 1.15.0 (Automatisches Ausschneiden – KI-Freistellung auf dem Gerät)
-**Stand:** 12.12.2026
+**Version:** 1.16.0 (Maske erstellen: Entwurf, Vorschau und Bestätigen)
+**Stand:** 14.12.2026
 **Plattform:** Android 8.0+ (minSdk 26, targetSdk 35) · Kotlin 2.1 · Jetpack Compose (Material 3) · Media3 1.6 · NDK 27 (whisper.cpp, LAME, ncnn + RIFE)
 
 ---
 
-## Aktuelle Version 1.15.0 auf einen Blick
+## Aktuelle Version 1.16.0 auf einen Blick
 
 | | |
 |---|---|
-| **APK** | Vorab-Release **`build-163`** im Repository `tingeltangel1993/Video-Editor`, Datei **`VideoEditor-163.apk`** (Version 1.15.0) – <https://github.com/tingeltangel1993/Video-Editor/releases/download/build-163/VideoEditor-163.apk> |
-| **Gebaut von** | CI-Lauf 163, Commit `ec63183` |
-| **Prüfsumme** | SHA-256 `a93218f4d84cbeb6ae8ea92a9ceeebf26c0ceae25ea2371b3ec99cedfebd6dae` (133053178 Byte) |
-| **Paket** | `com.tingeltangel.videoeditor`, versionCode 27, versionName 1.15.0, minSdk 26, targetSdk 35, R8-verkleinert, ca. 133 MB (davon 56 MB KI-Modelle der Freistellung und die ONNX-Runtime-Bibliotheken für arm64 und x86_64) |
+| **APK** | Vorab-Release **`build-172`** im Repository `tingeltangel1993/Video-Editor`, Datei **`VideoEditor-172.apk`** (Version 1.16.0) – <https://github.com/tingeltangel1993/Video-Editor/releases/download/build-172/VideoEditor-172.apk> |
+| **Gebaut von** | CI-Lauf 172, Commit `7d33e52` |
+| **Prüfsumme** | SHA-256 `8451f6f36d531e2a2b04b9d47557d75c0df6b6036d20f8e3d8f66af129863d17` (133066318 Byte) |
+| **Paket** | `com.tingeltangel.videoeditor`, versionCode 28, versionName 1.16.0, minSdk 26, targetSdk 35, R8-verkleinert, ca. 133 MB (davon 56 MB KI-Modelle der Freistellung und die ONNX-Runtime-Bibliotheken für arm64 und x86_64) |
 | **Signatur** | APK Signature Scheme v2, öffentlicher Vorschau-Schlüssel `keystore/preview.jks` (nicht für den Play Store); installiert sich als Update über alle 1.x-Versionen, Projekte bleiben erhalten |
 | **Installationsprüfung** | In jedem CI-Lauf automatisch: `apksigner verify`, `adb install -r` → „Success“, Kaltstart der `MainActivity` ohne Absturz (`Release-Pruefung-<Nr>.txt`) |
-| **Tests** | 268 Unit-Tests (JVM, davon 19 neu), 128 Screenshot-Zustände (Paparazzi), **114 von 114 Gerätetests bestanden** auf dem Emulator (Android 10, x86_64, nur CPU, Software-Grafik) – **nicht** auf dem Samsung Galaxy S23 Ultra (siehe „Bekannte Einschränkungen“) |
+| **Tests** | 273 Unit-Tests (JVM, davon 5 neu), 130 Screenshot-Zustände (Paparazzi), **116 von 116 Gerätetests bestanden** auf dem Emulator (Android 10, x86_64, nur CPU, Software-Grafik) – **nicht** auf dem Samsung Galaxy S23 Ultra |
+
+**Version 1.15.0** (Automatisches Ausschneiden, KI) liegt als `VideoEditor-163.apk` im Vorab-Release `build-163`
+(SHA-256 `a93218f4d84cbeb6ae8ea92a9ceeebf26c0ceae25ea2371b3ec99cedfebd6dae`).
 
 **Version 1.14.0** (bildgenaue Vollbild-Steuerung) liegt als `VideoEditor-157.apk` im Vorab-Release `build-157`
 (SHA-256 `985c755238204fa37fa4d23736d1ae142c05044717dad2920496a9274f9627b2`).
@@ -58,13 +61,14 @@ veröffentlicht bei Erfolg `VideoEditor-<Version>.apk` als „Latest release“.
 nur Software-Encoder). Auf echter Hardware ist die App noch nicht gemessen worden – siehe
 „Bekannte Einschränkungen“.
 
-## Funktionsübersicht (Stand 1.15.0, tatsächlich geprüft)
+## Funktionsübersicht (Stand 1.16.0, tatsächlich geprüft)
 
 ✅ = funktioniert und ist durch automatische Tests auf dem Emulator belegt · ⚠️ = funktioniert mit
 Einschränkung · ⛔ = nur als Platzhalter vorhanden (siehe unten)
 
 | Bereich | Status | Was funktioniert | Belegt durch |
 |---|---|---|---|
+| **Maske erstellen: Entwurf, Vorschau, Bestätigen** | ✅ | Beim Bearbeiten vollständiges, unverändertes Originalbild mit Umriss und halbtransparenter Abdunklung; „Vorschau“ (Auge, An/Aus sichtbar) zeigt das echte Ergebnis mit Spuren darunter bzw. Schachbrett, beliebig oft umschaltbar; ✓ übernimmt (ein Rückgängig-Schritt), ✕ verwirft; Verlassen mit unbestätigten Änderungen fragt nach (weiter / verwerfen / übernehmen); bestätigte Maske bleibt bis dahin aktiv; Vorschau = Export (gemessen 100 %) auch für dynamische Masken | `MaskDraftTest`, `MaskDeviceTest`, `MaskUiTest`, Paparazzi |
 | **Automatisches Ausschneiden (KI)** | ✅ ⚠️ | Personen, Köpfe, Tiere, Fahrzeuge, Gegenstände erkennen und einzeln anbieten oder per Tipp wählen; Maske je Bild über den ganzen Clip (YOLO11n-seg + MobileSAM auf dem Gerät, Verfolgung mit Aussehen, zeitliche Fortführung, Wiedererkennung nach Verdeckung); echte Transparenz über Spuren darunter; Kantenregler live; Pinselkorrektur mit Mitführen und Neuberechnung; Zoom; nicht destruktiv, gespeichert; Vorschau = Export. ⚠️ nur Emulator gemessen (≈ 2 s je Bild), S23 Ultra ungemessen; Kopf ohne Gesichtsmodell | `SegmentationTest`, `CutoutTest`, `CutoutDeviceTest`, `CutoutUiTest`, Paparazzi |
 | **Bildstabilisierung** | ✅ | Bewegungsanalyse im Hintergrund (Shi-Tomasi-Merkmale, pyramidales Lucas-Kanade, robuste Ähnlichkeit per RANSAC), zeitliche Glättung des Kamerapfads mit Schutz gewollter Bewegungen, Erkennung von Verwacklung/Schwenk/Fahrt/plötzlicher Bewegung; Stärke 0/25/50/75/100 % und frei, Glättung, horizontal/vertikal/Rotation einzeln, automatischer gleichbleibender Bildausschnitt mit Zuschnitt-Grenze, manueller Zoom, Vorher/Nachher; Vorschau = Export | `StabilizationTest`, `MotionAnalysisTest`, `MotionDeviceTest`, `MotionUiTest`, Paparazzi |
 | **Motion Tracking** | ✅ | Punkt, Objekt (Lage, Größe, Drehung) und Fläche (Planar, Homographie mit pixelgenauer Ausrichtung gegen Drift); vorwärts/rückwärts, Pause, Fortsetzen, Zurücksetzen, Bereich im Vorschaubild setzen und korrigieren, Verlust wird erkannt; mehrere Ergebnisse je Clip, im Projekt gespeichert | `MotionAnalysisTest`, `TrackingTest`, `MotionDeviceTest`, `MotionUiTest` |
@@ -184,6 +188,71 @@ Minute, A1–A4 Töne in 4-s-Clips (A1 mit Lautstärke-Keyframes, A2 mit EQ und 
 | **1.14.0** | **Bildgenaue Vollbild-Steuerung**: Schritte in ganzzahligen Bildindizes zwischen Bild 0 und letztem Bild, Anhalten genau auf einem Bild, „‹ −“/„+ ›“, Verlassen über den Vollbild-Knopf; jeder Schritt im Gerätetest am Bildschirm nachgelesen (Testvideo mit Bildnummer als Blockcode) |
 
 ## 2. Was funktioniert
+
+### Maske erstellen: Entwurf, Vorschau und Bestätigen (neu in 1.16.0)
+
+**Bedienung.** Clip wählen → „Maske“. Oben im Bedienfeld liegen drei feste Knöpfe:
+**Vorschau** (Auge, Umschalter mit sichtbarem An/Aus-Zustand: hervorgehoben + offenes Auge bzw.
+durchgestrichenes Auge), **✕** (Abbrechen) und **✓** (Übernehmen, gefüllter Akzentknopf). Unten
+links im Vorschaubild zeigt ein Kennzeichen den Modus („Bearbeiten“ / „Vorschau“, überblendet beim
+Wechsel). Die Knöpfe liegen im Bedienfeld, das Vorschaubild wird dadurch nicht kleiner.
+
+- **Bearbeiten (Modus A):** Die Vorschau zeigt den Clip **vollständig und unverändert** – das
+  Originalbild im eigenen Seitenverhältnis eingepasst, ohne Lage/Größe/Drehung, Farbe, Effekte,
+  Freistellung und ohne andere Bild-/Textspuren darüber oder darunter (`MaskDrafts.editView`). Die
+  Masken liegen als Umriss mit Griffen und als halbtransparente Abdunklung (50 %) der Bereiche darüber,
+  die sie ausblenden würden; verrechnet wie in der Bildberechnung (Reihenfolge, Hinzufügen/Abziehen/
+  Schnittmenge, Umkehren, Deckkraft, Pinsel/Radierer). Umriss und Gesten beziehen sich auf genau diese
+  eingepasste Darstellung, daher bei jeder Bildschirmgröße und jedem Zoom richtig platziert.
+- **Vorschau (Modus B):** Die Vorschau zeigt das Projekt mit dem Entwurf
+  (`MaskDrafts.apply`) – über **dieselbe Masken-Pipeline wie Wiedergabe und Export** (GPU, weiche
+  Kante, Keyframes je Bild). Außerhalb der Maske ist der Clip durchsichtig: Spuren darunter scheinen
+  durch, wo keine liegen, erscheint ein Schachbrett (nur in dieser Vorschau). Beliebig oft
+  umschaltbar; der Entwurf bleibt dabei unverändert.
+- **Übernehmen (✓):** Erst jetzt kommen Masken und Masken-Keyframes des Entwurfs in den Clip – als
+  ein Rückgängig-Schritt; danach wirken sie in der normalen Vorschau, beim Speichern und im Export.
+  Nicht destruktiv: das Originalmaterial bleibt unverändert, die Maske jederzeit wieder bearbeitbar.
+- **Abbrechen (✕) und Verlassen:** ✕ verwirft den Entwurf. Wer die Maskenbearbeitung mit
+  unbestätigten Änderungen verlässt (anderes Werkzeug, anderer Clip, Auswahl aufheben, Zurück),
+  bekommt die Rückfrage „Maske nicht übernommen“ mit **Weiter bearbeiten / Verwerfen / Übernehmen**.
+  Eine bereits bestätigte Maske bleibt aktiv, bis eine neue Bearbeitung übernommen wird; Abbrechen
+  löscht sie nie. Weder das Öffnen der Vorschau noch das Zeichnen aktiviert eine Maske.
+- Rückgängig/Wiederholen wirkt während der Bearbeitung auf den Entwurf.
+
+**Technik.** `MaskDraft` (core:model) hält Masken und Masken-Keyframes eines Clips getrennt vom
+Projekt; `MaskEditState` (Editor) den bestätigten Ausgangsstand, den Entwurf, den Modus und die
+Rückfrage. Alle Maskenwerkzeuge ändern nur den Entwurf; das Projekt (und damit Speichern, Export,
+normale Vorschau) behält die bestätigte Maske. Vorschau und Übernehmen benutzen dieselbe Abbildung
+`MaskDrafts.applyTo` – die Vorschau zeigt genau den Clip, der nach dem Häkchen im Projekt steht, daher
+können Vorschau und Export nicht voneinander abweichen. Dynamische Masken (Keyframes für Lage, Größe,
+Drehung, Form, Kante …) werden in der Vorschau wie im Export je Bild ausgewertet.
+
+**Tests.** `MaskDraftTest` (5, JVM): Entwurf ↔ Clip ohne Nebenwirkungen auf Look und übrige Keyframes,
+Entwurfsänderungen berühren das Projekt nie vor dem Übernehmen, vorhandene Maske bleibt aktiv während
+eine neue entworfen wird, Vorschau und bestätigter Clip bei animierten Masken in jedem Bild gleich,
+Originalansicht zeigt den ganzen unveränderten Clip allein. `MaskDeviceTest.draftPreviewEqualsConfirmedProjectAndExport`:
+Vorschau des Entwurfs = bestätigtes, gespeichertes und neu geladenes Projekt = Export, auch mit
+dynamischer Maske. `MaskUiTest` (2 Tests, per Touch, mit echten Bildschirmfotos ausgewertet): alle 11
+Prüfpunkte der Vorgabe – Öffnen und Zeichnen mit vollständigem Original (gemessen ohne Umriss/Griffe:
+mindestens 97 % des Ausgangsbilds als Original zu sehen, Spur darunter verborgen), Vorschau zeigt nur
+den maskierten Bereich mit der Spur darunter bzw. Schachbrett, mehrfaches Umschalten ohne Verlust,
+Häkchen übernimmt, Verlassen ohne Bestätigung (Rückfrage: weiter, verwerfen, übernehmen), vorhandene
+Maske bleibt bis zur Bestätigung aktiv, dynamische Maske wandert über 1 s / 2,5 s / 4 s mit,
+Speichern und erneutes Öffnen. Paparazzi: Entwurf und Vorschau.
+
+**Gemessen (Emulator, Lauf 172).** Bearbeiten: sichtbares Original (ohne Umriss/Griffe gerechnet)
+0,970 ohne Maske und 0,948–0,953 mit gezeichneter Maske gegenüber 0,981 im Ausgangsbild – der Rest sind
+Kantenglättung von Umriss/Griffen und Bildbeschriftungen; außerhalb der Maske ist das Original auf 50 %
+abgedunkelt zu sehen, die Spur darunter nicht. Vorschau: Rechteck 0,37 der Fläche rot, außen Blau der
+Spur darunter (Farbton 0,56) bzw. Schachbrett (0,48). Dynamische Maske: Schwerpunkt x 0,51 → 0,42 → 0,32
+bei 1 s / 2,5 s / 4 s. Export des bestätigten Projekts = Maskenvorschau zu **100,00 %** (3 Zeitpunkte).
+
+*Hinweis zur Prüfung:* Die ersten Fassungen des UI-Tests zählten den gewollten Umriss und die
+Bildbeschriftungen als „verdecktes Originalbild“ und maßen teils, während noch eine Meldung über der
+Vorschau lag (Läufe 164–171). Die Prüfungen messen jetzt das Originalbild ohne Umriss/Griffe, warten
+Meldungen ab und haben aus den Bildschirmfotos nachgemessene Toleranzen. In Lauf 171 schlug einmalig
+der Bildgenauigkeits-Test von 1.14.0 fehl, während der Emulator-Host stockte (jeder Bildschritt
+4,6–5,2 s statt höchstens 0,47 s); vorher und danach bestanden.
 
 ### Automatisches Ausschneiden – KI-Freistellung (neu in 1.15.0)
 
@@ -1305,6 +1374,7 @@ UI (Compose) ──Aktion──▶ ViewModel ──ClipEdits/TimelineOps──�
 
 | Ebene | Inhalt |
 |---|---|
+| **Neu in 1.16.0 (JVM)** | `MaskDraftTest` (5 Tests: Entwurf ↔ Clip ohne Nebenwirkungen, Projekt bleibt bis zum Übernehmen unverändert, vorhandene Maske bleibt aktiv, Vorschau = bestätigter Clip bei animierten Masken in jedem Bild, Originalansicht allein und unverändert) |
 | **Neu in 1.15.0 (JVM)** | `SegmentationTest` (11 Tests: YOLO-Auswertung mit Rückrechnung aus der Letterbox und NMS je Klasse, Farbverteilung unterscheidet Aussehen, Verfolger bleibt beim Ziel trotz näherem anders aussehendem Objekt, Vorhersage durch die Verdeckung und Wiederaufnahme nur bei passendem Aussehen, keine Phantom-Maske nach langer Verdeckung, geschrumpfte Maske = verloren, Ausschnitt mit Rand, Vormaske folgt verschobenem Ausschnitt, Logits → weiche Maske, versprengte Flecken entfernt, Pinsel, Mitführen von Korrekturen), `MaskFileTest` (Datei in beliebiger Reihenfolge, Ersetzen, Sichtbarkeit ohne Entpacken, Übernehmen roher Datensätze), `CutoutTest` (6 Tests: Auswahl/Analyse/Korrektur/Ein-Aus nicht destruktiv, nur Videoclips, COCO-Kategorien, Kopfrahmen, Korrekturbereich, Kantenparameter auflösungsunabhängig und monoton), `CutoutSerializationTest` (Speichern/Laden, alte Projekte ohne Freistellung) |
 | **Neu in 1.14.0 (JVM)** | `TimelineScaleTest.frameStepsAreExactAndBounded`: für alle sieben Bildraten 1 000 Schritte vor und zurück – jeder Schritt genau ein Bild auf einen Bildanfang, Ende am letzten Bild mit Inhalt bzw. bei Bild 0, Schrittweite exakt 1/Bildrate (auch 1001/30000 s), Schritt aus einer Position mitten im Bild, Verhalten genau am Projektende |
 | **Neu in 1.12.0 (JVM)** | `TimelineScaleTest` (4 Tests: je Bildrate 24/25/30/50/60 fps genau n Bilder je Sekunde, nummeriert 0 … n−1, Bildanfänge exakt (25 fps: 0; 0,04; 0,08; 1,00 s), Rückweg Bildanfang → Bildindex über eine Stunde ohne Abweichung; 23,976/29,97 fps wie Timecode; Beschriftungsschritte teilen die Sekunde, nie enger als das Minimum, bei 100 % Sekunden-Anzeige wie bisher; Zoom-Schaltfläche: zehnmal Umschalten = genau zwei Zustände im Wechsel, manueller Zoom/Bildlauf → einpassen, sehr kurze und sehr lange Timelines) |
@@ -1321,6 +1391,11 @@ UI (Compose) ──Aktion──▶ ViewModel ──ClipEdits/TimelineOps──�
 | **Gerätetests (Emulator, Android 10)** | Mit echten, per ffmpeg erzeugten Dateien in allen 7 Formaten (`app/src/androidTest/assets/media`). Siehe unten. |
 
 **Gerätetests im Detail**
+
+- **Neu in 1.16.0**: `MaskUiTest.previewToggleConfirmAndLeavingWithoutConfirmation` (alle 11 Prüfpunkte
+  der Vorgabe per Touch, ausgewertet an echten Bildschirmfotos), `MaskUiTest.masksByTouchInPreviewPanelAndAfterReopening`
+  auf den Entwurf umgestellt, `MaskDeviceTest.draftPreviewEqualsConfirmedProjectAndExport`; siehe Abschnitt
+  „Maske erstellen: Entwurf, Vorschau und Bestätigen“.
 
 - **Neu in 1.15.0** (`CutoutDeviceTest`, 2 Tests mit echten Modellen; `CutoutUiTest`): siehe Tabelle
   „Gemessen“ im Abschnitt „Automatisches Ausschneiden“. Testmedien: `cutout_person.mp4` (echte Person
