@@ -588,7 +588,11 @@ class MaskUiTest {
             waitDraft("im Entwurf gelöscht") { it.masks.isEmpty() }
             assertEquals(listOf(applied), masks())
             preview(on = true)
-            assertTrue("Vorschau ohne Maske: ganzer Clip", shot("Vorschau ohne Maske").red > baseline.red - 0.05f)
+            // Ganzer Clip sichtbar (roter Farbton – die Bildbeschriftungen dunkeln Teile nur ab; bei offenem
+            // Bedienfeld ist die Vorschau kleiner, sie decken also mehr ab als im Ausgangsbild), nichts durchsichtig
+            shot("Vorschau ohne Maske").let { v ->
+                assertTrue("Vorschau ohne Maske: ganzer Clip (${v.original} von $full, Schachbrett ${v.gray})", v.original > full - OPEN_TOLERANCE && v.gray < 0.02f && v.blueHue < 0.02f)
+            }
             // Abbrechen: bestätigte Maske bleibt
             tag("mask_cancel")
             compose.waitGone(hasTestTag("mask_panel"))
